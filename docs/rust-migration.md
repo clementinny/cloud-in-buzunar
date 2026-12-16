@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 17 decembrie 2026 (etapa 1).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 17 decembrie 2026 (etapa 2).
 
 ## Reguli
 
@@ -16,7 +16,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 17 decem
 |---|---|---|
 | 0 | Pregătire: punct de revenire, sincronizare PC/telefon, măsurători, test de rezervă Caddy, build | gata |
 | 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6) | gata; verificările web programate rămân în Python (la 5 minute) |
-| 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | |
+| 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără stare/resurse/energie/AI (vezi mai jos) |
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | |
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | |
@@ -96,3 +96,23 @@ Prin urmare, o eroare 5xx din Rust nu trece automat la Python. Rutele mutate tre
 Partea periodică a serverului a scăzut de la ~9 s la ~1 s CPU pe minut. Consumul dominant al telefonului rămâne înregistrarea camerei.
 
 **Puncte de revenire:** `backups/manual/*pre-etapa1-20261216-234330` (binar, script, bază de date), plus copiile `*.pre-acc-*`, `*.pre-read-*` și `*.pre-echo-*` ale fișierelor Python modificate.
+
+## Rezultatele etapei 2
+
+**Sesiunea Flask în Rust** (`server/src/web.rs`): Rust verifică același cookie `cloud_in_buzunar_session`. Folosește itsdangerous cu sarea `cookie-session`, cheia derivată HMAC-SHA1 din `flask-secret-key` și limita de 12 ore. Ca Flask, re-semnează sesiunea permanentă la fiecare răspuns (`Set-Cookie` cu `Expires` +12 h, `HttpOnly; Path=/; SameSite=Lax`, plus `Vary: Cookie`). Login-ul existent rămâne valabil. Un test unitar folosește un cookie generat chiar de Flask 3.1.3, ca vector de referință.
+
+**Rute servite de Rust:**
+- `/api/auth/me`, `/api/messages/unread` și `/messages`, pentru orice utilizator activ;
+- `/api/monitor/status` (sondat la 1 s pe pagina Monitor), `/api/system/history`, `/api/system/alerts` (GET) și `/status`, doar pentru administrator.
+
+`/api/monitor/status` face aceleași ștergeri ale surselor și sesiunilor vechi ca Python, într-o tranzacție.
+
+**Regula de siguranță:** Rust răspunde doar pe calea normală: cookie valid, utilizator activ, rol potrivit, parametri simpli. Orice altceva merge la Python neschimbat: fără sesiune, semnătură greșită sau expirată, utilizator șters sau dezactivat, alt rol, `hours`/`limit` invalide sau codate, cookie dublat, sesiune comprimată, eroare SQLite. Răspunsurile 4xx, redirecționările și ștergerea sesiunii rămân deci exact cele din Flask. Dacă `flask-secret-key` sau un șablon lipsește la pornire, rutele Rust se dezactivează și totul merge la Python.
+
+**Verificare:** `tests/compare_rust_web.py` pornește Flask și Rust pe date de test temporare. Compară 11 rute × 7 tipuri de cookie (administrator, membru, inactiv, expirat, modificat, utilizator inexistent, fără cookie), plus Monitor cu sursă și sesiune active. Verifică codul, tipul, corpul, `Vary`, `Location` și conținutul cookie-ului re-semnat. Rezultat: identic. Apoi oprește Flask: rutele cu sesiune validă răspund în continuare (le servește Rust), restul dau 502. Rust are 13 teste unitare.
+
+**Pe A70**, cu o sesiune de administrator semnată local, Rust răspunde de 1,5–5 ori mai repede decât Gunicorn (de exemplu `/status` 4 ms față de 23 ms, `/api/monitor/status` 5 ms față de 11 ms). Câștigul principal e că sondarea paginilor deschise nu mai trezește Python.
+
+**Amânate pentru etapa următoare:** `/api/system/status`, `/api/system/resources`, `/api/system/power` și `/api/ai/status` citesc senzori sau procese prin root. Le mut după ce agentul expune un instantaneu comun, ca paginile să nu pornească alte comenzi `su`.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa2-*`.

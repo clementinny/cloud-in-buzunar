@@ -1,5 +1,6 @@
 mod agent;
 mod device;
+mod web;
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -24,6 +25,7 @@ struct Server {
     db: PathBuf,
     db_slots: Arc<Semaphore>,
     upstream: String,
+    web: Option<Arc<web::Web>>,
 }
 
 fn error(code: StatusCode, message: &str) -> Response {
@@ -125,6 +127,17 @@ async fn dispatch(State(s): State<Server>, req: Request) -> Response {
             return device::handle(s, req, action).await;
         }
     }
+    // Etapa 2: rutele de citire cu sesiune Flask validă; restul cazurilor rămân la Python.
+    if let Some(web) = &s.web {
+        if let Some(route) = web::Route::parse(req.method(), req.uri().path(), req.uri().query()) {
+            if let Some(cookie) = web::session_cookie(req.headers()) {
+                let reply = web::handle(web.clone(), s.db.clone(), s.db_slots.clone(), route, cookie);
+                if let Some(response) = reply.await {
+                    return response;
+                }
+            }
+        }
+    }
     legacy(&s, req).await
 }
 
@@ -157,6 +170,10 @@ fn public_page(name: &str) -> std::io::Result<String> {
         };
         html = format!("{before}/static/{file}{rest}");
     }
+    // Jinja (keep_trailing_newline=False) elimină ultimul newline; răspunsul rămâne identic cu Flask.
+    if html.ends_with('\n') {
+        html.pop();
+    }
     if html.contains("{{") || html.contains("{%") {
         return Err(std::io::Error::other(format!(
             "Unresolved template in {name}"
@@ -186,6 +203,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if port == upstream {
         return Err("Identical upstream and server port".into());
     }
+    let web = match (public_page("status"), public_page("messages")) {
+        (Ok(status), Ok(messages)) => web::Web::load(&data, status, messages).map(Arc::new),
+        _ => None,
+    };
+    if web.is_none() {
+        eprintln!("Rutele web Rust sunt dezactivate: lipsește cheia sesiunii sau un șablon.");
+    }
     let mut connector = HttpConnector::new();
     connector.set_connect_timeout(Some(Duration::from_secs(2)));
     let server = Server {
@@ -196,6 +220,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: data.join("cloud-in-buzunar.sqlite3"),
         db_slots: Arc::new(Semaphore::new(4)),
         upstream: format!("http://127.0.0.1:{upstream}"),
+        web,
     };
     let mut app = Router::new()
         .route("/api/health", get(health))
