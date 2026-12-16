@@ -21,7 +21,7 @@
 
     <script
         defer
-        src="{{ url_for('static', filename='js/monitor.js') }}?v=11"
+        src="{{ url_for('static', filename='js/monitor.js') }}?v=14"
     ></script>
 </head>
 
@@ -71,6 +71,10 @@
                     disabled
                 >
                     Pornește camera
+                </button>
+
+                <button id="start-speaker-button" type="button" disabled>
+                    Pornește difuzorul A70
                 </button>
 
                 <button
@@ -123,6 +127,13 @@
             ></p>
 
             <div class="monitor-viewer-actions">
+                <button id="speaker-mic-button" type="button" disabled hidden>
+                    Pornește microfonul meu
+                </button>
+                <button id="speaker-file-button" type="button" disabled hidden>
+                    Redă un fișier audio
+                </button>
+                <input id="speaker-file-input" type="file" accept="audio/*" hidden>
                 <button
                     id="stop-source-button"
                     class="danger-button"
@@ -158,6 +169,9 @@
                         <select id="recording-retention" disabled>
                             <option value="24">24 de ore</option>
                             <option value="48" selected>48 de ore</option>
+                            <option value="72">3 zile</option>
+                            <option value="96">4 zile</option>
+                            <option value="120">5 zile</option>
                         </select>
                     </label>
 

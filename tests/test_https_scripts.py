@@ -64,6 +64,8 @@ class HttpsScriptTest(unittest.TestCase):
         self.assertIn("https://phone.home.arpa:8443", caddyfile)
         self.assertIn("https://100.79.176.74:8443", caddyfile)
         self.assertIn("tls internal", caddyfile)
+        self.assertIn("https://127.0.0.1:8443", caddyfile)
+        self.assertNotIn("health_interval", caddyfile)
         self.assertIn("reverse_proxy http://127.0.0.1:8080", caddyfile)
         self.assertNotIn("caddy-access.log", caddyfile)
         self.assertFalse((self.root / "data" / "autostart.conf").exists())
@@ -77,6 +79,22 @@ class HttpsScriptTest(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.root / "data" / "caddy" / "Caddyfile").exists())
+
+    def test_rust_configuration_keeps_fallback_and_survives_reconfiguration(self):
+        project = self.root / "project"
+        binary = project / "server/target/release/cloud-server"
+        binary.parent.mkdir(parents=True)
+        binary.touch(mode=0o700)
+        script = project / "scripts/configure-https.sh"
+        script.parent.mkdir()
+        script.write_bytes(CONFIGURE_SCRIPT.read_bytes())
+        for flags, rust in [(["--rust"], True), ([], True), (["--python-only"], False)]:
+            subprocess.run(["bash", str(script), "--host", "192.0.2.1", *flags],
+                           env=self.environment, check=True, capture_output=True)
+            caddy = (self.root / "data/caddy/Caddyfile").read_text()
+            self.assertEqual("lb_policy first" in caddy, rust)
+            self.assertEqual("127.0.0.1:8082" in caddy, rust)
+            self.assertIn("127.0.0.1:8080", caddy)
 
     def test_invalid_additional_host_is_rejected(self):
         result = self.run_configure(
@@ -92,6 +110,27 @@ class HttpsScriptTest(unittest.TestCase):
         )
         self.assertIn("--access-logformat '%(h)s %(s)s %(L)s'", manager)
         self.assertNotIn("--access-logformat '%(r)s", manager)
+
+    def test_internal_probe_ignores_stale_wifi_address(self):
+        result = self.run_configure(
+            "--host", "192.0.2.1", "--additional-host", "127.0.0.1"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        directory = self.root / "data" / "caddy"
+        self.assertEqual((directory / "Caddyfile").read_text().count("127.0.0.1:8443"), 1)
+        ca = directory / "data/caddy/pki/authorities/local/root.crt"
+        ca.parent.mkdir(parents=True)
+        ca.touch()
+        curl = self.fake_bin / "curl"
+        curl.write_text('#!/usr/bin/env bash\necho "$@" > "$CLOUD_DATA_DIR/probe"\n')
+        curl.chmod(0o700)
+        subprocess.run(["bash", str(CONFIGURE_SCRIPT.with_name("cloud-https.sh")), "status"],
+                       env=self.environment, check=True, capture_output=True)
+        probe = (directory.parent / "probe").read_text()
+        self.assertIn("https://127.0.0.1:8443/api/health", probe)
+        self.assertIn("--cacert", probe)
+        self.assertNotIn("--insecure", probe)
+        self.assertNotIn("192.0.2.1", probe)
 
     def test_https_health_check_uses_configured_listener_directly(self):
         manager = (PROJECT_DIR / "scripts" / "cloud-https.sh").read_text(

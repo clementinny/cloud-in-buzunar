@@ -14,11 +14,14 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.media.MediaRecorder;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -34,9 +37,11 @@ import org.webrtc.EglBase;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
 import org.webrtc.MediaStream;
+import org.webrtc.MediaStreamTrack;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RtpReceiver;
+import org.webrtc.RtpTransceiver;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SurfaceTextureHelper;
@@ -67,6 +72,7 @@ public final class MonitorService extends Service {
     private static final String CHANNEL_ID = "cloud_monitor";
     private static final int NOTIFICATION_ID = 4102;
     private static final long RECORDING_SEGMENT_MILLIS = 10 * 60 * 1000L;
+    private static final int RECORDING_VIDEO_BITRATE = 900_000;
 
     static volatile String currentState = "stopped";
     static volatile String currentMessage = null;
@@ -85,6 +91,11 @@ public final class MonitorService extends Service {
     private volatile boolean captureStarting;
     private volatile boolean motionAlertEnabled;
     private long lastHeartbeatAt;
+    private boolean speakerOnly;
+    private long speakerStartedAt;
+    private AudioManager speakerAudioManager;
+    private int previousAudioMode;
+    private boolean previousSpeakerphone;
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -274,6 +285,7 @@ public final class MonitorService extends Service {
                 actualRecordingMode
             );
             String desiredState = response.getString("desired_state");
+            boolean requestedSpeaker = response.optBoolean("speaker_only");
             desiredRecordingMode = response.optString(
                 "recording_mode",
                 "off"
@@ -314,14 +326,18 @@ public final class MonitorService extends Service {
             }
 
             if ("live".equals(desiredState)) {
-                if (!"off".equals(actualRecordingMode)) {
+                if (!requestedSpeaker && !"off".equals(actualRecordingMode)) {
                     stopLocalRecording(true);
                 }
 
                 if ("armed".equals(state) && !captureStarting) {
-                    startCapture();
+                    startCapture(requestedSpeaker);
                 } else if ("live".equals(state)) {
-                    maintainLiveSession();
+                    if (speakerOnly == requestedSpeaker) {
+                        maintainLiveSession();
+                    } else {
+                        stopCapture(false);
+                    }
                 }
             } else {
                 if (!"armed".equals(state)) {
@@ -343,33 +359,48 @@ public final class MonitorService extends Service {
         }
     }
 
-    private void startCapture() {
-        if (!"off".equals(actualRecordingMode)) {
+    private void startCapture(boolean useSpeakerOnly) {
+        if (!useSpeakerOnly && !"off".equals(actualRecordingMode)) {
             stopLocalRecording(true);
         }
 
+        speakerOnly = useSpeakerOnly;
+        if (speakerOnly) {
+            speakerStartedAt = SystemClock.elapsedRealtime();
+        }
         captureStarting = true;
         state = "starting";
         errorMessage = null;
         publishState(
             "starting",
-            "Comandă primită · pornesc camera și microfonul."
+            speakerOnly ? "Se pregătește difuzorul." :
+                "Comandă primită · pornesc camera și microfonul."
         );
 
         try {
             initializeWebRtc();
             acquireWifiLock();
-            createLocalTracks();
             createPeerConnection();
 
-            peerConnection.addTrack(
-                videoTrack,
-                Collections.singletonList("cloud-monitor")
-            );
-            peerConnection.addTrack(
-                audioTrack,
-                Collections.singletonList("cloud-monitor")
-            );
+            if (speakerOnly) {
+                routeToSpeaker();
+                peerConnection.addTransceiver(
+                    MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
+                    new RtpTransceiver.RtpTransceiverInit(
+                        RtpTransceiver.RtpTransceiverDirection.RECV_ONLY
+                    )
+                );
+            } else {
+                createLocalTracks();
+                peerConnection.addTrack(
+                    videoTrack,
+                    Collections.singletonList("cloud-monitor")
+                );
+                peerConnection.addTrack(
+                    audioTrack,
+                    Collections.singletonList("cloud-monitor")
+                );
+            }
 
             SessionDescription offer = createOffer();
             setLocalDescription(offer);
@@ -393,7 +424,8 @@ public final class MonitorService extends Service {
             state = "live";
             publishState(
                 "live",
-                "Camera și microfonul sunt active. Se așteaptă PC-ul."
+                speakerOnly ? "Difuzor activ · se așteaptă browserul." :
+                    "Camera și microfonul sunt active. Se așteaptă PC-ul."
             );
         } catch (Throwable error) {
             if (error instanceof VirtualMachineError) {
@@ -421,13 +453,19 @@ public final class MonitorService extends Service {
             return;
         }
 
+        if (speakerOnly && !answerApplied
+            && SystemClock.elapsedRealtime() - speakerStartedAt >= 30_000) {
+            stopCapture(true);
+            return;
+        }
+
         long now = System.currentTimeMillis();
 
         if (now - lastHeartbeatAt >= 4000) {
             lastHeartbeatAt = now;
 
             if (!api.heartbeat(monitorSessionId)) {
-                stopCapture(false);
+                stopCapture(speakerOnly);
                 return;
             }
         }
@@ -439,7 +477,7 @@ public final class MonitorService extends Service {
         JSONObject answerStatus = api.getAnswer(monitorSessionId);
 
         if (!answerStatus.optBoolean("active", false)) {
-            stopCapture(false);
+            stopCapture(speakerOnly);
             return;
         }
 
@@ -455,11 +493,16 @@ public final class MonitorService extends Service {
         );
         setRemoteDescription(remoteDescription);
         answerApplied = true;
-        publishState("live", "PC-ul s-a conectat la transmisie.");
+        publishState(
+            "live",
+            speakerOnly ? "Difuzor activ · browserul este conectat." :
+                "PC-ul s-a conectat la transmisie."
+        );
     }
 
     private void stopCapture(boolean notifyServer) {
         String sessionId = monitorSessionId;
+        boolean wasSpeakerOnly = speakerOnly;
         cleanupCapture();
         state = "armed";
         errorMessage = null;
@@ -470,7 +513,7 @@ public final class MonitorService extends Service {
 
         if (notifyServer && sessionId != null && api != null) {
             try {
-                api.stopSession(sessionId);
+                api.stopSession(sessionId, wasSpeakerOnly ? sourceId : null);
             } catch (Exception ignored) {
                 // The session may already have been removed by the viewer.
             }
@@ -593,7 +636,7 @@ public final class MonitorService extends Service {
         recorder.setAudioEncodingBitRate(24000);
         recorder.setVideoSize(640, 480);
         recorder.setVideoFrameRate(15);
-        recorder.setVideoEncodingBitRate(600000);
+        recorder.setVideoEncodingBitRate(RECORDING_VIDEO_BITRATE);
         recorder.setOrientationHint(
             cameraInfo.facing == Camera.CameraInfo.CAMERA_FACING_FRONT
                 ? 270
@@ -640,7 +683,7 @@ public final class MonitorService extends Service {
 
         if (
             armed
-            && "armed".equals(state)
+            && ("armed".equals(state) || speakerOnly)
             && mode.equals(desiredRecordingMode)
         ) {
             startLocalRecording(mode);
@@ -1079,6 +1122,7 @@ public final class MonitorService extends Service {
     }
 
     private void cleanupCapture() {
+        speakerOnly = false;
         monitorSessionId = null;
         answerApplied = false;
         iceGatheringLatch = null;
@@ -1088,6 +1132,7 @@ public final class MonitorService extends Service {
             peerConnection.dispose();
             peerConnection = null;
         }
+        restoreAudioRoute();
 
         if (cameraCapturer != null) {
             try {
@@ -1125,6 +1170,36 @@ public final class MonitorService extends Service {
         }
 
         releaseWifiLock();
+    }
+
+    private void routeToSpeaker() {
+        AudioManager manager = getSystemService(AudioManager.class);
+        previousAudioMode = manager.getMode();
+        previousSpeakerphone = manager.isSpeakerphoneOn();
+        speakerAudioManager = manager;
+        manager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            for (AudioDeviceInfo device : manager.getAvailableCommunicationDevices()) {
+                if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    && manager.setCommunicationDevice(device)) {
+                    return;
+                }
+            }
+        }
+        manager.setSpeakerphoneOn(true);
+    }
+
+    private void restoreAudioRoute() {
+        AudioManager manager = speakerAudioManager;
+        if (manager == null) {
+            return;
+        }
+        speakerAudioManager = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            manager.clearCommunicationDevice();
+        }
+        manager.setSpeakerphoneOn(previousSpeakerphone);
+        manager.setMode(previousAudioMode);
     }
 
     private void acquireWakeLock() {
@@ -1338,7 +1413,7 @@ public final class MonitorService extends Service {
             return;
         }
 
-        String text = "live".equals(newState)
+        String text = "live".equals(newState) && !speakerOnly
             ? "LIVE · camera și microfonul sunt active"
             : message;
         getSystemService(NotificationManager.class).notify(

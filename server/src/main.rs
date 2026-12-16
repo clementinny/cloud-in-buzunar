@@ -1,0 +1,218 @@
+mod device;
+use axum::{
+    Json, Router,
+    body::{Body, to_bytes},
+    extract::{Request, State},
+    http::{HeaderMap, StatusCode, Version, header},
+    response::{Html, IntoResponse, Response},
+    routing::get,
+};
+use chrono::Utc;
+use hyper_util::{
+    client::legacy::{Client, connect::HttpConnector},
+    rt::TokioExecutor,
+};
+use serde_json::{Value, json};
+use std::{env, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
+use tower_http::services::ServeDir;
+
+#[derive(Clone)]
+struct Server {
+    client: Client<HttpConnector, Body>,
+    db: PathBuf,
+    db_slots: Arc<Semaphore>,
+    upstream: String,
+}
+
+fn error(code: StatusCode, message: &str) -> Response {
+    (code, Json(json!({"error":message}))).into_response()
+}
+
+// Do not let a client control the upstream authority or forward hop-by-hop fields.
+fn strip_hop_headers(headers: &mut HeaderMap) {
+    let extra: Vec<_> = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|v| v.trim().to_owned())
+        .collect();
+    for h in extra {
+        headers.remove(h);
+    }
+    for h in [
+        "connection",
+        "keep-alive",
+        "proxy-connection",
+        "proxy-authorization",
+        "proxy-authenticate",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    ] {
+        headers.remove(h);
+    }
+}
+
+async fn legacy(s: &Server, mut req: Request) -> Response {
+    let path = req.uri().path_and_query().map_or("/", |v| v.as_str());
+    if !path.starts_with('/') {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let Ok(uri) = format!("{}{path}", s.upstream).parse() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    *req.uri_mut() = uri;
+    *req.version_mut() = Version::HTTP_11;
+    strip_hop_headers(req.headers_mut());
+    // Forward streaming request/response bodies, including Range and multipart uploads.
+    match timeout(Duration::from_secs(900), s.client.request(req)).await {
+        Ok(Ok(mut response)) => {
+            strip_hop_headers(response.headers_mut());
+            response.map(Body::new)
+        }
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "Serviciul intern nu răspunde."),
+        Err(_) => error(
+            StatusCode::GATEWAY_TIMEOUT,
+            "Serviciul intern a depășit timpul alocat.",
+        ),
+    }
+}
+
+async fn live() -> Json<Value> {
+    Json(json!({"service":"CloudInBuzunar","runtime":"rust","status":"online"}))
+}
+
+async fn health(State(s): State<Server>) -> Response {
+    // Readiness must not report a healthy server if the compatibility API is down.
+    let check = async {
+        let request = Request::builder()
+            .uri("/api/health")
+            .body(Body::empty())
+            .unwrap();
+        let response = legacy(&s, request).await;
+        if response.status() != StatusCode::OK {
+            return false;
+        }
+        let Ok(body) = to_bytes(response.into_body(), 4096).await else {
+            return false;
+        };
+        serde_json::from_slice::<Value>(&body)
+            .is_ok_and(|v| v["service"] == "CloudInBuzunar" && v["status"] == "online")
+    };
+    let ready = timeout(Duration::from_secs(3), check)
+        .await
+        .unwrap_or(false);
+    let (code, status) = if ready {
+        (StatusCode::OK, "online")
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "degraded")
+    };
+    (code,[(header::CACHE_CONTROL,"no-store")],Json(json!({
+        "service":"CloudInBuzunar","runtime":"rust","status":status,"time":Utc::now().to_rfc3339()
+    }))).into_response()
+}
+
+async fn dispatch(State(s): State<Server>, req: Request) -> Response {
+    // Cookie-based requests retain the same Flask session and authorization rules.
+    if req.headers().contains_key(header::AUTHORIZATION)
+        && !req.headers().contains_key(header::COOKIE)
+    {
+        if let Some(action) = device::Action::parse(req.method(), req.uri().path()) {
+            return device::handle(s, req, action).await;
+        }
+    }
+    legacy(&s, req).await
+}
+
+const PAGES: [(&str, &str, &str); 7] = [
+    ("/", "dashboard", "index"),
+    ("/ai", "ai.ai_page", "ai"),
+    ("/downloads", "downloads.downloads_page", "downloads"),
+    ("/media", "media.media_page", "media"),
+    ("/monitor", "monitor.monitor_page", "monitor"),
+    (
+        "/monitor/source",
+        "monitor.monitor_source_page",
+        "monitor_source",
+    ),
+    ("/watchers", "web_watchers.watchers_page", "watchers"),
+];
+
+fn public_page(name: &str) -> std::io::Result<String> {
+    let mut html = std::fs::read_to_string(format!("app/templates/{name}.html"))?;
+    for (path, endpoint, _) in PAGES.into_iter().chain([
+        ("/messages", "messaging.messages_page", ""),
+        ("/status", "system_status.system_status_page", ""),
+    ]) {
+        html = html.replace(&format!("{{{{ url_for('{endpoint}') }}}}"), path);
+    }
+    let marker = "{{ url_for('static', filename='";
+    while let Some((before, tail)) = html.split_once(marker) {
+        let Some((file, rest)) = tail.split_once("') }}") else {
+            break;
+        };
+        html = format!("{before}/static/{file}{rest}");
+    }
+    if html.contains("{{") || html.contains("{%") {
+        return Err(std::io::Error::other(format!(
+            "Unresolved template in {name}"
+        )));
+    }
+    Ok(html)
+}
+
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let port = env::var("CLOUD_RUST_PORT")
+        .unwrap_or("8082".into())
+        .parse::<u16>()?;
+    let upstream = env::var("CLOUD_API_PORT")
+        .unwrap_or("8080".into())
+        .parse::<u16>()?;
+    if port == upstream {
+        return Err("Identical upstream and server port".into());
+    }
+    let data = env::var_os("CLOUD_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var_os("HOME").expect("HOME")).join("cloud-in-buzunar-data")
+        });
+    let mut connector = HttpConnector::new();
+    connector.set_connect_timeout(Some(Duration::from_secs(2)));
+    let server = Server {
+        client: Client::builder(TokioExecutor::new())
+            .pool_max_idle_per_host(8)
+            .retry_canceled_requests(false)
+            .build(connector),
+        db: data.join("cloud-in-buzunar.sqlite3"),
+        db_slots: Arc::new(Semaphore::new(4)),
+        upstream: format!("http://127.0.0.1:{upstream}"),
+    };
+    let mut app = Router::new()
+        .route("/api/health", get(health))
+        .route("/api/live", get(live))
+        .nest_service(
+            "/static",
+            ServeDir::new("app/static").append_index_html_on_directories(false),
+        );
+    for (path, _, name) in PAGES {
+        let html = axum::body::Bytes::from(public_page(name)?);
+        app = app.route(path, get(move || async move { Html(html) }));
+    }
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    eprintln!(
+        "{} CloudInBuzunar Rust on {}",
+        Utc::now(),
+        listener.local_addr()?
+    );
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    axum::serve(listener, app.fallback(dispatch).with_state(server))
+        .with_graceful_shutdown(async move {
+            term.recv().await;
+        })
+        .await?;
+    Ok(())
+}

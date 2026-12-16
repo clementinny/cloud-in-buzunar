@@ -22,6 +22,7 @@ from flask import (
 )
 
 from app.database import (
+    RECORDING_RETENTION_HOURS,
     arm_monitor_source,
     claim_monitor_recording_speech_analysis,
     clear_monitor_source,
@@ -62,7 +63,6 @@ MAXIMUM_SDP_LENGTH = 200_000
 SOURCE_STATES = {"armed", "starting", "live", "error"}
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 RECORDING_MODES = {"off", "audio", "video"}
-RECORDING_RETENTION_HOURS = {24, 48}
 DATA_DIR = Path.home() / "cloud-in-buzunar-data"
 MONITOR_RECORDING_DIR = DATA_DIR / "monitor-recordings"
 MONITOR_RECORDING_DIR.mkdir(parents=True, exist_ok=True)
@@ -535,6 +535,8 @@ def monitor_status():
                     "username": monitor_source["username"],
                 },
                 "camera_facing": monitor_source["camera_facing"],
+                "speaker_supported": bool(monitor_source["speaker_supported"]),
+                "speaker_only": bool(monitor_source["speaker_only"]),
                 "source_updated_at": monitor_source["last_seen_at"],
             }
         )
@@ -583,6 +585,10 @@ def monitor_source_arm():
         source_id,
         user["id"],
         camera_facing,
+        speaker_supported=(
+            getattr(g, "monitor_device", None) is not None
+            and payload.get("speaker_supported") is True
+        ),
     )
 
     return jsonify(
@@ -643,6 +649,7 @@ def monitor_source_poll():
             "armed": True,
             "desired_state": source["desired_state"],
             "camera_facing": source["camera_facing"],
+            "speaker_only": bool(source["speaker_only"]),
             "recording_mode": recording_settings["desired_mode"],
             "recording_camera_facing": recording_settings[
                 "camera_facing"
@@ -698,12 +705,26 @@ def monitor_control():
     }:
         return jsonify({"error": "Invalid camera selection"}), 400
 
+    speaker_only = payload.get("speaker_only", False)
+    if not isinstance(speaker_only, bool) or (
+        speaker_only and desired_state != "live"
+    ):
+        return jsonify({"error": "Invalid speaker mode"}), 400
+
     source = set_monitor_source_desired_state(
         desired_state,
         camera_facing,
+        speaker_only,
     )
 
     if source is None:
+        if get_active_monitor_source() is not None:
+            return jsonify({
+                "error": (
+                    "Oprește sesiunea curentă și verifică dacă "
+                    "aplicația de pe A70 este actualizată."
+                ),
+            }), 409
         return jsonify({"error": "No armed source available"}), 404
 
     return jsonify(
@@ -730,7 +751,10 @@ def monitor_recording_control():
     if mode not in RECORDING_MODES:
         return jsonify({"error": "Invalid recording mode"}), 400
 
-    if retention_hours not in RECORDING_RETENTION_HOURS:
+    if (
+        type(retention_hours) is not int
+        or retention_hours not in RECORDING_RETENTION_HOURS
+    ):
         return jsonify({"error": "Invalid recording retention"}), 400
 
     if camera_facing not in {"environment", "user"}:
@@ -1131,7 +1155,18 @@ def monitor_stop(session_id):
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
 
-    was_deleted = clear_monitor_session(safe_session_id)
+    speaker_source_id = request.args.get("speaker_source_id")
+    if speaker_source_id is not None:
+        try:
+            speaker_source_id = validate_session_id(speaker_source_id)
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 400
+
+    was_deleted = clear_monitor_session(
+        safe_session_id,
+        g.monitor_source_user["id"],
+        speaker_source_id,
+    )
 
     return jsonify(
         {

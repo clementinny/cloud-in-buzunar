@@ -54,14 +54,27 @@ running_pid() {
 
 proxy_responds() {
     command -v curl >/dev/null 2>&1 || return 1
+    local host="$HTTPS_HOST"
+    local ca="$CADDY_DIR/data/caddy/pki/authorities/local/root.crt"
+    local -a trust=()
+    if [ "$HTTPS_MODE" = internal ]; then
+        [ -r "$ca" ] || return 1
+        trust=(--cacert "$ca")
+        if [[ " $HTTPS_HOST ${HTTPS_ADDITIONAL_HOSTS:-} " == *" 127.0.0.1 "* ]]; then
+            host=127.0.0.1
+        fi
+    elif [ "$HTTPS_MODE" = certificate ]; then
+        # Custom private CAs may not be in the Termux trust store.
+        trust=(--insecure)
+    fi
     curl \
         --silent \
         --fail \
-        --insecure \
+        "${trust[@]}" \
         --noproxy '*' \
         --max-time 5 \
         --output /dev/null \
-        "https://$HTTPS_HOST:$HTTPS_PORT/api/health"
+        "https://$host:$HTTPS_PORT/api/health"
 }
 
 

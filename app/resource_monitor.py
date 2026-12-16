@@ -279,6 +279,9 @@ def identify_process(name, command):
     if "aria2c" in normalized or normalized_name == "aria2c":
         return "aria2", "aria2"
 
+    if normalized_name == "cloud-server" or normalized.endswith("/cloud-server"):
+        return "Server web (Rust)", "web"
+
     if "gunicorn" in normalized and "app.main:app" in normalized:
         return "Server web (Gunicorn)", "web"
 

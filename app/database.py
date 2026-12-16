@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS monitor_sources (
         ),
     camera_facing TEXT NOT NULL
         CHECK (camera_facing IN ('environment', 'user')),
+    speaker_supported INTEGER NOT NULL DEFAULT 0,
+    speaker_only INTEGER NOT NULL DEFAULT 0,
     error_message TEXT,
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
@@ -217,7 +219,8 @@ ON monitor_devices (
 )
 """
 
-MONITOR_RECORDING_SETTINGS_SCHEMA = """
+RECORDING_RETENTION_HOURS = (24, 48, 72, 96, 120)
+MONITOR_RECORDING_SETTINGS_SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS monitor_recording_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     desired_mode TEXT NOT NULL
@@ -225,7 +228,7 @@ CREATE TABLE IF NOT EXISTS monitor_recording_settings (
     actual_mode TEXT NOT NULL
         CHECK (actual_mode IN ('off', 'audio', 'video')),
     retention_hours INTEGER NOT NULL
-        CHECK (retention_hours IN (24, 48)),
+        CHECK (retention_hours IN {RECORDING_RETENTION_HOURS}),
     camera_facing TEXT NOT NULL DEFAULT 'environment'
         CHECK (camera_facing IN ('environment', 'user')),
     updated_at TEXT NOT NULL
@@ -532,11 +535,24 @@ def initialize_database():
         connection.execute(AI_MESSAGE_INDEX)
         connection.execute(MONITOR_SESSION_SCHEMA)
         connection.execute(MONITOR_SESSION_INDEX)
+        if not connection.in_transaction:
+            connection.execute("BEGIN IMMEDIATE")
         connection.execute(MONITOR_SOURCE_SCHEMA)
         connection.execute(MONITOR_SOURCE_INDEX)
+        source_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(monitor_sources)")
+        }
+        for column in ("speaker_supported", "speaker_only"):
+            if column not in source_columns:
+                connection.execute(
+                    f"ALTER TABLE monitor_sources ADD COLUMN {column} "
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
         connection.execute(MONITOR_PAIRING_CODE_SCHEMA)
         connection.execute(MONITOR_DEVICE_SCHEMA)
         connection.execute(MONITOR_DEVICE_INDEX)
+
         connection.execute(MONITOR_RECORDING_SETTINGS_SCHEMA)
         recording_settings_columns = {
             row["name"]
@@ -554,6 +570,33 @@ def initialize_database():
                     CHECK (camera_facing IN ('environment', 'user'))
                 """
             )
+
+        recording_settings_sql = connection.execute(
+            """
+            SELECT sql FROM sqlite_master
+            WHERE type = 'table' AND name = 'monitor_recording_settings'
+            """
+        ).fetchone()["sql"]
+        if "retention_hours IN (24, 48)" in recording_settings_sql:
+            connection.execute(
+                """
+                ALTER TABLE monitor_recording_settings
+                RENAME TO monitor_recording_settings_legacy
+                """
+            )
+            connection.execute(MONITOR_RECORDING_SETTINGS_SCHEMA)
+            connection.execute(
+                """
+                INSERT INTO monitor_recording_settings (
+                    id, desired_mode, actual_mode, retention_hours,
+                    camera_facing, updated_at
+                )
+                SELECT id, desired_mode, actual_mode, retention_hours,
+                    camera_facing, updated_at
+                FROM monitor_recording_settings_legacy
+                """
+            )
+            connection.execute("DROP TABLE monitor_recording_settings_legacy")
 
         connection.execute(
             """
@@ -2563,17 +2606,27 @@ def touch_monitor_viewer_session(
         connection.close()
 
 
-def clear_monitor_session(session_id):
+def clear_monitor_session(session_id, source_user_id, speaker_source_id=None):
     connection = open_database()
 
     try:
         cursor = connection.execute(
             """
             DELETE FROM monitor_sessions
-            WHERE session_id = ?
+            WHERE session_id = ? AND source_user_id = ?
             """,
-            (session_id,),
+            (session_id, source_user_id),
         )
+        if speaker_source_id is not None:
+            connection.execute(
+                """
+                UPDATE monitor_sources
+                SET desired_state = 'armed', speaker_only = 0
+                WHERE source_id = ? AND user_id = ? AND speaker_only = 1
+                  AND NOT EXISTS (SELECT 1 FROM monitor_sessions)
+                """,
+                (speaker_source_id, source_user_id),
+            )
         connection.commit()
 
         return cursor.rowcount > 0
@@ -2585,6 +2638,7 @@ def arm_monitor_source(
     source_id,
     user_id,
     camera_facing,
+    speaker_supported=False,
 ):
     now = datetime.now(timezone.utc).isoformat()
     connection = open_database()
@@ -2600,15 +2654,17 @@ def arm_monitor_source(
                 desired_state,
                 actual_state,
                 camera_facing,
+                speaker_supported,
                 created_at,
                 last_seen_at
             )
-            VALUES (?, ?, 'armed', 'armed', ?, ?, ?)
+            VALUES (?, ?, 'armed', 'armed', ?, ?, ?, ?)
             """,
             (
                 source_id,
                 user_id,
                 camera_facing,
+                int(speaker_supported),
                 now,
                 now,
             ),
@@ -2641,6 +2697,8 @@ def get_active_monitor_source(maximum_age_seconds=30):
                 monitor_sources.desired_state,
                 monitor_sources.actual_state,
                 monitor_sources.camera_facing,
+                monitor_sources.speaker_supported,
+                monitor_sources.speaker_only,
                 monitor_sources.error_message,
                 monitor_sources.created_at,
                 monitor_sources.last_seen_at,
@@ -2708,11 +2766,12 @@ def update_monitor_source(
             """
             SELECT
                 desired_state,
-                camera_facing
+                camera_facing,
+                speaker_only
             FROM monitor_sources
-            WHERE source_id = ?
+            WHERE source_id = ? AND user_id = ?
             """,
-            (source_id,),
+            (source_id, user_id),
         ).fetchone()
         connection.commit()
 
@@ -2727,6 +2786,7 @@ def update_monitor_source(
 def set_monitor_source_desired_state(
     desired_state,
     camera_facing=None,
+    speaker_only=False,
 ):
     source = get_active_monitor_source()
 
@@ -2745,13 +2805,21 @@ def set_monitor_source_desired_state(
             UPDATE monitor_sources
             SET
                 desired_state = ?,
-                camera_facing = ?
+                camera_facing = ?,
+                speaker_only = ?
             WHERE source_id = ?
+              AND (? = 'armed' OR desired_state = 'armed'
+                   OR (speaker_only = 0 AND ? = 0))
+              AND (? = 0 OR speaker_supported = 1)
             """,
             (
                 desired_state,
                 camera_facing,
+                int(speaker_only),
                 source["source_id"],
+                desired_state,
+                int(speaker_only),
+                int(speaker_only),
             ),
         )
 
@@ -2931,7 +2999,7 @@ def create_monitor_recording(
         connection.close()
 
 
-def list_monitor_recordings(limit=300):
+def list_monitor_recordings():
     connection = open_database()
 
     try:
@@ -2952,9 +3020,7 @@ def list_monitor_recordings(limit=300):
                 created_at
             FROM monitor_recordings
             ORDER BY ended_at DESC, id DESC
-            LIMIT ?
             """,
-            (limit,),
         ).fetchall()
     finally:
         connection.close()
