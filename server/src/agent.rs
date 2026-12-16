@@ -114,7 +114,7 @@ const THERMAL_SCRIPT: &str = r#"for zone in /sys/class/thermal/thermal_zone*; do
     [ -n "$type" ] && [ -n "$temp" ] \
         && echo "sensor|$type|$temp"
 done"#;
-const MARKERS: [&str; 8] = [
+const MARKERS: [&str; 9] = [
     "__CLOUD_CPU_FIRST__",
     "__CLOUD_CPU_SECOND__",
     "__CLOUD_GPU__",
@@ -123,6 +123,7 @@ const MARKERS: [&str; 8] = [
     "__CLOUD_THERMAL_SERVICE__",
     "__CLOUD_IPV6__",
     "__CLOUD_CONNECTIVITY__",
+    "__CLOUD_BATTERY_SERVICE__",
 ];
 const FAILED: &str = "__CLOUD_FAILED__";
 
@@ -205,6 +206,7 @@ fn snapshot_script(interface: &str, connectivity: bool) -> String {
          echo __CLOUD_BATTERY__\n{BATTERY_SCRIPT}\n\
          echo __CLOUD_THERMAL__\n{THERMAL_SCRIPT}\n\
          echo __CLOUD_THERMAL_SERVICE__\ndumpsys thermalservice\n\
+         echo __CLOUD_BATTERY_SERVICE__\ndumpsys battery\n\
          echo __CLOUD_IPV6__\nip -6 addr show dev {interface} || echo {FAILED}\n"
     );
     if connectivity {
@@ -1060,7 +1062,7 @@ fn scan_processes() -> Processes {
     result
 }
 
-fn autostart_flag(config: Option<&str>, name: &str, default: bool) -> bool {
+pub(crate) fn autostart_flag(config: Option<&str>, name: &str, default: bool) -> bool {
     for line in config.unwrap_or("").lines() {
         let Some(rest) = line.trim().strip_prefix(name) else {
             continue;
@@ -1077,14 +1079,14 @@ fn autostart_flag(config: Option<&str>, name: &str, default: bool) -> bool {
     default
 }
 
-async fn port_open(port: u16) -> bool {
+pub(crate) async fn port_open(port: u16) -> bool {
     matches!(
         timeout(Duration::from_millis(700), TcpStream::connect(("127.0.0.1", port))).await,
         Ok(Ok(_))
     )
 }
 
-async fn ai_healthy() -> bool {
+pub(crate) async fn ai_healthy() -> bool {
     let check = async {
         let mut stream = TcpStream::connect(("127.0.0.1", 8081)).await.ok()?;
         stream
@@ -1122,12 +1124,65 @@ async fn blocking<T: Send + 'static>(
 
 // -------------------------------------------------------------------- agent
 
+/// Ultima citire a bateriei, pentru `/api/system/status` (pagina de stare).
+#[derive(Clone, Debug)]
+pub struct BatteryReading {
+    pub percentage: Option<i64>,
+    pub temperature_c: Option<f64>,
+    pub status: Option<String>,
+}
+
+pub static LATEST_BATTERY: std::sync::Mutex<Option<(std::time::Instant, BatteryReading)>> =
+    std::sync::Mutex::new(None);
+
+/// Doar pentru tests/compare_rust_web.py: `procent|temperatură|stare`, fără agent.
+pub fn seed_battery(spec: &str) {
+    let mut parts = spec.split('|');
+    let reading = BatteryReading {
+        percentage: parts.next().and_then(|v| v.parse().ok()),
+        temperature_c: parts.next().and_then(|v| v.parse().ok()),
+        status: parts.next().filter(|v| !v.is_empty()).map(str::to_owned),
+    };
+    if let Ok(mut latest) = LATEST_BATTERY.lock() {
+        *latest = Some((std::time::Instant::now(), reading));
+    }
+}
+
+#[cfg(test)]
+pub fn android_battery_for_test(text: &str) -> Option<BatteryReading> {
+    android_battery(text)
+}
+
+/// Valorile Android din `dumpsys battery`, aceleași pe care le dă termux-battery-status.
+fn android_battery(text: &str) -> Option<BatteryReading> {
+    let field = |name: &str| {
+        text.lines().find_map(|line| {
+            let (key, value) = line.trim().split_once(':')?;
+            (key == name).then(|| value.trim().parse::<i64>().ok())?
+        })
+    };
+    let (level, scale) = (field("level")?, field("scale").filter(|s| *s > 0)?);
+    let status = match field("status") {
+        Some(2) => "CHARGING",
+        Some(3) => "DISCHARGING",
+        Some(4) => "NOT_CHARGING",
+        Some(5) => "FULL",
+        _ => "UNKNOWN",
+    };
+    Some(BatteryReading {
+        percentage: Some(level * 100 / scale),
+        temperature_c: field("temperature").map(|t| t as f64 / 10.0),
+        status: Some(status.into()),
+    })
+}
+
 struct Snapshot {
     root_ok: bool,
     cpu: Option<f64>,
     gpu: Option<f64>,
     battery: Battery,
     thermal: Thermal,
+    android_battery: Option<BatteryReading>,
     /// Ieșirea `ip -6 addr`; None dacă nu a putut fi citită.
     ipv6: Option<String>,
     connectivity: Option<String>,
@@ -1217,6 +1272,7 @@ impl Agent {
             gpu: gpu_usage(&key_values(section("__CLOUD_GPU__"))),
             battery: parse_battery(section("__CLOUD_BATTERY__")),
             thermal: parse_thermal(section("__CLOUD_THERMAL__"), section("__CLOUD_THERMAL_SERVICE__")),
+            android_battery: android_battery(section("__CLOUD_BATTERY_SERVICE__")),
             ipv6: usable("__CLOUD_IPV6__"),
             connectivity: usable("__CLOUD_CONNECTIVITY__"),
         }
@@ -1375,6 +1431,11 @@ impl Agent {
         self.cycles += 1;
         let policy = Policy::load(&self.data.join("thermal-policy.json"));
         let snapshot = self.collect(connectivity).await;
+        if let (true, Some(reading)) = (snapshot.root_ok, snapshot.android_battery.clone()) {
+            if let Ok(mut latest) = LATEST_BATTERY.lock() {
+                *latest = Some((std::time::Instant::now(), reading));
+            }
+        }
         let processes = scan_processes();
         let storage_percent = storage_used_percent(&self.data);
         let mut level = thermal_level(&policy, &snapshot.battery, &snapshot.thermal);

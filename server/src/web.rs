@@ -157,6 +157,8 @@ pub enum Route {
     Alerts(i64),
     StatusPage,
     MessagesPage,
+    SystemStatus,
+    AiStatus,
 }
 
 /// Primul parametru cu acest nume; valorile codate (`%`, `+`) rămân la Python.
@@ -192,6 +194,8 @@ impl Route {
             "/api/system/alerts" => {
                 Self::Alerts(Some(query_number(query, "limit", 100)?).filter(|l| (1..=500).contains(l))?)
             }
+            "/api/system/status" => Self::SystemStatus,
+            "/api/ai/status" => Self::AiStatus,
             "/status" => Self::StatusPage,
             "/messages" => Self::MessagesPage,
             _ => return None,
@@ -201,12 +205,13 @@ impl Route {
     fn admin_only(self) -> bool {
         matches!(
             self,
-            Self::MonitorStatus | Self::History(_) | Self::Alerts(_) | Self::StatusPage
+            Self::MonitorStatus | Self::History(_) | Self::Alerts(_) | Self::StatusPage | Self::SystemStatus
         )
     }
 }
 
 pub struct Web {
+    data: PathBuf,
     sessions: Sessions,
     status_page: Bytes,
     messages_page: Bytes,
@@ -216,6 +221,7 @@ impl Web {
     pub fn load(data: &Path, status_page: String, messages_page: String) -> Option<Self> {
         let secret = std::fs::read_to_string(data.join("flask-secret-key")).ok()?;
         Some(Self {
+            data: data.to_owned(),
             sessions: Sessions::new(&secret)?,
             status_page: status_page.into(),
             messages_page: messages_page.into(),
@@ -227,6 +233,8 @@ enum Reply {
     Json(Value),
     Status,
     Messages,
+    SystemStatus,
+    AiStatus { admin: bool },
 }
 
 /// `None` înseamnă: răspunde Python.
@@ -244,6 +252,7 @@ pub async fn handle(
         .ok()?
         .ok()?;
     let user_id = session.user_id;
+    let database = db.clone();
     let reply = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         answer(&db, route, user_id)
@@ -261,6 +270,14 @@ pub async fn handle(
         Reply::Json(value) => Json(value).into_response(),
         Reply::Status => Html(web.status_page.clone()).into_response(),
         Reply::Messages => Html(web.messages_page.clone()).into_response(),
+        Reply::SystemStatus => Json(crate::status::system_status(web.data.clone(), database).await?).into_response(),
+        Reply::AiStatus { admin } => {
+            let mut status = crate::status::ai_runtime(&web.data).await?;
+            let object = status.as_object_mut()?;
+            object.insert("can_manage".into(), Value::Bool(admin));
+            object.insert("available_models".into(), crate::status::model_profiles());
+            Json(status).into_response()
+        }
     };
     let headers = response.headers_mut();
     headers.insert(header::VARY, HeaderValue::from_static("Cookie"));
@@ -377,6 +394,8 @@ fn answer(path: &Path, route: Route, user_id: i64) -> rusqlite::Result<Option<Re
         }
         Route::StatusPage => Reply::Status,
         Route::MessagesPage => Reply::Messages,
+        Route::SystemStatus => Reply::SystemStatus,
+        Route::AiStatus => Reply::AiStatus { admin: role == "admin" },
     }))
 }
 

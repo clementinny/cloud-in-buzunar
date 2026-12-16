@@ -12,6 +12,7 @@ validă trebuie să răspundă tot (le servește Rust), restul trebuie să dea 5
 import http.client
 import json
 import os
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -25,6 +26,7 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 BINARY = Path(sys.argv[1] if len(sys.argv) > 1 else "server/target/release/cloud-server").resolve()
 PASSWORD = "test-password-1234"
+REAL_HOME = Path.home()
 
 
 def free_port():
@@ -87,6 +89,14 @@ def main():
     from app.main import app  # creează cheia sesiunii înainte de pornirea lui Rust
 
     db_path = Path(home) / "cloud-in-buzunar-data" / "cloud-in-buzunar.sqlite3"
+    # aria2 și Transmission sunt serviciile reale de pe telefon; RPC-ul aria2 cere secretul real.
+    real_secret = REAL_HOME / "cloud-in-buzunar-data" / "aria2" / "rpc-secret"
+    if real_secret.is_file():
+        (db_path.parent / "aria2").mkdir(exist_ok=True)
+        shutil.copy(real_secret, db_path.parent / "aria2" / "rpc-secret")
+    # Python citește bateria cu termux-battery-status; Rust primește aceeași citire (agentul e oprit).
+    battery = json.loads(subprocess.run(["termux-battery-status"], capture_output=True, text=True, timeout=20).stdout)
+    battery_seed = f"{battery.get('percentage', '')}|{battery.get('temperature', '')}|{battery.get('status', '')}"
     python_port, rust_port = free_port(), free_port()
     python = subprocess.Popen(
         [sys.executable, "-c", f"from app.main import app; app.run(host='127.0.0.1', port={python_port}, threaded=True)"],
@@ -95,7 +105,8 @@ def main():
     rust = subprocess.Popen(
         [str(BINARY)], cwd=PROJECT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env={**env, "CLOUD_DATA_DIR": str(db_path.parent), "CLOUD_RUST_PORT": str(rust_port),
-             "CLOUD_API_PORT": str(python_port), "CLOUD_RUST_AGENT": "false"},
+             "CLOUD_API_PORT": str(python_port), "CLOUD_RUST_AGENT": "false",
+             "CLOUD_RUST_TEST_BATTERY": battery_seed},
     )
     failures = []
     try:
@@ -124,7 +135,21 @@ def main():
             "/api/auth/me", "/api/messages/unread", "/api/monitor/status", "/api/system/history",
             "/api/system/history?hours=168", "/api/system/history?hours=7", "/api/system/alerts?limit=100",
             "/api/system/alerts?limit=1", "/api/system/alerts?limit=0", "/status", "/messages",
+            "/api/system/status", "/api/ai/status",
         ]
+        volatile = {("web", "PID worker"), ("web", "Uptime dispozitiv"), ("database", "Verificare"),
+                    ("battery", "Temperatură")}
+
+        def normalize(path, data):
+            if path == "/api/system/status" and isinstance(data, dict) and "services" in data:
+                data["generated_at"] = None
+                for service in data["services"]:
+                    for item in service["metrics"]:
+                        if (service["id"], item["label"]) in volatile:
+                            item["value"] = None
+            if path == "/api/ai/status" and isinstance(data, dict):
+                data.pop("idle_seconds", None)
+            return data
 
         def compare(label, path, cookie):
             p = request(python_port, path, cookie)
@@ -134,7 +159,7 @@ def main():
                 if p[index] != r[index]:
                     problems.append(f"{field}: {p[index]!r} != {r[index]!r}")
             if (p[1] or "").startswith("application/json"):
-                if json.loads(p[5]) != json.loads(r[5]):
+                if normalize(path, json.loads(p[5])) != normalize(path, json.loads(r[5])):
                     problems.append(f"corp JSON diferit:\n  py {p[5][:300]!r}\n  rs {r[5][:300]!r}")
             elif p[5] != r[5]:
                 problems.append("corp diferit")
@@ -181,9 +206,9 @@ def main():
         # Fără Flask: ce e servit de Rust răspunde în continuare, restul dă 502.
         python.terminate()
         python.wait(timeout=10)
-        served = {"/api/auth/me", "/api/messages/unread", "/messages"}
+        served = {"/api/auth/me", "/api/messages/unread", "/messages", "/api/ai/status"}
         admin_only = {"/api/monitor/status", "/api/system/history", "/api/system/history?hours=168",
-                      "/api/system/alerts?limit=100", "/api/system/alerts?limit=1"}
+                      "/api/system/alerts?limit=100", "/api/system/alerts?limit=1", "/api/system/status"}
         for label, cookie in cookies.items():
             for path in paths:
                 expected = 200 if (label == "admin" and path in served | admin_only | {"/status"}) or (

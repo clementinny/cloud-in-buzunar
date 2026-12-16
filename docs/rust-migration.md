@@ -16,7 +16,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 17 decem
 |---|---|---|
 | 0 | Pregătire: punct de revenire, sincronizare PC/telefon, măsurători, test de rezervă Caddy, build | gata |
 | 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6) | gata; verificările web programate rămân în Python (la 5 minute) |
-| 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără stare/resurse/energie/AI (vezi mai jos) |
+| 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără `/api/system/resources` și `/api/system/power` (vezi mai jos) |
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | |
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | |
@@ -113,6 +113,12 @@ Partea periodică a serverului a scăzut de la ~9 s la ~1 s CPU pe minut. Consum
 
 **Pe A70**, cu o sesiune de administrator semnată local, Rust răspunde de 1,5–5 ori mai repede decât Gunicorn (de exemplu `/status` 4 ms față de 23 ms, `/api/monitor/status` 5 ms față de 11 ms). Câștigul principal e că sondarea paginilor deschise nu mai trezește Python.
 
-**Amânate pentru etapa următoare:** `/api/system/status`, `/api/system/resources`, `/api/system/power` și `/api/ai/status` citesc senzori sau procese prin root. Le mut după ce agentul expune un instantaneu comun, ca paginile să nu pornească alte comenzi `su`.
+**Etapa 2b: `/api/system/status` și `/api/ai/status`** (`server/src/status.rs`). Pagina de stare cere `/api/system/status` la 10 s cât e deschisă. Cele 12 verificări sunt portate cu aceleași texte și praguri: web, bază de date, stocare, memorie, baterie, backup, aria2 (RPC `getVersion`), Transmission (RPC `session_get`, cu reluarea la 409), AI, AdGuard Home, Monitor și watchdog.
+- **Bateria:** Python pornea `termux-battery-status` la fiecare cerere (~150 ms, plus aplicația Termux:API). Rust folosește ultima citire a agentului din `dumpsys battery`, aceeași sursă Android: procent, temperatură, stare. Atenție: temperatura din kernel (`/sys/.../temp`) poate fi cu ~1,5 °C mai mică decât cea din Android. Citirea poate avea până la 60 s vechime. Peste 150 s, sau cu agentul oprit, răspunde Python.
+- **Server web:** în loc să presupună că API-ul Python răspunde, Rust verifică portul 8080 și raportează „warning” dacă nu răspunde.
+- **Rezervă:** cererea trece la Python când acesta ar afișa textul unei erori (RPC eșuat, director ilizibil, bază de date inaccesibilă).
+- **Verificare:** `compare_rust_web.py` acoperă și aceste două rute. Diferă doar valorile volatile: PID, uptime, latența, temperatura de la o secundă la alta. Pe A70, Rust răspunde în ~70 ms față de ~130 ms la Python, iar `/api/ai/status` în 16 ms față de 81 ms.
 
-**Punct de revenire:** `backups/manual/cloud-server.pre-etapa2-*`.
+**Rămân în Python:** `/api/system/resources` (procesele fiecărui serviciu și ale Android-ului, ~800 de linii) și `/api/system/power`. Ambele se încarcă o singură dată la deschiderea paginii de stare sau după o acțiune, deci câștigul de CPU e mic. Le mut când agentul va expune un instantaneu complet al proceselor.
+
+**Puncte de revenire:** `backups/manual/cloud-server.pre-etapa2-*` și `cloud-server.pre-etapa2b-*`.

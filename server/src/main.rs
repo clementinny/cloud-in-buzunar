@@ -1,5 +1,6 @@
 mod agent;
 mod device;
+mod status;
 mod web;
 use axum::{
     Json, Router,
@@ -207,6 +208,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Ok(status), Ok(messages)) => web::Web::load(&data, status, messages).map(Arc::new),
         _ => None,
     };
+    status::mark_start();
+    if let Ok(spec) = env::var("CLOUD_RUST_TEST_BATTERY") {
+        agent::seed_battery(&spec);
+    }
     if web.is_none() {
         eprintln!("Rutele web Rust sunt dezactivate: lipsește cheia sesiunii sau un șablon.");
     }
