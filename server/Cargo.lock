@@ -132,6 +132,7 @@ dependencies = [
  "axum",
  "chrono",
  "hyper-util",
+ "libc",
  "rusqlite",
  "serde_json",
  "sha2",

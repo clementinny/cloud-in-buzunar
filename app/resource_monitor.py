@@ -23,16 +23,16 @@ ANDROID_CPU_PROCESS_PATTERN = re.compile(
     r"[0-9]+(?:\.[0-9]+)?%\s+(?:user|usr)\b"
 )
 ROOT_GPU_COMMAND_BODY = (
-    "value=$(cat /sys/class/kgsl/kgsl-3d0/gpubusy 2>/dev/null); "
-    "[ -n \"$value\" ] && printf 'busy=%s\\n' \"$value\"; "
-    "value=$(cat /sys/class/kgsl/kgsl-3d0/gpuclk 2>/dev/null); "
-    "[ -n \"$value\" ] && printf 'current=%s\\n' \"$value\"; "
-    "value=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq 2>/dev/null); "
-    "[ -n \"$value\" ] && printf 'current_devfreq=%s\\n' \"$value\"; "
-    "value=$(cat /sys/class/kgsl/kgsl-3d0/max_gpuclk 2>/dev/null); "
-    "[ -n \"$value\" ] && printf 'maximum=%s\\n' \"$value\"; "
-    "value=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/max_freq 2>/dev/null); "
-    "[ -n \"$value\" ] && printf 'maximum_devfreq=%s\\n' \"$value\"; "
+    "value=; read -r value 2>/dev/null < /sys/class/kgsl/kgsl-3d0/gpubusy; "
+    "[ -n \"$value\" ] && echo \"busy=$value\"; "
+    "value=; read -r value 2>/dev/null < /sys/class/kgsl/kgsl-3d0/gpuclk; "
+    "[ -n \"$value\" ] && echo \"current=$value\"; "
+    "value=; read -r value 2>/dev/null < /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq; "
+    "[ -n \"$value\" ] && echo \"current_devfreq=$value\"; "
+    "value=; read -r value 2>/dev/null < /sys/class/kgsl/kgsl-3d0/max_gpuclk; "
+    "[ -n \"$value\" ] && echo \"maximum=$value\"; "
+    "value=; read -r value 2>/dev/null < /sys/class/kgsl/kgsl-3d0/devfreq/max_freq; "
+    "[ -n \"$value\" ] && echo \"maximum_devfreq=$value\"; "
 )
 ROOT_GPU_COMMAND = ROOT_GPU_COMMAND_BODY + "exit 0"
 ROOT_VALUES_UNSET = object()

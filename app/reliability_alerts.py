@@ -245,9 +245,21 @@ def build_alert_conditions(status, resources, power, settings, network=None):
     plugged = str(battery.get("plugged") or "").strip().upper()
     battery_status = str(battery.get("status") or "").strip().upper()
 
+    unplugged_values = {"UNPLUGGED", "NONE", "FALSE", "0"}
+    charger_present = battery.get("charger_present") is True
+    connected = charger_present or (plugged and plugged not in unplugged_values)
+    acc_resume = _number((battery.get("acc_capacity") or {}).get("resume_percent"))
+    # Între pragurile ACC descărcarea este intenționată (pauză de încărcare).
+    acc_holding = (
+        acc_resume is not None
+        and battery_percent is not None
+        and battery_percent > acc_resume - 3
+    )
+
     if (
         settings["alert_charger"]
-        and plugged in {"UNPLUGGED", "NONE", "FALSE", "0"}
+        and plugged in unplugged_values
+        and not charger_present
     ):
         conditions.append(
             alert_condition(
@@ -260,9 +272,9 @@ def build_alert_conditions(status, resources, power, settings, network=None):
         )
     elif (
         settings["alert_charger"]
-        and plugged
-        and plugged not in {"UNPLUGGED", "NONE", "FALSE", "0"}
+        and connected
         and battery_status in {"DISCHARGING", "NOT_CHARGING"}
+        and not acc_holding
     ):
         conditions.append(
             alert_condition(

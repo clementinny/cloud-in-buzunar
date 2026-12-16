@@ -125,6 +125,32 @@ limit_samsung=85
 
         self.assertEqual(result["plugged"], "PLUGGED")
 
+    def test_acc_paused_charger_is_reported_as_present(self):
+        root_output = "\n".join(
+            (
+                "capacity=76",
+                "temp=232",
+                "voltage_now=3900000",
+                "current_now=-700000",
+                "status=Discharging",
+                "plugged=UNPLUGGED",
+                "charger_present=1",
+                "acc_capacity=0 101 60 80 false false",
+            )
+        )
+
+        result = device_power.collect_battery_health(
+            root_output=root_output,
+            root_available=True,
+        )
+
+        self.assertTrue(result["charger_present"])
+        self.assertEqual(
+            result["acc_capacity"],
+            {"resume_percent": 60, "pause_percent": 80},
+        )
+        self.assertIn("pgrep -f '[a]ccd'", device_power.BATTERY_ROOT_COMMAND)
+
     def test_thermal_sensors_are_normalized(self):
         sensors = device_power.parse_thermal_sensors(
             "sensor|battery|35400\nsensor|gpu-therm|61250\ninvalid\n"

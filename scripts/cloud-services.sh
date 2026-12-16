@@ -16,6 +16,7 @@ RUST_PID_FILE="$RUNTIME_DIR/cloud-server.pid"
 WATCHDOG_PID_FILE="$RUNTIME_DIR/cloud-watchdog.pid"
 WATCHDOG_HEARTBEAT_FILE="$RUNTIME_DIR/cloud-watchdog-heartbeat"
 WATCHDOG_SAMPLE_FILE="$RUNTIME_DIR/cloud-watchdog-last-sample"
+RUST_AGENT_HEARTBEAT_FILE="$RUNTIME_DIR/rust-agent.heartbeat"
 SERVICE_LOG="$LOG_DIR/cloud-services.log"
 WATCHDOG_LOG="$LOG_DIR/cloud-watchdog.log"
 BACKUP_LOG="$LOG_DIR/backup.log"
@@ -40,6 +41,8 @@ BACKUP_KEEP=3
 BACKUP_INTERVAL_HOURS=24
 WATCHDOG_INTERVAL_SECONDS=60
 THERMAL_CHECK_TIMEOUT_SECONDS=45
+RUST_AGENT=true
+RUST_AGENT_STALE_SECONDS=150
 
 mkdir -p "$LOG_DIR" "$RUNTIME_DIR"
 
@@ -145,6 +148,7 @@ start_rust() {
         sleep 1
     fi
     nohup env CLOUD_DATA_DIR="$DATA_DIR" CLOUD_RUST_PORT=8082 CLOUD_API_PORT=8080 \
+        CLOUD_RUST_AGENT="$RUST_AGENT" \
         "$RUST_BIN" </dev/null >> "$LOG_DIR/cloud-server.log" 2>&1 &
     pid=$!
     printf '%s\n' "$pid" > "$RUST_PID_FILE"
@@ -220,8 +224,23 @@ run_thermal_guardian_check() {
 }
 
 
+# Agentul din serverul Rust face verificarea termică, istoricul și alertele.
+# Python rămâne rezerva: rulează doar dacă agentul nu a raportat recent.
+rust_agent_is_fresh() {
+    local stamp now
+
+    [ "$RUST_AGENT" = true ] && rust_enabled || return 1
+    stamp="$(cat "$RUST_AGENT_HEARTBEAT_FILE" 2>/dev/null)" || return 1
+    [[ "$stamp" =~ ^[0-9]+$ ]] || return 1
+    now="$(date +%s)"
+    [ $((now - stamp)) -le "${RUST_AGENT_STALE_SECONDS:-150}" ]
+}
+
+
 run_ai_idle_check() {
     [ -x "$PYTHON" ] || return 1
+    # Fără llama-server nu este nimic de oprit; evită pornirea Python la fiecare minut.
+    process_matches 'llama-server.*--port 8081' || return 0
     cd "$PROJECT_DIR" || return 1
     "$PYTHON" -m app.ai_runtime idle-check >> "$AI_IDLE_LOG" 2>&1
 }
@@ -877,7 +896,7 @@ run_watchdog() {
             fi
         fi
 
-        run_thermal_guardian_check
+        rust_agent_is_fresh || run_thermal_guardian_check
 
         if [ "$START_AI" != true ]; then
             run_ai_idle_check || true

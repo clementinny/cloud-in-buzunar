@@ -1,3 +1,4 @@
+mod agent;
 mod device;
 use axum::{
     Json, Router,
@@ -166,6 +167,16 @@ fn public_page(name: &str) -> std::io::Result<String> {
 
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let data = env::var_os("CLOUD_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var_os("HOME").expect("HOME")).join("cloud-in-buzunar-data")
+        });
+    if env::args().nth(1).as_deref() == Some("agent-snapshot") {
+        let report = agent::report(data, env::current_dir()?).await;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     let port = env::var("CLOUD_RUST_PORT")
         .unwrap_or("8082".into())
         .parse::<u16>()?;
@@ -175,11 +186,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if port == upstream {
         return Err("Identical upstream and server port".into());
     }
-    let data = env::var_os("CLOUD_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env::var_os("HOME").expect("HOME")).join("cloud-in-buzunar-data")
-        });
     let mut connector = HttpConnector::new();
     connector.set_connect_timeout(Some(Duration::from_secs(2)));
     let server = Server {
@@ -203,6 +209,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         app = app.route(path, get(move || async move { Html(html) }));
     }
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
+    if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
+        tokio::spawn(agent::run(data, env::current_dir()?));
+    }
     eprintln!(
         "{} CloudInBuzunar Rust on {}",
         Utc::now(),

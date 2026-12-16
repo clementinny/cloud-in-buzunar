@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 16 decembrie 2026 (etapa 0).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 17 decembrie 2026 (etapa 1).
 
 ## Reguli
 
@@ -15,7 +15,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 16 decem
 | # | Conținut | Stare |
 |---|---|---|
 | 0 | Pregătire: punct de revenire, sincronizare PC/telefon, măsurători, test de rezervă Caddy, build | gata |
-| 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6), verificări web programate | urmează |
+| 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6) | gata; verificările web programate rămân în Python (la 5 minute) |
 | 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | |
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | |
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | |
@@ -24,7 +24,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 16 decem
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
 
-Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust are acum ~570 de linii: `main.rs` și `device.rs`.
+Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust are acum `main.rs`, `device.rs` și `agent.rs` (agentul periodic, cu teste).
 
 ## Rezultatele etapei 0
 
@@ -58,3 +58,41 @@ Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust
 Prin urmare, o eroare 5xx din Rust nu trece automat la Python. Rutele mutate trebuie testate înainte de comutare.
 
 **Build:** pe PC nu există Rust sau Android NDK. Compilarea rămâne pe A70 (Termux rustc/cargo 1.100.1, `CARGO_BUILD_JOBS=2`, `nice`, bibliotecile din `~/.local/termux-rust-libs`, folosite doar în subshell). Compilarea pe PC devine utilă dacă build-urile pe telefon ajung prea lente sau prea calde. Ar necesita rustup, NDK și cargo-ndk (descărcare de câțiva GB).
+
+## Rezultatele etapei 1
+
+**Ce face agentul** (`server/src/agent.rs`, pornit de `cloud-server`, câte un ciclu la 60 s):
+- citește CPU, GPU, bateria, zonele termice, `dumpsys thermalservice` și adresele IPv6 printr-un singur shell root persistent (`su` cu pipe). `dumpsys connectivity`, pentru DNS-ul IPv6 anunțat de router, se citește la fiecare 5 cicluri;
+- scrie istoricul în `system_metrics` (păstrare 168 h), aplică politica termică (suspendare și repornire AI/Transmission/aria2, limita de încărcare) și scrie `runtime/thermal-guardian.json` în același format;
+- evaluează alertele cu aceleași praguri, texte și reguli de cooldown și rezolvare ca `sync_system_alert_conditions`, inclusiv alertele IPv6;
+- scrie `runtime/rust-agent.heartbeat` și `runtime/cloud-watchdog-last-sample`.
+
+**Rezerva Python:** watchdog-ul rulează `app.thermal_guardian check` doar dacă heartbeat-ul e mai vechi de 150 s (`RUST_AGENT_STALE_SECONDS`), de exemplu fără root sau cu Rust oprit. Agentul se dezactivează cu `RUST_AGENT=false` în `autostart.conf`. Comanda manuală `cloud-services.sh check` rulează în continuare Python.
+
+**Diferențe intenționate față de Python:**
+- aria2 și Transmission sunt verificate doar prin port, fără apelul RPC;
+- watchdog-ul oprit generează alertă după două cicluri. Verificarea Python rula chiar din watchdog, deci nu putea semnala că el s-a oprit;
+- fără root, agentul nu folosește `termux-battery-status`; lasă verificarea în seama Python;
+- jurnalul `thermal-guardian.log` nu mai primește JSON-ul complet la fiecare minut (ajunsese la 221 MB). Agentul scrie în `cloud-server.log` doar acțiuni, alerte și erori.
+
+**Corecții găsite pe parcurs** (aplicate și în Python):
+- **ACC:** când ACC oprește încărcarea, kernelul raportează `usb/online=0`, deși încărcătorul e conectat (`usb/present=1`). Alerta „încărcător deconectat” era falsă și alterna declanșat/rezolvat. Acum se citesc `present` și pragurile ACC (`capacity=(… reluare pauză …)` din `/data/adb/vr25/acc-data/config.txt`). „Nu se încarcă” apare doar sub pragul de reluare minus 3%.
+- **Cost CPU:** în `mksh`, shell-ul root din Android, `printf` și `$(cat …)` pornesc câte un proces. Doar cele 64 de zone termice costau ~1 s CPU pe citire. Scripturile root folosesc acum `read` și `echo`, care sunt comenzi interne.
+- `ai_runtime idle-check` pornea Python la fiecare minut. Acum pornește doar dacă rulează `llama-server`.
+
+**Verificare:**
+- 8 teste Rust: parsere, praguri termice, condiții de alertă, semantica sincronizării;
+- suita Python, 159 de teste;
+- `tests/live_compare_rust_agent.py` compară Rust și Python pe senzorii reali. Rezultat: identic (baterie, temperaturi, nivel termic, servicii, IPv6, alerte).
+
+**CPU după etapa 1** (A70, 3 minute, cu înregistrarea camerei activă):
+
+| Componentă | Înainte (etapa 0) | După |
+|---|---|---|
+| comenzi root | ~5 s/min (+ shell) | 0,19 s/min |
+| watchdog + Python | ~3 s/min | 0,36 s/min |
+| `cloud-server` (web + agent) | ~1,3 s/min | 0,52 s/min |
+
+Partea periodică a serverului a scăzut de la ~9 s la ~1 s CPU pe minut. Consumul dominant al telefonului rămâne înregistrarea camerei.
+
+**Puncte de revenire:** `backups/manual/*pre-etapa1-20261216-234330` (binar, script, bază de date), plus copiile `*.pre-acc-*`, `*.pre-read-*` și `*.pre-echo-*` ale fișierelor Python modificate.
