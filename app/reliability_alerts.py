@@ -163,7 +163,7 @@ def _number(value):
         return None
 
 
-def build_alert_conditions(status, resources, power, settings):
+def build_alert_conditions(status, resources, power, settings, network=None):
     if not settings["enabled"]:
         return []
 
@@ -331,10 +331,31 @@ def build_alert_conditions(status, resources, power, settings):
             )
         )
 
+    if settings["alert_server"] and network:
+        from app.network_ipv6 import build_ipv6_conditions
+
+        for alert_key, severity, title, message in build_ipv6_conditions(
+            network
+        ):
+            conditions.append(
+                alert_condition(alert_key, "network", severity, title, message)
+            )
+
     return conditions
 
 
-def run_reliability_check(status=None, resources=None, power=None, now=None):
+def run_reliability_check(
+    status=None,
+    resources=None,
+    power=None,
+    now=None,
+    network=None,
+):
+    if network is None:
+        from app.network_ipv6 import collect_ipv6_snapshot
+
+        network = collect_ipv6_snapshot(now=now)
+
     if status is None or resources is None or power is None:
         from app.device_power import collect_power_snapshot
         from app.resource_monitor import collect_resource_usage
@@ -347,7 +368,13 @@ def run_reliability_check(status=None, resources=None, power=None, now=None):
         power = power if power is not None else collect_power_snapshot()
 
     settings = get_system_alert_settings()
-    conditions = build_alert_conditions(status, resources, power, settings)
+    conditions = build_alert_conditions(
+        status,
+        resources,
+        power,
+        settings,
+        network=network,
+    )
     events = sync_system_alert_conditions(
         conditions,
         settings["cooldown_minutes"],
