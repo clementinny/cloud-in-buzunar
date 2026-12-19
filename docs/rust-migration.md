@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 3).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 4a).
 
 ## Reguli
 
@@ -18,7 +18,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decem
 | 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6) | gata; verificările web programate rămân în Python (la 5 minute) |
 | 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără `/api/system/resources` și `/api/system/power` (vezi mai jos) |
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | gata |
-| 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | |
+| 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | 4a gata (citire, descărcări, linkuri publice); 4b urmează (scrieri) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | |
 | 6 | Media cu upload reluabil, aria2, Transmission | |
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
@@ -163,3 +163,41 @@ Testele noi sunt `tests/test_client_ip.py` și 4 scenarii noi în comparație: e
 Rezultat: identic. Testul de integrare cere un cont prin Rust, îl aprobă prin Rust și se conectează prin Flask și prin Rust: 201, 201, 200, 200. Rust are 19 teste unitare.
 
 **Puncte de revenire:** `backups/manual/cloud-server.pre-etapa3-*`, `cloud-server.pre-ip-*` și `main.py.pre-ip-*`.
+
+## Rezultatele etapei 4a: fișiere și linkuri, partea de citire
+
+`server/src/files.rs` servește:
+- `GET /api/files?path=` (listare) și `GET /api/files/<cale>` (descărcare);
+- pentru administrator: `GET /api/admin/vaults`, `GET /api/admin/vaults/<id>/files?path=` și `GET /api/admin/vaults/<id>/files/<cale>`;
+- `GET /api/shares` (lista linkurilor);
+- `GET /s/<token>` (linkul public, fără sesiune).
+
+Descărcările se transmit în flux din Rust, deci un fișier mare nu mai ține ocupat unul dintre cele 4 fire Gunicorn.
+
+**Aceleași antete ca `send_from_directory` din werkzeug:**
+- `Content-Disposition`, inclusiv `filename*=UTF-8''…` pentru diacritice, cu forma ASCII obținută prin NFKD;
+- `Content-Type`, din tabelul `mimetypes` al Python-ului de pe telefon. Tabelul e generat în `server/src/mime_table.rs` și trebuie regenerat dacă apare `$PREFIX/etc/mime.types`;
+- `ETag` (`"<mtime>-<mărime>-<adler32(cale)>"`), `Last-Modified`, `Cache-Control: no-cache`, `Accept-Ranges`;
+- `Range` cu un singur interval (206, `Content-Range`).
+
+La linkul public se adaugă `Cache-Control: private, no-store` și `X-Robots-Tag`.
+
+**Siguranță:** căile sunt rezolvate cu `canonicalize` (ca `Path.resolve()`) și trebuie să rămână în seiful utilizatorului; legăturile simbolice spre exterior sunt respinse. Linkul public e verificat întâi fără scriere. Apoi e rezervat atomic, cu aceleași condiții ca `claim_file_share_download` (nerevocat, neexpirat, proprietar activ, limită de descărcări), și fiecare descărcare se scrie în `cloud-server.log`.
+
+**Rămân la Python:**
+- căi cu segmente `.`, `..` sau goale, căi absolute, fișiere sau dosare lipsă;
+- antete `If-*` (304/412), `Range` cu mai multe intervale, nesatisfiabil sau pe fișier gol;
+- nume cu `:` (regula `urlparse` din `mimetypes`), nume ne-UTF-8 și litere pentru care `casefold` diferă de `lower` (de exemplu ß);
+- seifuri încă necreate și utilizatori inexistenți.
+
+Pentru un link public, cazul neobișnuit trece la Python înainte de a număra descărcarea.
+
+**Verificare:** `compare_rust_web.py` acoperă:
+- listări (rădăcină, subdosare, dosar lipsă, fișier în loc de dosar, `..`, cale absolută);
+- descărcări (spații, diacritice, `.tar.gz`, fișier gol, legătură în afara seifului, dosar, fișier lipsă, `..` în URL);
+- 9 variante de `Range`, `If-None-Match`, rutele de administrator, accesul membrului la seiful altcuiva;
+- 13 scenarii de link public: valid, diacritice, `Range`, nesatisfiabil, cu sesiune, expirat, cu limită, epuizat, revocat, fișier lipsă, în afara seifului, token scurt, token necunoscut.
+
+Se compară codul, corpul, antetele de fișier și contorul de descărcări din bază. Rezultat: identic. Cu Flask oprit, descărcarea și linkul public răspund în continuare. Pe A70, cu date reale, listarea, descărcarea, `Range`, seifurile și lista linkurilor sunt identice cu Python. Rust are 23 de teste unitare.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa4a-*`.

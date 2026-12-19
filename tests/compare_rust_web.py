@@ -47,7 +47,20 @@ def request(port, path, cookie=None, method="GET", body=None, content_type="appl
     response = connection.getresponse()
     data = response.read()
     connection.close()
-    return response.status, response.getheader("Content-Type"), response.getheader("Vary"), response.getheader("Location"), response.getheader("Set-Cookie"), data
+    headers = {name.lower(): value for name, value in response.getheaders()}
+    return (response.status, response.getheader("Content-Type"), response.getheader("Vary"),
+            response.getheader("Location"), response.getheader("Set-Cookie"), data, headers)
+
+
+FILE_HEADERS = ("content-disposition", "content-length", "content-range", "accept-ranges", "etag",
+                "last-modified", "cache-control", "x-robots-tag")
+
+
+def header_problems(p, r):
+    # La JSON lungimea diferă legitim: Flask adaugă un newline final și escapează non-ASCII.
+    json_body = (p[1] or "").startswith("application/json")
+    return [f"{name}: {p[6].get(name)!r} != {r[6].get(name)!r}" for name in FILE_HEADERS
+            if p[6].get(name) != r[6].get(name) and not (json_body and name == "content-length")]
 
 
 def wait(port, path):
@@ -114,8 +127,9 @@ def main():
         wait(rust_port, "/api/live")
 
         def login(name):
-            status, *_, set_cookie, _ = request(python_port, "/api/auth/login", method="POST",
-                                                body={"username": name, "password": PASSWORD})
+            reply = request(python_port, "/api/auth/login", method="POST",
+                            body={"username": name, "password": PASSWORD})
+            status, set_cookie = reply[0], reply[4]
             assert status == 200, (name, status)
             return set_cookie.split(";")[0]
 
@@ -151,10 +165,10 @@ def main():
                 data.pop("idle_seconds", None)
             return data
 
-        def compare(label, path, cookie):
-            p = request(python_port, path, cookie)
-            r = request(rust_port, path, cookie)
-            problems = []
+        def compare(label, path, cookie, extra=None):
+            p = request(python_port, path, cookie, extra=extra)
+            r = request(rust_port, path, cookie, extra=extra)
+            problems = header_problems(p, r)
             for index, field in ((0, "cod"), (1, "tip"), (2, "Vary"), (3, "Location")):
                 if p[index] != r[index]:
                     problems.append(f"{field}: {p[index]!r} != {r[index]!r}")
@@ -205,6 +219,8 @@ def main():
                 "logins": connection.execute(
                     "SELECT username, ip_address, was_successful FROM login_attempts ORDER BY id").fetchall(),
                 "registrations": connection.execute("SELECT ip_address FROM registration_attempts ORDER BY id").fetchall(),
+                "shares": connection.execute(
+                    "SELECT id, download_count, last_downloaded_at IS NOT NULL FROM file_shares ORDER BY id").fetchall(),
                 "hashes": connection.execute(
                     "SELECT username, password_hash FROM registration_requests ORDER BY id").fetchall(),
             }
@@ -233,6 +249,7 @@ def main():
                 results.append((request(port, path, cookie, method, body, content_type, extra), dump()))
             (p, p_db), (r, r_db) = results
             problems = []
+            problems += header_problems(p, r)
             for index, field in ((0, "cod"), (1, "tip"), (2, "Vary")):
                 if p[index] != r[index]:
                     problems.append(f"{field}: {p[index]!r} != {r[index]!r}")
@@ -313,6 +330,70 @@ def main():
         mutate("respingere inexistentă", "DELETE", "/api/admin/registrations/99999", None, cookies["admin"])
         compare("admin", "/api/admin/registrations", cookies["admin"])
 
+        # Fișiere (etapa 4a): seifuri de test cu nume diacritice, dosare, arhive și o legătură în afara seifului.
+        import hashlib
+        uploads = db_path.parent / "uploads"
+        vault, other = uploads / str(admin), uploads / str(member)
+        (vault / "Docs" / "Ana").mkdir(parents=True, exist_ok=True)
+        other.mkdir(parents=True, exist_ok=True)
+        (vault / "raport final.pdf").write_bytes(bytes(range(256)) * 40)
+        (vault / "Ședință.txt").write_text("procesul verbal\n", encoding="utf-8")
+        (vault / "arhiva.tar.gz").write_bytes(b"\x1f\x8b" + b"0" * 50)
+        (vault / "Docs" / "notes.md").write_text("# note\n", encoding="utf-8")
+        (vault / "Docs" / "b.TXT").write_text("B", encoding="utf-8")
+        (vault / "Docs" / "A.txt").write_text("A", encoding="utf-8")
+        (vault / "gol.bin").write_bytes(b"")
+        (other / "secret.txt").write_text("doar al membrului", encoding="utf-8")
+        (vault / "link-afara").symlink_to(other / "secret.txt")
+        for path in ("/api/files", "/api/files?path=Docs", "/api/files?path=Docs%2FAna", "/api/files?path=nimic",
+                     "/api/files?path=raport+final.pdf", "/api/files?path=Docs%2F..", "/api/files?path=%2Fetc",
+                     "/api/files/raport%20final.pdf", "/api/files/%C8%98edin%C8%9B%C4%83.txt", "/api/files/Docs/notes.md",
+                     "/api/files/Docs/A.txt", "/api/files/arhiva.tar.gz", "/api/files/gol.bin", "/api/files/link-afara",
+                     "/api/files/nimic.txt", "/api/files/Docs", "/api/files/Docs/../raport%20final.pdf",
+                     "/api/admin/vaults", f"/api/admin/vaults/{member}/files", f"/api/admin/vaults/{member}/files/secret.txt",
+                     "/api/admin/vaults/999/files", "/api/shares"):
+            compare("admin", path, cookies["admin"])
+        for path in ("/api/files", "/api/admin/vaults", f"/api/admin/vaults/{admin}/files", "/api/files/secret.txt",
+                     "/api/shares", f"/api/shares?owner_user_id={admin}", f"/api/shares?owner_user_id={member}"):
+            compare("member", path, cookies["member"])
+        compare("fără", "/api/files/raport%20final.pdf", None)
+        for value in ("bytes=0-9", "bytes=100-", "bytes=-4", "bytes=10200-20000", "bytes=999999-", "bytes=0-1,4-5",
+                      "bytes=abc", "bytes=-0"):
+            compare(f"Range {value}", "/api/files/raport%20final.pdf", cookies["admin"], {"Range": value})
+        compare("Range fișier gol", "/api/files/gol.bin", cookies["admin"], {"Range": "bytes=0-"})
+        etag = request(python_port, "/api/files/raport%20final.pdf", cookies["admin"])[6]["etag"]
+        compare("If-None-Match", "/api/files/raport%20final.pdf", cookies["admin"], {"If-None-Match": etag})
+
+        def make_share(path, name, hours=24, max_downloads=None):
+            token = __import__("secrets").token_urlsafe(32)
+            database.create_file_share(
+                owner_user_id=admin, created_by_user_id=admin,
+                token_hash=hashlib.sha256(token.encode()).hexdigest(), relative_path=path, file_name=name,
+                expires_at=(datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat(),
+                max_downloads=max_downloads)
+            return token
+
+        good = make_share("raport final.pdf", "raport final.pdf")
+        diacritic = make_share("Ședință.txt", "Ședință.txt")
+        expired = make_share("raport final.pdf", "raport final.pdf", hours=-1)
+        once = make_share("Docs/notes.md", "notes.md", max_downloads=1)
+        missing = make_share("dispărut.pdf", "dispărut.pdf")
+        escape = make_share("link-afara", "secret.txt")
+        compare("admin", "/api/shares", cookies["admin"])
+        mutate("link public", "GET", f"/s/{good}")
+        mutate("link public cu diacritice", "GET", f"/s/{diacritic}")
+        mutate("link public Range", "GET", f"/s/{good}", extra={"Range": "bytes=5-15"})
+        mutate("link public Range nesatisfiabil", "GET", f"/s/{good}", extra={"Range": "bytes=999999-"})
+        mutate("link public cu sesiune", "GET", f"/s/{good}", cookie=cookies["member"])
+        mutate("link expirat", "GET", f"/s/{expired}")
+        mutate("link cu limită", "GET", f"/s/{once}")
+        mutate("link epuizat", "GET", f"/s/{once}", setup="UPDATE file_shares SET download_count = 1;")
+        mutate("link revocat", "GET", f"/s/{good}", setup="UPDATE file_shares SET revoked_at = '2026-01-01T00:00:00+00:00';")
+        mutate("link fișier lipsă", "GET", f"/s/{missing}")
+        mutate("link în afara seifului", "GET", f"/s/{escape}")
+        mutate("link scurt", "GET", "/s/scurt")
+        mutate("link necunoscut", "GET", "/s/" + "x" * 43)
+
         # Integrare: cont cerut și aprobat prin Rust, apoi login prin Flask cu aceeași parolă.
         status = request(rust_port, register, None, "POST", {"username": "rust.user", "password": "parola-rust-12345"})[0]
         new_id = sqlite3.connect(db_path).execute(
@@ -356,6 +437,12 @@ def main():
                 if status != expected:
                     failures.append((label, path, f"fără Flask: {status} în loc de {expected}"))
                     print(f"DIFERIT  fără Flask {label} {path}: {status} != {expected}")
+        status = request(rust_port, "/api/files/raport%20final.pdf", cookies["admin"])[0]
+        if status != 200:
+            failures.append(("descărcare", "/api/files", f"fără Flask: {status}"))
+        status = request(rust_port, f"/s/{good}")[0]
+        if status != 200:
+            failures.append(("link public", "/s/", f"fără Flask: {status}"))
         for label, method, path, body, expected in (
             ("logout", "POST", "/api/auth/logout", None, 200),
             ("login", "POST", "/api/auth/login", {"username": "admin", "password": PASSWORD}, 200),

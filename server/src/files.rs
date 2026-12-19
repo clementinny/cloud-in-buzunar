@@ -1,0 +1,755 @@
+//! Fișiere și linkuri temporare, partea de citire (etapa 4a din docs/rust-migration.md).
+//!
+//! Listarea seifurilor, descărcările (inclusiv `Range`) și linkurile publice `/s/<token>`,
+//! cu aceleași reguli ca app/main.py și app/share_links.py și cu aceleași antete ca
+//! `send_from_directory` din werkzeug. Descărcările se transmit în flux, fără să țină
+//! ocupat un fir Gunicorn.
+//!
+//! Siguranță: căile sunt rezolvate cu `canonicalize` (ca `Path.resolve()` în Python),
+//! apoi trebuie să rămână în seiful utilizatorului. Orice caz neobișnuit merge la Python
+//! înainte de orice scriere: segmente `.`/`..`/goale, cale în afara seifului, fișier
+//! lipsă, antete condiționale (`If-*`), `Range` complicat sau nesatisfiabil, nume ne-UTF-8.
+
+use crate::{mime_table, status::python_iso, web::Web};
+use axum::{
+    Json,
+    body::Body,
+    extract::Request,
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use unicode_normalization::UnicodeNormalization;
+
+pub struct Files {
+    pub web: Arc<Web>,
+    pub db: PathBuf,
+    pub uploads: PathBuf,
+}
+
+// ------------------------------------------------------------------- căi
+
+fn percent_decode(text: &str, plus_is_space: bool) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            b'+' if plus_is_space => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok().filter(|s| !s.contains('\0'))
+}
+
+/// Cale relativă simplă: fără `/` la început, fără segmente goale, `.` sau `..`, fără `\`.
+fn simple_relative(path: &str) -> bool {
+    !path.is_empty() && !path.contains('\\') && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+/// Primul parametru `name` din query, decodat ca în werkzeug (`+` devine spațiu).
+/// `Some(None)`: lipsește; `None`: nu se poate decoda.
+fn query_param(query: Option<&str>, name: &str) -> Option<Option<String>> {
+    for pair in query.unwrap_or("").split('&') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if percent_decode(key, true)? == name {
+            return Some(Some(percent_decode(value, true)?));
+        }
+    }
+    Some(None)
+}
+
+fn canonical_root(uploads: &Path, user_id: i64) -> Option<PathBuf> {
+    std::fs::canonicalize(uploads.join(user_id.to_string())).ok()
+}
+
+/// `resolve_user_path`: rezultatul trebuie să fie seiful sau un descendent al lui.
+fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
+    if relative.is_empty() {
+        return Some(root.to_owned());
+    }
+    if !simple_relative(relative) {
+        return None;
+    }
+    let target = std::fs::canonicalize(root.join(relative)).ok()?;
+    (target == root || target.starts_with(root)).then_some(target)
+}
+
+fn relative_posix(root: &Path, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
+    rel.to_str().map(str::to_owned)
+}
+
+// --------------------------------------------------------------- listare
+
+/// `str.casefold()` coincide cu `to_lowercase()` pentru ASCII și literele latine uzuale
+/// (inclusiv ă â î ș ț); pentru restul, sortarea rămâne la Python.
+fn casefold(name: &str) -> Option<String> {
+    let ok = name.chars().all(|c| {
+        c.is_ascii() || (('\u{C0}'..='\u{24F}').contains(&c) && !matches!(c, '\u{DF}' | '\u{149}' | '\u{17F}' | '\u{1F0}'))
+    });
+    ok.then(|| name.to_lowercase())
+}
+
+fn float_mtime(meta: &std::fs::Metadata) -> f64 {
+    // CPython: `st_mtime = sec + nsec * 1e-9` (double).
+    meta.mtime() as f64 + meta.mtime_nsec() as f64 * 1e-9
+}
+
+/// `build_directory_listing`.
+fn listing(root: &Path, directory: &Path) -> Option<Value> {
+    if !std::fs::metadata(directory).ok()?.is_dir() {
+        return None;
+    }
+    let current = relative_posix(root, directory)?;
+    let parent = if directory == root {
+        Value::Null
+    } else {
+        json!(relative_posix(root, directory.parent()?)?)
+    };
+    let mut children = Vec::new();
+    for entry in std::fs::read_dir(directory).ok()? {
+        let entry = entry.ok()?;
+        let kind = entry.file_type().ok()?;
+        if kind.is_symlink() || !(kind.is_dir() || kind.is_file()) {
+            continue;
+        }
+        let name = entry.file_name().into_string().ok()?;
+        let key = casefold(&name)?;
+        children.push((!kind.is_dir(), key, name, entry.path(), kind.is_dir()));
+    }
+    // Sortare stabilă ca în Python: (nu e dosar, casefold(nume)), apoi ordinea din director.
+    children.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let mut entries = Vec::new();
+    for (_, _, name, path, is_dir) in children {
+        let meta = std::fs::metadata(&path).ok()?;
+        let mut entry = json!({
+            "name": name,
+            "path": relative_posix(root, &path)?,
+            "type": if is_dir { "folder" } else { "file" },
+            "modified_at": python_iso(float_mtime(&meta))?,
+        });
+        if !is_dir {
+            entry["size_bytes"] = json!(meta.len());
+        }
+        entries.push(entry);
+    }
+    Some(json!({"path": current, "parent_path": parent, "count": entries.len(), "entries": entries}))
+}
+
+// ----------------------------------------------------------- descărcare
+
+fn splitext(name: &str) -> (&str, &str) {
+    let start = name.rfind('/').map_or(0, |i| i + 1);
+    match name.rfind('.') {
+        Some(dot) if dot > start && name[start..dot].bytes().any(|b| b != b'.') => (&name[..dot], &name[dot..]),
+        _ => (name, ""),
+    }
+}
+
+fn lookup(table: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
+    table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+}
+
+/// `mimetypes.guess_type(name)[0]` (strict) pentru nume fără `:`.
+fn guess_type(name: &str) -> Option<&'static str> {
+    let mut path = name.to_owned();
+    let (mut base, mut ext) = {
+        let (b, e) = splitext(&path);
+        (b.to_owned(), e.to_owned())
+    };
+    while let Some(replacement) = lookup(mime_table::SUFFIX_MAP, &ext.to_lowercase()) {
+        path = format!("{base}{replacement}");
+        let (b, e) = splitext(&path);
+        (base, ext) = (b.to_owned(), e.to_owned());
+    }
+    if lookup(mime_table::ENCODINGS_MAP, &ext).is_some() {
+        let (_, e) = splitext(&base);
+        ext = e.to_owned();
+    }
+    lookup(mime_table::TYPES_MAP, &ext.to_lowercase())
+}
+
+fn content_type(name: &str) -> String {
+    let mime = guess_type(name).unwrap_or("application/octet-stream");
+    let charset = mime.starts_with("text/")
+        || mime.ends_with("+xml")
+        || matches!(
+            mime,
+            "application/ecmascript"
+                | "application/javascript"
+                | "application/sql"
+                | "application/xml"
+                | "application/xml-dtd"
+                | "application/xml-external-parsed-entity"
+        );
+    if charset { format!("{mime}; charset=utf-8") } else { mime.to_owned() }
+}
+
+const TOKEN_CHARS: &[u8] = b"!#$%&'*+-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz|~";
+
+fn quote_header_value(value: &str) -> String {
+    if value.is_empty() {
+        return "\"\"".into();
+    }
+    if value.bytes().all(|b| TOKEN_CHARS.contains(&b)) {
+        return value.to_owned();
+    }
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// `Content-Disposition` din werkzeug `send_file(as_attachment=True, download_name=...)`.
+fn disposition(name: &str) -> String {
+    if name.is_ascii() {
+        return format!("attachment; filename={}", quote_header_value(name));
+    }
+    let simple: String = name.nfkd().filter(char::is_ascii).collect();
+    let mut quoted = String::new();
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || b"_.-~!#$&+^`|".contains(&byte) {
+            quoted.push(byte as char);
+        } else {
+            quoted.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    format!("attachment; filename={}; filename*=UTF-8''{quoted}", quote_header_value(&simple))
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for byte in data {
+        a = (a + u32::from(*byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+/// `repr(float)` din Python pentru timpi Unix (fără exponent la valorile obișnuite).
+fn python_float(value: f64) -> Option<String> {
+    if !value.is_finite() || value.abs() >= 1e16 || (value != 0.0 && value.abs() < 1e-4) {
+        return None;
+    }
+    let text = format!("{value}");
+    Some(if text.contains('.') { text } else { format!("{text}.0") })
+}
+
+#[derive(Debug, PartialEq)]
+enum Wanted {
+    Whole,
+    /// Interval werkzeug: (început, sfârșit exclusiv sau None, sufix).
+    Range(i64, Option<i64>),
+}
+
+/// Doar ce putem reproduce exact: fără `If-*`, fără `Range` sau un singur interval simplu.
+fn wanted(headers: &HeaderMap) -> Option<Wanted> {
+    if headers.keys().any(|name| name.as_str().starts_with("if-")) {
+        return None;
+    }
+    let mut values = headers.get_all(header::RANGE).iter();
+    let Some(range) = values.next() else {
+        return Some(Wanted::Whole);
+    };
+    if values.next().is_some() {
+        return None;
+    }
+    let spec = range.to_str().ok()?.strip_prefix("bytes=")?;
+    let digits = |s: &str| !s.is_empty() && s.len() <= 15 && s.bytes().all(|b| b.is_ascii_digit());
+    let (first, last) = spec.split_once('-')?;
+    match (first, last) {
+        ("", n) if digits(n) && n.parse::<i64>().ok()? > 0 => Some(Wanted::Range(-n.parse::<i64>().ok()?, None)),
+        (a, "") if digits(a) => Some(Wanted::Range(a.parse().ok()?, None)),
+        (a, b) if digits(a) && digits(b) => {
+            let (a, b): (i64, i64) = (a.parse().ok()?, b.parse().ok()?);
+            (a <= b).then_some(Wanted::Range(a, Some(b + 1)))
+        }
+        _ => None,
+    }
+}
+
+/// `Range.range_for_length` + `is_byte_range_valid`; `None` = 416 la Python.
+fn span(wanted: &Wanted, length: i64) -> Option<Option<(i64, i64)>> {
+    let Wanted::Range(start, end) = *wanted else {
+        return Some(None);
+    };
+    if length == 0 {
+        return None;
+    }
+    let (mut start, end) = match end {
+        Some(end) => (start, end),
+        None => (start, length),
+    };
+    if start < 0 {
+        start += length;
+    }
+    (0 <= start && start < length && start < end).then_some(Some((start, end.min(length))))
+}
+
+/// Răspunsul lui `send_from_directory(root, relative, as_attachment=True, download_name=name)`.
+async fn send(file: &Path, etag_path: &str, name: &str, wanted: &Wanted) -> Option<Response> {
+    if name.contains(':') {
+        return None;
+    }
+    let meta = tokio::fs::metadata(file).await.ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let size = meta.len() as i64;
+    let range = span(wanted, size)?;
+    let mtime = float_mtime(&meta);
+    let etag = format!("\"{}-{size}-{}\"", python_float(mtime)?, adler32(etag_path.as_bytes()));
+    let modified = DateTime::<Utc>::from_timestamp(mtime.floor() as i64, 0)?
+        .format("%a, %d %b %Y %H:%M:%S GMT")
+        .to_string();
+    let (start, length) = range.map_or((0, size), |(start, end)| (start, end - start));
+    let mut handle = tokio::fs::File::open(file).await.ok()?;
+    if start > 0 {
+        handle.seek(std::io::SeekFrom::Start(start as u64)).await.ok()?;
+    }
+    let stream = tokio_util::io::ReaderStream::with_capacity(handle.take(length as u64), 64 * 1024);
+    let mut response = Response::new(Body::from_stream(stream));
+    if let Some((start, end)) = range {
+        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+        response.headers_mut().insert(
+            header::CONTENT_RANGE,
+            HeaderValue::from_str(&format!("bytes {start}-{}/{size}", end - 1)).ok()?,
+        );
+    }
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&disposition(name)).ok()?);
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_str(&content_type(name)).ok()?);
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    headers.insert(header::LAST_MODIFIED, HeaderValue::from_str(&modified).ok()?);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers.insert(header::ETAG, HeaderValue::from_str(&etag).ok()?);
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    Some(response)
+}
+
+// ----------------------------------------------------------------- rute
+
+enum Route {
+    List { owner: Option<i64>, path: String },
+    Download { owner: Option<i64>, path: String },
+    Vaults,
+    Shares(Option<i64>),
+    Share(String),
+}
+
+fn id(text: &str) -> Option<i64> {
+    (!text.is_empty() && text.len() <= 15 && text.bytes().all(|b| b.is_ascii_digit()) && !(text.len() > 1 && text.starts_with('0')))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+fn parse(path: &str, query: Option<&str>) -> Option<Route> {
+    let listing_path = || query_param(query, "path").map(Option::unwrap_or_default);
+    if path == "/api/files" {
+        return Some(Route::List { owner: None, path: listing_path()? });
+    }
+    if let Some(rest) = path.strip_prefix("/api/files/") {
+        return Some(Route::Download { owner: None, path: percent_decode(rest, false)? });
+    }
+    if path == "/api/admin/vaults" {
+        return Some(Route::Vaults);
+    }
+    if let Some(rest) = path.strip_prefix("/api/admin/vaults/") {
+        let (owner, tail) = rest.split_once('/')?;
+        let owner = Some(id(owner)?);
+        if tail == "files" {
+            return Some(Route::List { owner, path: listing_path()? });
+        }
+        let file = tail.strip_prefix("files/")?;
+        return Some(Route::Download { owner, path: percent_decode(file, false)? });
+    }
+    if path == "/api/shares" {
+        return match query_param(query, "owner_user_id")? {
+            None => Some(Route::Shares(None)),
+            Some(value) => Some(Route::Shares(Some(id(&value)?))),
+        };
+    }
+    let token = path.strip_prefix("/s/")?;
+    let token = percent_decode(token, false)?;
+    (!token.contains('/')).then_some(Route::Share(token))
+}
+
+fn open(path: &Path, write: bool) -> rusqlite::Result<Connection> {
+    let flags = if write { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
+    let db = Connection::open_with_flags(path, flags)?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    Ok(db)
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    tokio::task::spawn_blocking(work).await.ok().flatten()
+}
+
+#[derive(Clone)]
+struct User {
+    id: i64,
+    username: String,
+    role: String,
+    active: bool,
+}
+
+fn find_user(db: &Connection, id: i64) -> Option<Option<User>> {
+    db.query_row("SELECT id, username, role, is_active FROM users WHERE id = ?1", [id], |r| {
+        Ok(User {
+            id: r.get(0)?,
+            username: r.get(1)?,
+            role: r.get(2)?,
+            active: r.get::<_, Option<i64>>(3)?.is_some_and(|v| v != 0),
+        })
+    })
+    .optional()
+    .ok()
+}
+
+fn share_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    Ok(json!({
+        "id": r.get::<_, i64>(0)?, "owner_user_id": r.get::<_, i64>(1)?, "file_name": r.get::<_, String>(3)?,
+        "expires_at": r.get::<_, String>(4)?, "max_downloads": r.get::<_, Option<i64>>(5)?,
+        "download_count": r.get::<_, i64>(6)?, "created_at": r.get::<_, String>(7)?,
+        "revoked_at": r.get::<_, Option<String>>(8)?, "last_downloaded_at": r.get::<_, Option<String>>(9)?,
+        "owner_username": r.get::<_, String>(10)?, "creator_username": r.get::<_, String>(11)?,
+    }))
+}
+
+/// `serialize_share`.
+fn serialize_share(row: &Value, now: DateTime<Utc>) -> Option<Value> {
+    let expires = DateTime::parse_from_rfc3339(row["expires_at"].as_str()?).ok()?;
+    let exhausted = row["max_downloads"]
+        .as_i64()
+        .is_some_and(|max| row["download_count"].as_i64().unwrap_or(0) >= max);
+    Some(json!({
+        "id": row["id"], "owner": {"id": row["owner_user_id"], "username": row["owner_username"]},
+        "created_by": row["creator_username"], "file_name": row["file_name"], "expires_at": row["expires_at"],
+        "max_downloads": row["max_downloads"], "download_count": row["download_count"],
+        "created_at": row["created_at"], "last_downloaded_at": row["last_downloaded_at"],
+        "revoked": !row["revoked_at"].is_null(), "expired": expires <= now, "exhausted": exhausted,
+    }))
+}
+
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+const SHARE_FILTER: &str = "file_shares.token_hash = ?1 AND file_shares.revoked_at IS NULL
+    AND file_shares.expires_at > ?2 AND users.is_active = 1
+    AND (file_shares.max_downloads IS NULL OR file_shares.download_count < file_shares.max_downloads)";
+
+/// Linkul public: verificat fără scriere, apoi rezervat atomic ca `claim_file_share_download`.
+async fn share(files: &Arc<Files>, token: String, headers: &HeaderMap) -> Option<Response> {
+    if !(40..=128).contains(&token.chars().count()) {
+        return None;
+    }
+    let wanted = wanted(headers)?;
+    let ip = crate::auth::client_ip(headers)?;
+    let hash = sha256_hex(&token);
+    let (db, uploads) = (files.db.clone(), files.uploads.clone());
+    let lookup_hash = hash.clone();
+    let (share_id, owner, relative, name) = blocking(move || {
+        let db = open(&db, false).ok()?;
+        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false);
+        db.query_row(
+            &format!(
+                "SELECT file_shares.id, file_shares.owner_user_id, file_shares.relative_path, file_shares.file_name
+                 FROM file_shares JOIN users ON users.id = file_shares.owner_user_id WHERE {SHARE_FILTER}"
+            ),
+            rusqlite::params![lookup_hash, now],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
+        )
+        .ok()
+    })
+    .await?;
+    // `resolve_shared_file`: fișierul trebuie să fie în seiful proprietarului.
+    let root = std::fs::canonicalize(uploads.canonicalize().ok()?.join(owner.to_string())).ok()?;
+    let target = std::fs::canonicalize(root.join(&relative)).ok()?;
+    if target == root || !target.starts_with(&root) || !std::fs::metadata(&target).ok()?.is_file() {
+        return None;
+    }
+    let size = std::fs::metadata(&target).ok()?.len() as i64;
+    span(&wanted, size)?;
+    let etag_path = format!("{}/{}", root.to_str()?, relative_posix(&root, &target)?);
+    if name.contains(':') || HeaderValue::from_str(&disposition(&name)).is_err() {
+        return None;
+    }
+    let db = files.db.clone();
+    let claimed = blocking(move || {
+        let mut db = open(&db, true).ok()?;
+        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false);
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).ok()?;
+        let found = tx
+            .query_row(
+                &format!("SELECT file_shares.id FROM file_shares JOIN users ON users.id = file_shares.owner_user_id WHERE {SHARE_FILTER}"),
+                rusqlite::params![hash, now],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .ok()?;
+        if found != Some(share_id) {
+            return Some(false);
+        }
+        let changed = tx
+            .execute(
+                "UPDATE file_shares SET download_count = download_count + 1, last_downloaded_at = ?1
+                 WHERE id = ?2 AND revoked_at IS NULL AND expires_at > ?1
+                 AND (max_downloads IS NULL OR download_count < max_downloads)",
+                rusqlite::params![now, share_id],
+            )
+            .ok()?;
+        if changed != 1 {
+            return Some(false);
+        }
+        tx.commit().ok()?;
+        Some(true)
+    })
+    .await;
+    match claimed {
+        Some(true) => {}
+        Some(false) => {
+            return Some((StatusCode::NOT_FOUND, Json(json!({"error": "Link unavailable"}))).into_response());
+        }
+        None => return None,
+    }
+    eprintln!("{} file_share_downloaded share_id={share_id} remote_addr={ip}", Utc::now());
+    let mut response = match send(&target, &etag_path, &name, &wanted).await {
+        Some(response) => response,
+        // Descărcarea e deja numărată; Python ar răspunde la fel la un fișier dispărut.
+        None => return Some((StatusCode::NOT_FOUND, Json(json!({"error": "Link unavailable"}))).into_response()),
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    headers.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow, noarchive"));
+    Some(response)
+}
+
+/// `None` înseamnă: răspunde Python.
+async fn answer(files: &Arc<Files>, route: Route, headers: &HeaderMap, user: User) -> Option<Response> {
+    let admin = user.role == "admin";
+    match route {
+        Route::List { owner, path } | Route::Download { owner, path } if owner.is_some() && !admin => {
+            let _ = path;
+            None
+        }
+        Route::List { owner, path } => {
+            let (db, uploads) = (files.db.clone(), files.uploads.clone());
+            blocking(move || {
+                let target = match owner {
+                    Some(id) => find_user(&open(&db, false).ok()?, id)??,
+                    None => user.clone(),
+                };
+                let root = canonical_root(&uploads, target.id)?;
+                let mut value = listing(&root, &resolve(&root, &path)?)?;
+                if owner.is_some() {
+                    value["owner"] = json!({"id": target.id, "username": target.username, "role": target.role,
+                                             "is_active": target.active});
+                }
+                Some(Json(value).into_response())
+            })
+            .await
+        }
+        Route::Download { owner, path } => {
+            let wanted = wanted(headers)?;
+            let target_id = match owner {
+                Some(id) => {
+                    let db = files.db.clone();
+                    blocking(move || find_user(&open(&db, false).ok()?, id)?).await?.id
+                }
+                None => user.id,
+            };
+            let root = canonical_root(&files.uploads, target_id)?;
+            let file = resolve(&root, &path)?;
+            if file == root {
+                return None;
+            }
+            let relative = relative_posix(&root, &file)?;
+            let name = file.file_name()?.to_str()?.to_owned();
+            send(&file, &format!("{}/{relative}", root.to_str()?), &name, &wanted).await
+        }
+        Route::Vaults => {
+            if !admin {
+                return None;
+            }
+            let (db, uploads) = (files.db.clone(), files.uploads.clone());
+            blocking(move || {
+                let db = open(&db, false).ok()?;
+                let mut statement = db
+                    .prepare("SELECT id, username, role, is_active FROM users ORDER BY username COLLATE NOCASE")
+                    .ok()?;
+                let users = statement
+                    .query_map([], |r| {
+                        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?))
+                    })
+                    .ok()?
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()?;
+                let mut vaults = Vec::new();
+                for (id, username, role, active) in users {
+                    let root = canonical_root(&uploads, id)?;
+                    let count = listing(&root, &root)?["count"].clone();
+                    vaults.push(json!({
+                        "user": {"id": id, "username": username, "role": role, "is_active": active.is_some_and(|v| v != 0)},
+                        "entry_count": count,
+                    }));
+                }
+                Some(Json(json!({"count": vaults.len(), "vaults": vaults})).into_response())
+            })
+            .await
+        }
+        Route::Shares(requested) => {
+            let owner = match requested {
+                None if admin => None,
+                None => Some(user.id),
+                Some(id) if id == user.id || admin => Some(id),
+                Some(_) => return None,
+            };
+            let db = files.db.clone();
+            blocking(move || {
+                let db = open(&db, false).ok()?;
+                let filter = if owner.is_some() { "WHERE file_shares.owner_user_id = ?1" } else { "" };
+                let sql = format!(
+                    "SELECT file_shares.id, file_shares.owner_user_id, file_shares.created_by_user_id,
+                            file_shares.file_name, file_shares.expires_at, file_shares.max_downloads,
+                            file_shares.download_count, file_shares.created_at, file_shares.revoked_at,
+                            file_shares.last_downloaded_at, owners.username, creators.username
+                     FROM file_shares
+                     JOIN users AS owners ON owners.id = file_shares.owner_user_id
+                     JOIN users AS creators ON creators.id = file_shares.created_by_user_id
+                     {filter} ORDER BY file_shares.created_at DESC, file_shares.id DESC"
+                );
+                let mut statement = db.prepare(&sql).ok()?;
+                let rows = match owner {
+                    Some(id) => statement.query_map([id], share_row),
+                    None => statement.query_map([], share_row),
+                }
+                .ok()?
+                .collect::<Result<Vec<_>, _>>()
+                .ok()?;
+                let now = Utc::now();
+                let shares = rows.iter().map(|row| serialize_share(row, now)).collect::<Option<Vec<_>>>()?;
+                Some(Json(json!({"count": shares.len(), "shares": shares})).into_response())
+            })
+            .await
+        }
+        Route::Share(_) => None,
+    }
+}
+
+/// `Err(req)`: cererea merge la Python, neschimbată.
+pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request> {
+    if req.method() != Method::GET {
+        return Err(req);
+    }
+    let Some(route) = parse(req.uri().path(), req.uri().query()) else {
+        return Err(req);
+    };
+    let now = Utc::now();
+    let session = files.web.session(req.headers(), now);
+    let response = match route {
+        Route::Share(token) => share(&files, token, req.headers()).await,
+        route => {
+            let Some(session) = &session else {
+                return Err(req);
+            };
+            let (db, user_id) = (files.db.clone(), session.user_id);
+            match blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await {
+                Some(user) if user.active => answer(&files, route, req.headers(), user).await,
+                _ => None,
+            }
+        }
+    };
+    let Some(mut response) = response else {
+        return Err(req);
+    };
+    if let Some(session) = session.filter(|s| s.permanent) {
+        if let Some(cookie) = files.web.cookie(&session.payload, now) {
+            response.headers_mut().insert(header::SET_COOKIE, cookie);
+            response.headers_mut().insert(header::VARY, HeaderValue::from_static("Cookie"));
+        }
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mime_and_disposition_match_werkzeug() {
+        assert_eq!(content_type("raport.pdf"), "application/pdf");
+        assert_eq!(content_type("NOTE.TXT"), "text/plain; charset=utf-8");
+        assert_eq!(content_type("arhiva.tar.gz"), "application/x-tar");
+        assert_eq!(content_type("a.tgz"), "application/x-tar");
+        assert_eq!(content_type("fara-extensie"), "application/octet-stream");
+        assert_eq!(content_type(".bashrc"), "application/octet-stream");
+        assert_eq!(content_type("..txt"), "application/octet-stream");
+        assert_eq!(disposition("raport.pdf"), "attachment; filename=raport.pdf");
+        assert_eq!(disposition("raport final.pdf"), "attachment; filename=\"raport final.pdf\"");
+        assert_eq!(
+            disposition("ședință.pdf"),
+            "attachment; filename=sedinta.pdf; filename*=UTF-8''%C8%99edin%C8%9B%C4%83.pdf"
+        );
+        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+        assert_eq!(python_float(1765912345.5).as_deref(), Some("1765912345.5"));
+        assert_eq!(python_float(1765912345.0).as_deref(), Some("1765912345.0"));
+    }
+
+    #[test]
+    fn ranges_match_werkzeug() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(wanted(&headers), Some(Wanted::Whole));
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-99"));
+        assert_eq!(span(&wanted(&headers).unwrap(), 1000), Some(Some((0, 100))));
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=900-"));
+        assert_eq!(span(&wanted(&headers).unwrap(), 1000), Some(Some((900, 1000))));
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=-100"));
+        assert_eq!(span(&wanted(&headers).unwrap(), 1000), Some(Some((900, 1000))));
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=990-2000"));
+        assert_eq!(span(&wanted(&headers).unwrap(), 1000), Some(Some((990, 1000))));
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=1000-"));
+        assert_eq!(span(&wanted(&headers).unwrap(), 1000), None);
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-1,5-6"));
+        assert_eq!(wanted(&headers), None);
+        headers.remove(header::RANGE);
+        headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"x\""));
+        assert_eq!(wanted(&headers), None);
+    }
+
+    #[test]
+    fn paths_and_routes() {
+        assert!(simple_relative("Docs/raport.pdf"));
+        for bad in ["", "/etc/passwd", "a//b", "a/../b", "./a", "a/", "a\\b"] {
+            assert!(!simple_relative(bad), "{bad}");
+        }
+        assert_eq!(percent_decode("Raport%20final%2Fx.pdf", false).as_deref(), Some("Raport final/x.pdf"));
+        assert_eq!(percent_decode("a+b", true).as_deref(), Some("a b"));
+        assert_eq!(percent_decode("a%00b", false), None);
+        assert_eq!(percent_decode("%ff", false), None);
+        assert!(matches!(parse("/api/files", Some("path=Docs%2FA+B")), Some(Route::List { owner: None, path }) if path == "Docs/A B"));
+        assert!(matches!(parse("/api/admin/vaults/3/files/x.txt", None), Some(Route::Download { owner: Some(3), .. })));
+        assert!(matches!(parse("/api/shares", Some("owner_user_id=05")), None));
+        assert_eq!(casefold("Ședință").as_deref(), Some("ședință"));
+        assert_eq!(casefold("Straße"), None);
+    }
+}

@@ -1,6 +1,8 @@
 mod agent;
 mod auth;
 mod device;
+mod files;
+mod mime_table;
 mod status;
 mod web;
 use axum::{
@@ -29,6 +31,7 @@ struct Server {
     upstream: String,
     web: Option<Arc<web::Web>>,
     auth: Option<Arc<auth::Auth>>,
+    files: Option<Arc<files::Files>>,
 }
 
 fn error(code: StatusCode, message: &str) -> Response {
@@ -139,6 +142,13 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             }
         }
     }
+    // Etapa 4a: listări, descărcări și linkuri publice; `Err` întoarce cererea pentru Python.
+    if let Some(files) = &s.files {
+        match files::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
     // Etapa 2: rutele de citire cu sesiune Flask validă; restul cazurilor rămân la Python.
     if let Some(web) = &s.web {
         if let Some(route) = web::Route::parse(req.method(), req.uri().path(), req.uri().query()) {
@@ -236,6 +246,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: data.join("cloud-in-buzunar.sqlite3"),
         db_slots: Arc::new(Semaphore::new(4)),
         upstream: format!("http://127.0.0.1:{upstream}"),
+        files: web.clone().map(|web| {
+            Arc::new(files::Files {
+                web,
+                db: data.join("cloud-in-buzunar.sqlite3"),
+                uploads: data.join("uploads"),
+            })
+        }),
         auth: web.clone().map(|web| {
             Arc::new(auth::Auth {
                 web,

@@ -29,7 +29,7 @@ use tokio::sync::Semaphore;
 /// ultima valoare din `X-Forwarded-For`, pusă de Caddy. Rust ascultă doar pe 127.0.0.1, deci
 /// antetul vine întotdeauna de la Caddy; fără antet, adresa e cea a conexiunii (127.0.0.1).
 /// `None` (valori ne-ASCII): răspunde Python.
-fn client_ip(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn client_ip(headers: &HeaderMap) -> Option<String> {
     let mut values = Vec::new();
     for value in headers.get_all("x-forwarded-for") {
         values.push(value.to_str().ok()?);
