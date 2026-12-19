@@ -1,6 +1,7 @@
 mod agent;
 mod auth;
 mod device;
+mod downloads;
 mod files;
 mod media;
 mod mime_table;
@@ -147,6 +148,13 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     // Etapa 4a: listări, descărcări și linkuri publice; `Err` întoarce cererea pentru Python.
     if let Some(files) = &s.files {
         match files::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
+    // Etapa 6b: descărcări (lista aria2 + Transmission, pauză, reluare, ștergere).
+    if let Some(files) = &s.files {
+        match downloads::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }

@@ -277,7 +277,7 @@ async fn aria2_version(data: &Path) -> Option<String> {
     let body = json!({"jsonrpc": "2.0", "id": "cloud-in-buzunar", "method": "aria2.getVersion",
                       "params": [format!("token:{secret}")]})
     .to_string();
-    let (status, _, body) = http_post(6800, "/jsonrpc", "", &body).await?;
+    let (status, _, body) = http_post(crate::downloads::port("CLOUD_RUST_ARIA2_PORT", 6800), "/jsonrpc", "", &body).await?;
     let reply: Value = serde_json::from_str(&body).ok()?;
     if status != 200 || reply.get("error").is_some() {
         return None;
@@ -293,7 +293,7 @@ async fn transmission_version() -> Option<String> {
     let body = json!({"jsonrpc": "2.0", "id": "cloud-in-buzunar", "method": "session_get", "params": {}}).to_string();
     let mut session = String::new();
     for attempt in 0..2 {
-        let (status, head, reply) = http_post(9091, "/transmission/rpc", &session, &body).await?;
+        let (status, head, reply) = http_post(crate::downloads::port("CLOUD_RUST_TRANSMISSION_PORT", 9091), "/transmission/rpc", &session, &body).await?;
         if status == 409 && attempt == 0 {
             let id = head.lines().find_map(|line| {
                 let (name, value) = line.split_once(':')?;

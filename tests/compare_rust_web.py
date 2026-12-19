@@ -19,7 +19,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -64,6 +66,79 @@ def header_problems(p, r):
             if p[6].get(name) != r[6].get(name) and not (json_body and name == "content-length")]
 
 
+class FakeRpc(BaseHTTPRequestHandler):
+    """aria2 și Transmission false: scenariile de descărcări nu ating serviciile reale."""
+
+    calls = []
+    aria2_down = False
+    transmission_down = False
+    ACTIVE = [{"gid": "0123456789abcdef", "status": "active", "totalLength": "3000", "completedLength": "1000",
+               "downloadSpeed": "5000", "uploadSpeed": "0", "files": [{"path": "/sdcard/x/./film.mkv", "uris": []}]}]
+    STOPPED = [
+        {"gid": "fedcba9876543210", "status": "complete", "totalLength": "0", "completedLength": "0",
+         "downloadSpeed": "0", "uploadSpeed": "0", "errorMessage": "",
+         "files": [{"path": "", "uris": [{"uri": "https://example.com/dir/arhiva.zip?x=1"}]}]},
+        {"gid": "1111111111111111", "status": "error", "totalLength": "300", "completedLength": "100",
+         "downloadSpeed": "0", "uploadSpeed": "0", "errorMessage": "eroare de rețea",
+         "bittorrent": {"info": {"name": "Torrent ș"}}, "files": []},
+        {"gid": "2222222222222222", "status": "removed", "totalLength": "3", "completedLength": "1",
+         "downloadSpeed": "0", "uploadSpeed": "0", "files": []},
+    ]
+    TORRENTS = [
+        {"hash_string": "a" * 40, "name": "Linux ISO", "status": 4, "total_size": 1000, "size_when_done": 800,
+         "left_until_done": 200, "percent_done": 0.75, "rate_download": 100, "rate_upload": 5, "error": 0,
+         "error_string": "", "upload_ratio": 0.1, "peers_connected": 3},
+        {"hash_string": "b" * 40, "name": "Seed", "status": 0, "total_size": 500, "size_when_done": 0,
+         "left_until_done": 0, "percent_done": 1, "rate_download": 0, "rate_upload": 0, "error": 0,
+         "error_string": "", "upload_ratio": -1, "peers_connected": 0},
+        {"hash_string": "c" * 40, "status": 6, "error": 3, "error_string": "Tracker gone", "percent_done": 0.3333333,
+         "total_size": 9, "left_until_done": 12, "upload_ratio": 2.5},
+    ]
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, payload, headers=()):
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if self.path == "/jsonrpc":
+            method, params = body["method"], body["params"][1:]
+            FakeRpc.calls.append(("aria2", method, params))
+            if FakeRpc.aria2_down:
+                return self.reply(500, {})
+            gid = params[0] if params else None
+            if gid == "e" * 16:
+                return self.reply(400, {"id": "x", "error": {"code": 1, "message": "GID not found"}})
+            if gid == "d" * 16:
+                return self.reply(200, {"id": "x", "error": {"code": 1, "message": "Nu se poate opri"}})
+            results = {"aria2.tellActive": FakeRpc.ACTIVE, "aria2.tellWaiting": [], "aria2.tellStopped": FakeRpc.STOPPED,
+                       "aria2.getVersion": {"version": "1.37.0-test"},
+                       "aria2.tellStatus": {"status": "active" if gid == "0123456789abcdef" else "complete"}}
+            return self.reply(200, {"id": "x", "result": results.get(method, gid)})
+        if self.headers.get("X-Transmission-Session-Id") != "sesiune-test":
+            FakeRpc.calls.append(("transmission", "handshake", None))
+            return self.reply(409, {}, [("X-Transmission-Session-Id", "sesiune-test")])
+        FakeRpc.calls.append(("transmission", body["method"], body["params"]))
+        if FakeRpc.transmission_down:
+            return self.reply(500, {})
+        if "f" * 40 in body["params"].get("ids", []):
+            return self.reply(200, {"error": {"code": 3, "message": "invalid", "data": {"error_string": "torrent not found"}}})
+        if body["method"] == "torrent_get":
+            return self.reply(200, {"result": {"torrents": FakeRpc.TORRENTS}})
+        if body["method"] == "session_get":
+            return self.reply(200, {"result": {"version": "4.1.3-test"}})
+        return self.reply(200, {"result": {}})
+
+
 def wait(port, path):
     for _ in range(100):
         try:
@@ -103,7 +178,7 @@ def main():
     from app.main import app  # creează cheia sesiunii înainte de pornirea lui Rust
 
     db_path = Path(home) / "cloud-in-buzunar-data" / "cloud-in-buzunar.sqlite3"
-    # aria2 și Transmission sunt serviciile reale de pe telefon; RPC-ul aria2 cere secretul real.
+    # Python și Rust vorbesc cu aria2 și Transmission false (FakeRpc); secretul copiat e doar un fișier de test.
     real_secret = REAL_HOME / "cloud-in-buzunar-data" / "aria2" / "rpc-secret"
     if real_secret.is_file():
         (db_path.parent / "aria2").mkdir(exist_ok=True)
@@ -112,15 +187,22 @@ def main():
     battery = json.loads(subprocess.run(["termux-battery-status"], capture_output=True, text=True, timeout=20).stdout)
     battery_seed = f"{battery.get('percentage', '')}|{battery.get('temperature', '')}|{battery.get('status', '')}"
     python_port, rust_port = free_port(), free_port()
+    fake_rpc = ThreadingHTTPServer(("127.0.0.1", 0), FakeRpc)
+    threading.Thread(target=fake_rpc.serve_forever, daemon=True).start()
+    rpc_port = fake_rpc.server_address[1]
     python = subprocess.Popen(
-        [sys.executable, "-c", f"from app.main import app; app.run(host='127.0.0.1', port={python_port}, threaded=True)"],
+        [sys.executable, "-c",
+         f"import app.downloads as d; d.ARIA2_RPC_URL = 'http://127.0.0.1:{rpc_port}/jsonrpc'; "
+         f"d.TRANSMISSION_RPC_URL = 'http://127.0.0.1:{rpc_port}/transmission/rpc'; "
+         f"from app.main import app; app.run(host='127.0.0.1', port={python_port}, threaded=True)"],
         cwd=PROJECT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     rust = subprocess.Popen(
         [str(BINARY)], cwd=PROJECT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env={**env, "CLOUD_DATA_DIR": str(db_path.parent), "CLOUD_RUST_PORT": str(rust_port),
              "CLOUD_API_PORT": str(python_port), "CLOUD_RUST_AGENT": "false",
-             "CLOUD_RUST_TEST_BATTERY": battery_seed},
+             "CLOUD_RUST_TEST_BATTERY": battery_seed, "CLOUD_RUST_ARIA2_PORT": str(rpc_port),
+             "CLOUD_RUST_TRANSMISSION_PORT": str(rpc_port)},
     )
     failures = []
     try:
@@ -152,7 +234,7 @@ def main():
             "/api/system/alerts?limit=1", "/api/system/alerts?limit=0", "/status", "/messages",
             "/api/system/status", "/api/ai/status",
         ]
-        volatile = {("web", "PID worker"), ("web", "Uptime dispozitiv"), ("database", "Verificare"),
+        volatile = {("web", "PID worker"), ("web", "Uptime dispozitiv"), ("database", "Verificare"), ("memory", "Disponibil"),
                     ("battery", "Temperatură")}
 
         def normalize(path, data):
@@ -174,7 +256,14 @@ def main():
                 if p[index] != r[index]:
                     problems.append(f"{field}: {p[index]!r} != {r[index]!r}")
             if (p[1] or "").startswith("application/json"):
-                if normalize(path, json.loads(p[5])) != normalize(path, json.loads(r[5])):
+                p_json, r_json = normalize(path, json.loads(p[5])), normalize(path, json.loads(r[5]))
+                if p_json != r_json and isinstance(p_json, dict) and "services" in p_json:
+                    for ps, rs in zip(p_json["services"], r_json.get("services", [])):
+                        if ps != rs:
+                            problems.append(f"serviciul {ps.get('id')}: {ps} != {rs}")
+                    if len(problems) == 0:
+                        problems.append(f"corp JSON diferit: {p_json} != {r_json}")
+                elif p_json != r_json:
                     problems.append(f"corp JSON diferit:\n  py {p[5][:300]!r}\n  rs {r[5][:300]!r}")
             elif p[5] != r[5]:
                 problems.append("corp diferit")
@@ -649,6 +738,80 @@ def main():
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
 
+        # Descărcări (etapa 6b), cu serverele RPC false.
+        config = db_path.parent / "autostart.conf"
+        secret = db_path.parent / "aria2" / "rpc-secret"
+
+        def downloads_case(label, method, path, cookie=A, prepare=None, cleanup=None):
+            results = []
+            for port in (python_port, rust_port):
+                if prepare:
+                    prepare()
+                FakeRpc.calls.clear()
+                reply = request(port, path, cookie, method)
+                results.append((reply, list(FakeRpc.calls)))
+                if cleanup:
+                    cleanup()
+            (p, p_calls), (r, r_calls) = results
+            problems = [f"{field}: {p[i]!r} != {r[i]!r}" for i, field in ((0, "cod"), (1, "tip"), (2, "Vary")) if p[i] != r[i]]
+            if (p[1] or "").startswith("application/json") and (r[1] or "").startswith("application/json"):
+                if json.loads(p[5]) != json.loads(r[5]):
+                    problems.append(f"corp: {p[5][:300]!r} != {r[5][:300]!r}")
+            elif p[5] != r[5]:
+                problems.append("corp diferit")
+            if bool(p[4]) != bool(r[4]):
+                problems.append(f"Set-Cookie: {p[4]!r} != {r[4]!r}")
+            if p_calls != r_calls:
+                problems.append(f"apeluri RPC: {p_calls} != {r_calls}")
+            print(f"{'identic' if not problems else 'DIFERIT':8} {p[0]} {label}")
+            for problem in problems:
+                print("         ", problem)
+                failures.append((label, path, problem))
+
+        def toggle(name, value):
+            return lambda: setattr(FakeRpc, name, value)
+
+        def write_config(text):
+            return lambda: config.write_text(text) if text is not None else config.unlink(missing_ok=True)
+
+        saved_secret = secret.read_bytes() if secret.exists() else b"secret-test"
+        secret.parent.mkdir(exist_ok=True)
+        secret.write_bytes(saved_secret)
+        listing = "/api/downloads"
+        downloads_case("descărcări listă", "GET", listing)
+        downloads_case("descărcări membru", "GET", listing, cookie=M)
+        downloads_case("descărcări aria2 oprit", "GET", listing, prepare=toggle("aria2_down", True),
+                       cleanup=toggle("aria2_down", False))
+        downloads_case("descărcări Transmission oprit", "GET", listing, prepare=toggle("transmission_down", True),
+                       cleanup=toggle("transmission_down", False))
+        downloads_case("descărcări Transmission dezactivat", "GET", listing,
+                       prepare=write_config("START_ARIA2=true\nSTART_TRANSMISSION=false\n"), cleanup=write_config(None))
+        downloads_case("descărcări setare litere mici", "GET", listing,
+                       prepare=write_config(" start_transmission = TRUE \n"), cleanup=write_config(None))
+        downloads_case("descărcări fără secret aria2", "GET", listing, prepare=lambda: secret.unlink(),
+                       cleanup=lambda: secret.write_bytes(saved_secret))
+        for label, method, path in (
+                ("aria2 pauză", "POST", "/api/downloads/0123456789abcdef/pause"),
+                ("aria2 reluare", "POST", "/api/downloads/0123456789abcdef/resume"),
+                ("aria2 ștergere activă", "DELETE", "/api/downloads/0123456789abcdef"),
+                ("aria2 ștergere terminată", "DELETE", "/api/downloads/fedcba9876543210"),
+                ("aria2 ștergere necunoscută", "DELETE", f"/api/downloads/{'e' * 16}"),
+                ("aria2 pauză cu eroare", "POST", f"/api/downloads/{'d' * 16}/pause"),
+                ("aria2 ID invalid", "POST", "/api/downloads/xyz/pause"),
+                ("aria2 ID majuscule", "POST", "/api/downloads/0123456789ABCDEF/pause"),
+                ("aria2 ruta transmission", "POST", "/api/downloads/transmission/pause"),
+                ("Transmission pauză", "POST", f"/api/downloads/transmission/{'a' * 40}/pause"),
+                ("Transmission reluare", "POST", f"/api/downloads/transmission/{'b' * 40}/resume"),
+                ("Transmission ștergere", "DELETE", f"/api/downloads/transmission/{'a' * 40}"),
+                ("Transmission hash majuscule", "POST", f"/api/downloads/transmission/{'A' * 40}/pause"),
+                ("Transmission hash invalid", "POST", "/api/downloads/transmission/xyz/pause"),
+                ("Transmission eroare", "DELETE", f"/api/downloads/transmission/{'f' * 40}")):
+            downloads_case(label, method, path)
+        downloads_case("aria2 pauză fără secret", "POST", "/api/downloads/0123456789abcdef/pause",
+                       prepare=lambda: secret.unlink(), cleanup=lambda: secret.write_bytes(saved_secret))
+        downloads_case("Transmission pauză oprit", "POST", f"/api/downloads/transmission/{'a' * 40}/pause",
+                       prepare=toggle("transmission_down", True), cleanup=toggle("transmission_down", False))
+
         # Biblioteca media (etapa 6a).
         media_root = db_path.parent / "media"
         (media_root / str(admin)).mkdir(parents=True, exist_ok=True)
@@ -825,6 +988,7 @@ def main():
             failures.append(("încărcare", "/api/files", f"fără Flask: {status}"))
             print(f"DIFERIT  fără Flask încărcare: {status} != 201")
         for label, method, path, body, expected in (
+                ("descărcări", "GET", "/api/downloads", None, 200),
                 ("redare înregistrare", "GET", "/api/monitor/recordings/1", None, 200),
                 ("cod de asociere", "POST", "/api/monitor/devices/pairing-code", None, 201),
                 ("puls vizitator", "POST", "/api/monitor/viewer/heartbeat", {"session_id": SID}, 200),

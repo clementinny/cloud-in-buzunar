@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 6a).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 6b).
 
 ## Reguli
 
@@ -20,7 +20,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decem
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | gata |
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
-| 6 | Media cu upload reluabil, aria2, Transmission | 6a gata (biblioteca media, încărcare reluabilă); 6b urmează (aria2, Transmission) |
+| 6 | Media cu upload reluabil, aria2, Transmission | gata (6a media, 6b descărcări); adăugarea descărcărilor și pornirea/oprirea Transmission rămân în Python |
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
 
@@ -338,3 +338,36 @@ Se compară și arborele `media/`, inclusiv conținutul fișierelor JSON și per
 Pe A70: lista, redarea și `Range` sunt identice cu Python. Ciclul complet (pornire, reluare cu același ID, bucată, finalizare, ștergere) a mers prin Rust și n-a lăsat fișiere în urmă.
 
 **Puncte de revenire:** `backups/manual/cloud-server.pre-etapa6a-*` și `media.py.pre-etapa6a-*`.
+
+## Rezultatele etapei 6b: descărcări
+
+`server/src/downloads.rs` servește, pentru administrator:
+- `GET /api/downloads`: lista aria2 (`tellActive`, `tellWaiting`, `tellStopped`) și Transmission (`torrent_get`), cerută de pagina Descărcări la 2,5 s;
+- `POST /api/downloads/<gid>/pause|resume` și `DELETE /api/downloads/<gid>` pentru aria2 (`tellStatus`, apoi `forceRemove` sau `removeDownloadResult`);
+- `POST /api/downloads/transmission/<hash>/pause|resume` și `DELETE /api/downloads/transmission/<hash>`.
+
+Clientul RPC urmează `urlopen`:
+- orice cod HTTP în afara 2xx înseamnă „Download service is unavailable”. aria2 răspunde 400 la erori, deci și Python afișa acest mesaj;
+- Transmission primește negocierea 409 cu `X-Transmission-Session-Id` (o reîncercare);
+- mesajele de eroare sunt luate din `error.message` sau `error.data.error_string`;
+- se acceptă răspunsuri `chunked`, iar timpul de așteptare e de 15 s.
+
+Serializarea e cea din Python: numele descărcării, stările Transmission (inclusiv `seed-paused` și `error`) și `round(x, 1)` pentru progres. `START_TRANSMISSION` se citește din `autostart.conf`, fără să conteze literele mari sau mici, cu valoarea implicită `true`.
+
+**Rămân în Python:**
+- adăugarea unei descărcări din URL sau magnet (`POST /api/downloads`) și din fișier `.torrent`;
+- pornirea și oprirea Transmission (`/api/downloads/transmission/service`, care rulează scriptul de servicii);
+- răspunsuri RPC neașteptate la listă, de exemplu un rezultat care nu e listă sau valori pe care `int()` din Python le tratează altfel.
+
+**Verificare:** testul de comparație pornește acum un aria2 și un Transmission false (`FakeRpc`), iar Python și Rust sunt îndreptate spre ele. Testul nu mai atinge serviciile reale, nici măcar pentru versiunile din pagina de stare. Pentru fiecare scenariu se compară răspunsul și lista apelurilor RPC (metodă și parametri).
+
+Sunt 24 de scenarii noi (386 în total, toate identice):
+- lista: normală, membru, aria2 oprit, Transmission oprit sau dezactivat, setare cu litere mici, fără secret aria2;
+- aria2: pauză, reluare, ștergere activă sau terminată, ID necunoscut, eroare RPC, ID invalid sau cu majuscule, ruta `transmission/pause`;
+- Transmission: pauză, reluare, ștergere, hash cu majuscule, hash invalid, eroare, serviciu oprit.
+
+Memoria disponibilă a intrat între valorile variabile ale paginii de stare, fiindcă se poate schimba între cele două citiri.
+
+Pe A70, lista reală (aria2 și Transmission conectate) e identică cu Python. Am mai verificat ID invalid, hash invalid și ștergere cu ID necunoscut, iar nicio descărcare reală nu a fost atinsă.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa6b-*`.
