@@ -501,6 +501,54 @@ def main():
         mutate("revocare link inexistent", "DELETE", f"{shares}/999999", None, A)
         mutate("revocare fără sesiune", "DELETE", f"{shares}/{good_id}", None)
 
+        # Încărcări (etapa 4c): corpuri multipart ca cele trimise de browser, plus forme neobișnuite.
+        def multipart(parts, boundary="----RustTest7MA4YWxk", newline=b"\r\n"):
+            body = b""
+            for name, filename, data, part_type in parts:
+                body += b"--" + boundary.encode() + newline
+                disposition = f'Content-Disposition: form-data; name="{name}"'
+                if filename is not None:
+                    disposition += f'; filename="{filename}"'
+                body += disposition.encode() + newline
+                if part_type:
+                    body += f"Content-Type: {part_type}".encode() + newline
+                body += newline + data + newline
+            return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
+
+        def upload_case(label, parts, path="/api/files", cookie=A, **options):
+            body, content_type = multipart(parts, **options)
+            mutate(label, "POST", path, body, cookie, content_type=content_type)
+
+        binary = bytes(range(256)) * 4096 + b"\r\n------RustTest7MA4YWx\r\n--\r\n"
+        (vault / "rupt.txt").symlink_to(vault / "nu-exista")
+        text = ("file", "nou.txt", b"continut nou\n", "text/plain")
+        upload_case("încărcare în rădăcină", [text])
+        upload_case("încărcare în subdosar", [("path", None, b"Docs", None), text])
+        upload_case("încărcare cale după fișier", [text, ("path", None, b"Docs/Ana", None)])
+        upload_case("încărcare binar 1 MB", [("file", "date.bin", binary, "application/octet-stream")])
+        upload_case("încărcare nume cu diacritice", [("file", "Ședință nouă.pdf", b"%PDF", "application/pdf")])
+        upload_case("încărcare nume cu spații în jur", [("file", "  spatii.txt ", b"x", "text/plain")])
+        upload_case("încărcare fișier gol", [("file", "zero.txt", b"", "text/plain")])
+        upload_case("încărcare nume existent", [("file", "gol.bin", b"x", None)])
+        upload_case("încărcare peste dosar", [("file", "Docs", b"x", None)])
+        upload_case("încărcare peste legătură ruptă", [("file", "rupt.txt", b"x", None)])
+        upload_case("încărcare nume ..", [("file", "..", b"x", None)])
+        upload_case("încărcare nume gol", [("file", "", b"x", None)])
+        upload_case("încărcare nume cu %22", [("file", "a%22b.txt", b"x", None)])
+        upload_case("încărcare dosar lipsă", [("path", None, b"nimic", None), text])
+        upload_case("încărcare în fișier", [("path", None, "raport final.pdf".encode(), None), text])
+        upload_case("încărcare cale cu ..", [("path", None, b"Docs/..", None), text])
+        upload_case("încărcare fără fișier", [("path", None, b"Docs", None)])
+        upload_case("încărcare două fișiere", [text, ("file", "al-doilea.txt", b"y", None)])
+        upload_case("încărcare câmp în plus", [("descriere", None, b"x", None), text])
+        upload_case("încărcare doar LF", [text], newline=b"\n")
+        upload_case("încărcare admin alt seif", [("file", "de-la-admin.txt", b"a", None)],
+                    path=f"/api/admin/vaults/{member}/files")
+        upload_case("încărcare admin seif inexistent", [text], path="/api/admin/vaults/999/files")
+        upload_case("încărcare membru pe ruta admin", [text], path=f"/api/admin/vaults/{admin}/files", cookie=M)
+        upload_case("încărcare fără sesiune", [text], cookie=None)
+        mutate("încărcare corp text", "POST", "/api/files", b"x", A, content_type="text/plain")
+
         # Integrare: cont cerut și aprobat prin Rust, apoi login prin Flask cu aceeași parolă.
         status = request(rust_port, register, None, "POST", {"username": "rust.user", "password": "parola-rust-12345"})[0]
         new_id = sqlite3.connect(db_path).execute(
@@ -550,6 +598,11 @@ def main():
         status = request(rust_port, f"/s/{good}")[0]
         if status != 200:
             failures.append(("link public", "/s/", f"fără Flask: {status}"))
+        body, content_type = multipart([("file", "fara-flask.txt", b"rust", "text/plain")])
+        status = request(rust_port, "/api/files", cookies["admin"], "POST", body, content_type)[0]
+        if status != 201:
+            failures.append(("încărcare", "/api/files", f"fără Flask: {status}"))
+            print(f"DIFERIT  fără Flask încărcare: {status} != 201")
         for label, method, path, body, expected in (
                 ("dosar nou", "POST", "/api/folders", {"name": "fara-flask"}, 201),
                 ("redenumire", "PATCH", "/api/entries/gol.bin", {"name": "gol2.bin"}, 200),

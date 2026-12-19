@@ -1032,6 +1032,11 @@ async fn revoke_share(files: &Arc<Files>, share_id: i64, user: &User) -> Option<
 
 /// `Err(req)`: cererea merge la Python, cu corpul intact.
 async fn handle_write(files: Arc<Files>, req: Request) -> Result<Response, Request> {
+    if req.method() == Method::POST {
+        if let Some(owner) = upload_route(req.uri().path()) {
+            return upload(files, req, owner).await;
+        }
+    }
     let Some(action) = parse_write(req.method(), req.uri().path()) else {
         return Err(req);
     };
@@ -1062,13 +1067,326 @@ async fn handle_write(files: Arc<Files>, req: Request) -> Result<Response, Reque
     let Some(mut response) = response else {
         return Err(Request::from_parts(parts, Body::from(body)));
     };
+    refresh(&files, &session, now, &mut response);
+    Ok(response)
+}
+
+// --------------------------------------------------- încărcări (etapa 4c)
+//
+// `POST /api/files` și `POST /api/admin/vaults/<id>/files` (multipart, până la 100 MB).
+// Corpul se scrie întâi într-un fișier temporar din `runtime/`. Dacă forma nu e cea simplă
+// pe care o trimit browserele (un câmp `path`, un fișier `file`, delimitări CRLF, nume fără
+// `"`, `\` sau `%`), cererea se retrimite la Python din fișierul temporar, intactă.
+
+const UPLOAD_LIMIT: u64 = 100 * 1024 * 1024;
+
+/// Fișierul temporar e șters la ieșire, oricum s-ar termina cererea.
+struct Spooled(PathBuf);
+
+impl Drop for Spooled {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn upload_route(path: &str) -> Option<Option<i64>> {
+    if path == "/api/files" {
+        return Some(None);
+    }
+    let (owner, tail) = path.strip_prefix("/api/admin/vaults/")?.split_once('/')?;
+    (tail == "files").then_some(Some(id(owner)?))
+}
+
+fn multipart_boundary(headers: &HeaderMap) -> Option<Vec<u8>> {
+    let value = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+    let (mime, rest) = value.split_once(';')?;
+    if !mime.trim().eq_ignore_ascii_case("multipart/form-data") {
+        return None;
+    }
+    let boundary = rest.trim().strip_prefix("boundary=")?;
+    let boundary = boundary.strip_prefix('"').and_then(|b| b.strip_suffix('"')).unwrap_or(boundary);
+    let valid = !boundary.is_empty()
+        && boundary.len() <= 70
+        && boundary.bytes().all(|c| c.is_ascii_alphanumeric() || b"'()+_,-./:=?".contains(&c));
+    valid.then(|| boundary.as_bytes().to_vec())
+}
+
+#[derive(Debug, PartialEq)]
+struct Upload {
+    folder: String,
+    filename: String,
+    start: u64,
+    end: u64,
+}
+
+/// `form-data; name="…"[; filename="…"]`, fără ghilimele, `\` sau `%` în valori.
+fn disposition_params(value: &str) -> Option<(String, Option<String>)> {
+    let rest = value.strip_prefix("form-data")?.trim_start();
+    let (mut name, mut filename) = (None, None);
+    let mut rest = rest;
+    while !rest.is_empty() {
+        rest = rest.strip_prefix(';')?.trim_start();
+        let (key, tail) = rest.split_once("=\"")?;
+        let (text, tail) = tail.split_once('"')?;
+        if text.contains(['\\', '%']) || text.chars().any(char::is_control) {
+            return None;
+        }
+        let slot = match key {
+            "name" => &mut name,
+            "filename" => &mut filename,
+            _ => return None,
+        };
+        if slot.replace(text.to_owned()).is_some() {
+            return None;
+        }
+        rest = tail.trim_start();
+    }
+    Some((name?, filename))
+}
+
+fn read_at(file: &mut std::fs::File, at: u64, length: usize) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    file.seek(SeekFrom::Start(at)).ok()?;
+    let mut buffer = vec![0; length];
+    file.read_exact(&mut buffer).ok()?;
+    Some(buffer)
+}
+
+/// Structura corpului multipart, fără să-l încarce în memorie.
+fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Option<Upload> {
+    use std::io::Read;
+    let mut needle = b"--".to_vec();
+    needle.extend_from_slice(boundary);
+    let finder = memchr::memmem::Finder::new(&needle);
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buffer = vec![0u8; 4 << 20];
+    let (mut offset, mut carry, mut positions) = (0u64, 0usize, Vec::new());
+    loop {
+        let read = file.read(&mut buffer[carry..]).ok()?;
+        let filled = carry + read;
+        for found in finder.find_iter(&buffer[..filled]) {
+            positions.push(offset + found as u64);
+            if positions.len() > 8 {
+                return None;
+            }
+        }
+        if read == 0 {
+            break;
+        }
+        carry = (needle.len() - 1).min(filled);
+        buffer.copy_within(filled - carry..filled, 0);
+        offset += (filled - carry) as u64;
+    }
+    let k = needle.len() as u64;
+    if positions.first() != Some(&0) || positions.len() < 2 {
+        return None;
+    }
+    let last = *positions.last()?;
+    if read_at(&mut file, last.checked_sub(2)?, 2)? != b"\r\n" || read_at(&mut file, last + k, 2)? != b"--" {
+        return None;
+    }
+    let tail = length.checked_sub(last + k + 2)?;
+    if tail != 0 && (tail != 2 || read_at(&mut file, last + k + 2, 2)? != b"\r\n") {
+        return None;
+    }
+    let (mut folder, mut upload) = (None, None);
+    for pair in positions.windows(2) {
+        let (start, next) = (pair[0] + k, pair[1]);
+        if read_at(&mut file, start, 2)? != b"\r\n" || read_at(&mut file, next.checked_sub(2)?, 2)? != b"\r\n" {
+            return None;
+        }
+        let part = start + 2;
+        let block = read_at(&mut file, part, (next - 2).checked_sub(part)?.min(8192) as usize)?;
+        let end = memchr::memmem::find(&block, b"\r\n\r\n")?;
+        let text = std::str::from_utf8(&block[..end]).ok()?;
+        let (mut disposition, mut has_type) = (None, false);
+        for line in text.split("\r\n") {
+            if line.is_empty() || line.contains(['\r', '\n']) || line.starts_with([' ', '\t']) {
+                return None;
+            }
+            let (key, value) = line.split_once(':')?;
+            match key.trim().to_ascii_lowercase().as_str() {
+                "content-disposition" if disposition.is_none() => disposition = Some(value.trim().to_owned()),
+                "content-type" if !has_type => has_type = true,
+                _ => return None,
+            }
+        }
+        let (name, filename) = disposition_params(&disposition?)?;
+        let (data_start, data_end) = (part + end as u64 + 4, next - 2);
+        let size = data_end.checked_sub(data_start)?;
+        match (name.as_str(), filename) {
+            ("path", None) if folder.is_none() && !has_type && size <= 4096 => {
+                let value = String::from_utf8(read_at(&mut file, data_start, size as usize)?).ok()?;
+                folder = Some(value);
+            }
+            ("file", Some(filename)) if upload.is_none() && !filename.is_empty() => {
+                upload = Some((filename, data_start, data_end));
+            }
+            _ => return None,
+        }
+    }
+    let (filename, start, end) = upload?;
+    Some(Upload { folder: folder.unwrap_or_default(), filename, start, end })
+}
+
+/// `upload_vault_file` după ce corpul a fost citit; `None`: răspunde Python (nimic scris).
+fn store(root: &Path, spool: &Path, upload: &Upload) -> Option<Response> {
+    use std::io::{Read, Seek, SeekFrom, Write as _};
+    let directory = resolve(root, &upload.folder)?;
+    if !std::fs::metadata(&directory).ok()?.is_dir() {
+        return Some(error(StatusCode::NOT_FOUND, "Folder not found"));
+    }
+    let name = match validate_name(Some(&Value::String(upload.filename.clone())))? {
+        Ok(name) => name,
+        Err(message) => return Some(error(StatusCode::BAD_REQUEST, message)),
+    };
+    let destination = directory.join(&name);
+    if std::fs::symlink_metadata(&destination).is_ok() {
+        // O legătură ruptă: Python ar scrie prin ea; cazul rămâne la Python.
+        std::fs::metadata(&destination).ok()?;
+        return Some(error(StatusCode::CONFLICT, "File already exists"));
+    }
+    let relative = relative_posix(root, &destination)?;
+    let mut source = std::fs::File::open(spool).ok()?;
+    source.seek(SeekFrom::Start(upload.start)).ok()?;
+    let mut output = match std::fs::OpenOptions::new().write(true).create_new(true).open(&destination) {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Some(error(StatusCode::CONFLICT, "File already exists"));
+        }
+        Err(_) => return None,
+    };
+    let mut digest = Sha256::new();
+    let mut remaining = upload.end - upload.start;
+    let mut buffer = vec![0u8; 1 << 20];
+    while remaining > 0 {
+        let chunk = remaining.min(buffer.len() as u64) as usize;
+        let copied = source.read_exact(&mut buffer[..chunk]).and_then(|_| output.write_all(&buffer[..chunk]));
+        if copied.is_err() {
+            drop(output);
+            let _ = std::fs::remove_file(&destination);
+            return Some(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"));
+        }
+        digest.update(&buffer[..chunk]);
+        remaining -= chunk as u64;
+    }
+    drop(output);
+    let size = std::fs::metadata(&destination).ok().map_or(upload.end - upload.start, |m| m.len());
+    let sha: String = digest.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Some(
+        (
+            StatusCode::CREATED,
+            Json(json!({"name": name, "path": relative, "type": "file", "size_bytes": size, "sha256": sha})),
+        )
+            .into_response(),
+    )
+}
+
+/// Corpul cererii, scris pe disc. `Some(true)`: complet, cât anunță `Content-Length`.
+async fn spool(body: Body, path: &Path, expected: u64) -> Option<bool> {
+    use http_body_util::BodyExt;
+    use tokio::io::AsyncWriteExt;
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true).mode(0o600);
+    let mut output = options.open(path).await.ok()?;
+    let mut body = body;
+    let mut received = 0u64;
+    loop {
+        let frame = match tokio::time::timeout(Duration::from_secs(120), body.frame()).await {
+            Ok(Some(Ok(frame))) => frame,
+            Ok(None) => break,
+            _ => return Some(false),
+        };
+        if let Ok(data) = frame.into_data() {
+            received += data.len() as u64;
+            if received > expected {
+                return Some(false);
+            }
+            output.write_all(&data).await.ok()?;
+        }
+    }
+    output.flush().await.ok()?;
+    Some(received == expected)
+}
+
+fn refresh(files: &Files, session: &crate::web::Session, now: DateTime<Utc>, response: &mut Response) {
     if session.permanent {
         if let Some(cookie) = files.web.cookie(&session.payload, now) {
             response.headers_mut().insert(header::SET_COOKIE, cookie);
             response.headers_mut().insert(header::VARY, HeaderValue::from_static("Cookie"));
         }
     }
-    Ok(response)
+}
+
+async fn upload(files: Arc<Files>, req: Request, owner: Option<i64>) -> Result<Response, Request> {
+    let now = Utc::now();
+    let Some(session) = files.web.session(req.headers(), now) else {
+        return Err(req);
+    };
+    let headers = req.headers();
+    let Some(boundary) = multipart_boundary(headers) else {
+        return Err(req);
+    };
+    let length = match headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()) {
+        Some(length) if length <= UPLOAD_LIMIT && !headers.contains_key(header::TRANSFER_ENCODING) => length,
+        _ => return Err(req),
+    };
+    let (db, user_id) = (files.db.clone(), session.user_id);
+    let user = match blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await {
+        Some(user) if user.active => user,
+        _ => return Err(req),
+    };
+    let root = match vault(&files, owner, &user).await {
+        None => return Err(req),
+        Some(Err(mut response)) => {
+            refresh(&files, &session, now, &mut response);
+            return Ok(response);
+        }
+        Some(Ok(root)) => root,
+    };
+    let mut random = [0u8; 8];
+    let Some(()) = std::fs::File::open("/dev/urandom").ok().and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random).ok())
+    else {
+        return Err(req);
+    };
+    let Some(runtime) = files.uploads.parent().map(|data| data.join("runtime")) else {
+        return Err(req);
+    };
+    if std::fs::create_dir_all(&runtime).is_err() {
+        return Err(req);
+    }
+    let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let spooled = Spooled(runtime.join(format!("rust-upload-{name}")));
+    let (parts, body) = req.into_parts();
+    match spool(body, &spooled.0, length).await {
+        Some(true) => {}
+        // Corpul s-a întrerupt: nu mai poate fi retrimis intact (Python ar răspunde tot 400).
+        Some(false) => return Ok(error(StatusCode::BAD_REQUEST, "Bad Request")),
+        None => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
+    }
+    let path = spooled.0.clone();
+    let stored = tokio::task::spawn_blocking(move || {
+        let upload = parse_multipart(&path, &boundary, length)?;
+        store(&root, &path, &upload)
+    })
+    .await
+    .ok()
+    .flatten();
+    match stored {
+        Some(mut response) => {
+            refresh(&files, &session, now, &mut response);
+            Ok(response)
+        }
+        None => {
+            // Retrimis la Python din fișierul temporar (deschis înainte de ștergere).
+            let Ok(handle) = tokio::fs::File::open(&spooled.0).await else {
+                return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"));
+            };
+            drop(spooled);
+            let body = Body::from_stream(tokio_util::io::ReaderStream::with_capacity(handle, 256 * 1024));
+            Err(Request::from_parts(parts, body))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1114,6 +1432,26 @@ mod tests {
         headers.remove(header::RANGE);
         headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"x\""));
         assert_eq!(wanted(&headers), None);
+    }
+
+    #[test]
+    fn multipart_shapes() {
+        let dir = std::env::temp_dir().join(format!("cloud-multipart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("body");
+        let body = b"--XyZ\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\nDocs\r\n--XyZ\r\n\
+Content-Disposition: form-data; name=\"file\"; filename=\"\xc8\x99a.txt\"\r\nContent-Type: text/plain\r\n\r\n\
+a\r\n--Xy\r\nb\r\n--XyZ--\r\n";
+        std::fs::write(&path, body).unwrap();
+        let parsed = parse_multipart(&path, b"XyZ", body.len() as u64).unwrap();
+        assert_eq!((parsed.folder.as_str(), parsed.filename.as_str()), ("Docs", "șa.txt"));
+        assert_eq!(&body[parsed.start as usize..parsed.end as usize], b"a\r\n--Xy\r\nb");
+        let lf = b"--XyZ\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"\n\nx\n--XyZ--\n";
+        std::fs::write(&path, lf).unwrap();
+        assert_eq!(parse_multipart(&path, b"XyZ", lf.len() as u64), None);
+        assert_eq!(disposition_params("form-data; name=\"file\"; filename=\"a%22b\""), None);
+        assert_eq!(disposition_params("form-data; name=\"path\""), Some(("path".into(), None)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

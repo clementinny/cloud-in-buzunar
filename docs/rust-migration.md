@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 4b).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 4c).
 
 ## Reguli
 
@@ -18,7 +18,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decem
 | 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6) | gata; verificările web programate rămân în Python (la 5 minute) |
 | 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără `/api/system/resources` și `/api/system/power` (vezi mai jos) |
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | gata |
-| 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | 4a și 4b gata; 4c (încărcări) urmează |
+| 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | |
 | 6 | Media cu upload reluabil, aria2, Transmission | |
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
@@ -220,10 +220,39 @@ Validarea și mesajele sunt cele din Python: `validate_entry_name`, „Invalid p
 - nume cu caracterele \x1c–\x1f (pe care `str.strip()` le tratează altfel);
 - valori numerice în alte forme decât număr întreg sau text din cifre (`24.0`, `true`, `" 24"`), pe care `int()` din Python le tratează în felul lui;
 - rutele de administrator folosite de un membru și seifurile încă necreate;
-- încărcarea de fișiere (multipart, până la 100 MB), care va fi etapa 4c.
 
 **Verificare:** `compare_rust_web.py` are acum 237 de scenarii. Pentru scrieri, fiecare scenariu pornește de la aceeași copie a bazei și a fișierelor de test, o dată la Flask și o dată la Rust. Se compară răspunsul, tabelele și arborele de fișiere (tip, conținut, legături), iar pentru linkurile noi se verifică și că tokenul din URL corespunde hash-ului salvat. Rezultat: identic.
 
 Cu Flask oprit, Rust face singur: dosar nou, redenumire, ștergere de fișier și de dosar, link nou și revocare. Pe A70, cu datele reale: un dosar de test a fost creat, redenumit și șters prin Rust și nu a rămas nimic pe disc. Erorile pentru link (400) și revocare (404) sunt identice.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa4b-*`.
+
+## Rezultatele etapei 4c: încărcări
+
+`POST /api/files` și `POST /api/admin/vaults/<id>/files` (multipart, limita de 100 MB din `MAX_CONTENT_LENGTH`) sunt servite de Rust:
+- corpul se scrie în flux într-un fișier temporar `runtime/rust-upload-*` (0600), șters la final oricum s-ar termina cererea;
+- structura multipart e analizată pe disc, fără să încarce fișierul în memorie (`memchr`);
+- fișierul se copiază în seif cu `create_new`, iar SHA-256 se calculează în timpul copierii.
+
+Răspunsul are aceleași câmpuri și erori ca `upload_vault_file`: 201 cu `size_bytes` și `sha256`, 404 „Folder not found”, 400 cu mesajul `validate_entry_name`, 409 „File already exists”.
+
+**Forma acceptată** e cea trimisă de browsere:
+- delimitări CRLF și un singur câmp `path`, opțional, fără `Content-Type`, de cel mult 4 KiB, în UTF-8 valid;
+- un singur fișier `file`, cu nume nevid;
+- valori `name`/`filename` fără `"`, `\` sau `%` (pe care werkzeug le decodează în felul lui);
+- doar antetele `Content-Disposition` și `Content-Type`, fără preambul și cu cel mult 8 delimitări.
+
+Orice altă formă se retrimite la Python din fișierul temporar, deci corpul ajunge intact. La fel merg la Python: corpul fără `Content-Length` sau mai mare de 100 MB, cererea fără sesiune, membrul pe ruta de administrator, seiful necreat, dosarul lipsă și destinația care e o legătură ruptă (Python ar scrie prin ea). Dacă clientul întrerupe încărcarea, Rust răspunde 400, fiindcă un corp incomplet nu mai poate fi retrimis.
+
+**Verificare:** 25 de scenarii noi în `compare_rust_web.py` (262 în total, toate identice):
+- în rădăcină și în subdosar, cu `path` după fișier;
+- un binar de 1 MB care conține secvențe asemănătoare delimitării;
+- diacritice, spații în jur, fișier gol;
+- nume existent, peste dosar, peste legătură ruptă, `..`, nume gol, `%22`;
+- dosar lipsă, cale către fișier, `..` în cale;
+- fără fișier, două fișiere, câmp în plus, delimitări doar LF;
+- rutele de administrator, fără sesiune, corp text.
+
+Se compară răspunsul, baza și arborele de fișiere. Cu Flask oprit, încărcarea merge prin Rust. Pe A70: un fișier aleator de 3 MB a fost încărcat (SHA-256 corect), descărcat identic, refuzat a doua oară cu 409 și apoi șters. Nu a rămas niciun fișier temporar.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa4c-*`.
