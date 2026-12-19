@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 4a).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 4b).
 
 ## Reguli
 
@@ -18,7 +18,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decem
 | 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6) | gata; verificările web programate rămân în Python (la 5 minute) |
 | 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără `/api/system/resources` și `/api/system/power` (vezi mai jos) |
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | gata |
-| 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | 4a gata (citire, descărcări, linkuri publice); 4b urmează (scrieri) |
+| 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | 4a și 4b gata; 4c (încărcări) urmează |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | |
 | 6 | Media cu upload reluabil, aria2, Transmission | |
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
@@ -201,3 +201,29 @@ Pentru un link public, cazul neobișnuit trece la Python înainte de a număra d
 Se compară codul, corpul, antetele de fișier și contorul de descărcări din bază. Rezultat: identic. Cu Flask oprit, descărcarea și linkul public răspund în continuare. Pe A70, cu date reale, listarea, descărcarea, `Range`, seifurile și lista linkurilor sunt identice cu Python. Rust are 23 de teste unitare.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa4a-*`.
+
+## Rezultatele etapei 4b: scrieri în seifuri și linkuri
+
+Rutele noi din `server/src/files.rs`:
+- `POST /api/folders` și `POST /api/admin/vaults/<id>/folders` (dosar nou);
+- `PATCH /api/entries/<cale>` și varianta de administrator (redenumire);
+- `DELETE /api/files/<cale>`, `DELETE /api/folders/<cale>` și variantele de administrator;
+- `POST /api/shares` (link nou, token de 43 de caractere din `/dev/urandom`, ca `secrets.token_urlsafe(32)`);
+- `DELETE /api/shares/<id>` (revocare).
+
+Validarea și mesajele sunt cele din Python: `validate_entry_name`, „Invalid parent path”, 409 la nume existent, „Invalid share settings”, 403/404. Răspunsurile sunt la fel, iar datele scrise în bază au același format (`isoformat()` fără fracțiuni când microsecundele sunt 0).
+
+**Regula de siguranță:** orice trecere la Python are loc înainte de prima modificare pe disc sau în bază. După o modificare, Rust răspunde el însuși, inclusiv la erori, ca o operație să nu se execute de două ori. De exemplu, o ștergere de dosar eșuată la jumătate dă 500 „Folder could not be deleted”, ca în Python.
+
+**Rămân la Python:**
+- corpuri care nu sunt JSON, căi cu `.`, `..` sau segmente goale, ținte lipsă;
+- nume cu caracterele \x1c–\x1f (pe care `str.strip()` le tratează altfel);
+- valori numerice în alte forme decât număr întreg sau text din cifre (`24.0`, `true`, `" 24"`), pe care `int()` din Python le tratează în felul lui;
+- rutele de administrator folosite de un membru și seifurile încă necreate;
+- încărcarea de fișiere (multipart, până la 100 MB), care va fi etapa 4c.
+
+**Verificare:** `compare_rust_web.py` are acum 237 de scenarii. Pentru scrieri, fiecare scenariu pornește de la aceeași copie a bazei și a fișierelor de test, o dată la Flask și o dată la Rust. Se compară răspunsul, tabelele și arborele de fișiere (tip, conținut, legături), iar pentru linkurile noi se verifică și că tokenul din URL corespunde hash-ului salvat. Rezultat: identic.
+
+Cu Flask oprit, Rust face singur: dosar nou, redenumire, ștergere de fișier și de dosar, link nou și revocare. Pe A70, cu datele reale: un dosar de test a fost creat, redenumit și șters prin Rust și nu a rămas nimic pe disc. Erorile pentru link (400) și revocare (404) sunt identice.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa4b-*`.

@@ -659,7 +659,7 @@ async fn answer(files: &Arc<Files>, route: Route, headers: &HeaderMap, user: Use
 /// `Err(req)`: cererea merge la Python, neschimbată.
 pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request> {
     if req.method() != Method::GET {
-        return Err(req);
+        return handle_write(files, req).await;
     }
     let Some(route) = parse(req.uri().path(), req.uri().query()) else {
         return Err(req);
@@ -683,6 +683,386 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         return Err(req);
     };
     if let Some(session) = session.filter(|s| s.permanent) {
+        if let Some(cookie) = files.web.cookie(&session.payload, now) {
+            response.headers_mut().insert(header::SET_COOKIE, cookie);
+            response.headers_mut().insert(header::VARY, HeaderValue::from_static("Cookie"));
+        }
+    }
+    Ok(response)
+}
+
+// ---------------------------------------------------- scrieri (etapa 4b)
+//
+// Dosare noi, redenumiri, ștergeri, crearea și revocarea linkurilor. Regula de siguranță:
+// orice `None` (răspunde Python) apare înainte de prima modificare pe disc sau în bază.
+
+enum Write {
+    CreateFolder(Option<i64>),
+    DeleteFile(Option<i64>, String),
+    DeleteFolder(Option<i64>, String),
+    Rename(Option<i64>, String),
+    CreateShare,
+    RevokeShare(i64),
+}
+
+fn parse_write(method: &Method, path: &str) -> Option<Write> {
+    let entry = |rest: &str| percent_decode(rest, false);
+    if *method == Method::POST {
+        if path == "/api/folders" {
+            return Some(Write::CreateFolder(None));
+        }
+        if path == "/api/shares" {
+            return Some(Write::CreateShare);
+        }
+        let (owner, tail) = path.strip_prefix("/api/admin/vaults/")?.split_once('/')?;
+        return (tail == "folders").then_some(Write::CreateFolder(Some(id(owner)?)));
+    }
+    if *method == Method::DELETE {
+        if let Some(rest) = path.strip_prefix("/api/files/") {
+            return Some(Write::DeleteFile(None, entry(rest)?));
+        }
+        if let Some(rest) = path.strip_prefix("/api/folders/") {
+            return Some(Write::DeleteFolder(None, entry(rest)?));
+        }
+        if let Some(rest) = path.strip_prefix("/api/shares/") {
+            return Some(Write::RevokeShare(id(rest)?));
+        }
+        let (owner, tail) = path.strip_prefix("/api/admin/vaults/")?.split_once('/')?;
+        let owner = Some(id(owner)?);
+        if let Some(rest) = tail.strip_prefix("files/") {
+            return Some(Write::DeleteFile(owner, entry(rest)?));
+        }
+        return Some(Write::DeleteFolder(owner, entry(tail.strip_prefix("folders/")?)?));
+    }
+    if *method == Method::PATCH {
+        if let Some(rest) = path.strip_prefix("/api/entries/") {
+            return Some(Write::Rename(None, entry(rest)?));
+        }
+        let (owner, tail) = path.strip_prefix("/api/admin/vaults/")?.split_once('/')?;
+        return Some(Write::Rename(Some(id(owner)?), entry(tail.strip_prefix("entries/")?)?));
+    }
+    None
+}
+
+fn error(status: StatusCode, message: &str) -> Response {
+    crate::auth::json_error(status, message)
+}
+
+/// `validate_entry_name`; `None`: caractere pe care `str.strip()` le tratează altfel (\x1c–\x1f).
+fn validate_name(value: Option<&Value>) -> Option<Result<String, &'static str>> {
+    let name = match value {
+        None => "",
+        Some(Value::String(text)) => text.as_str(),
+        Some(_) => return Some(Err("Name must be text")),
+    };
+    if name.chars().any(|c| ('\u{1c}'..='\u{1f}').contains(&c)) {
+        return None;
+    }
+    let name = name.trim();
+    Some(if name.is_empty() {
+        Err("Name cannot be empty")
+    } else if matches!(name, "." | "..") {
+        Err("Invalid name")
+    } else if name.contains(['/', '\\', '\0']) {
+        Err("Name contains invalid characters")
+    } else if name.len() > 200 {
+        Err("Name is too long")
+    } else {
+        Ok(name.to_owned())
+    })
+}
+
+/// `datetime.isoformat()` pentru UTC (fără fracțiuni când microsecundele sunt 0).
+fn isoformat(time: DateTime<Utc>) -> String {
+    let base = time.format("%Y-%m-%dT%H:%M:%S");
+    match time.timestamp_subsec_micros() {
+        0 => format!("{base}+00:00"),
+        micros => format!("{base}.{micros:06}+00:00"),
+    }
+}
+
+/// `int(valoare)` din Python pentru formele simple: număr întreg JSON sau text din cifre.
+/// `Some(None)`: `None`/`null` (TypeError, deci 400); `None`: altă formă, răspunde Python.
+fn plain_int(value: Option<&Value>) -> Option<Option<i64>> {
+    match value {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::Number(number)) => Some(Some(number.as_i64()?)),
+        Some(Value::String(text)) if (1..=15).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(Some(text.parse().ok()?))
+        }
+        _ => None,
+    }
+}
+
+/// Seiful asupra căruia se lucrează: al utilizatorului sau, pentru administrator, al altcuiva.
+/// `Err(răspuns)`: utilizator inexistent (404, ca `find_user_by_id` în Python).
+async fn vault(files: &Arc<Files>, owner: Option<i64>, user: &User) -> Option<Result<PathBuf, Response>> {
+    let target = match owner {
+        None => user.id,
+        Some(_) if user.role != "admin" => return None,
+        Some(id) => {
+            let db = files.db.clone();
+            match blocking(move || find_user(&open(&db, false).ok()?, id)).await? {
+                Some(found) => found.id,
+                None => return Some(Err(error(StatusCode::NOT_FOUND, "User not found"))),
+            }
+        }
+    };
+    Some(Ok(canonical_root(&files.uploads, target)?))
+}
+
+fn vault_write(root: &Path, action: Write, headers: &HeaderMap, body: &[u8]) -> Option<Response> {
+    match action {
+        Write::CreateFolder(_) => {
+            let payload = crate::auth::json_object(headers, body)?;
+            let parent = match payload.get("path") {
+                None => String::new(),
+                Some(Value::String(text)) => text.clone(),
+                Some(_) => return Some(error(StatusCode::BAD_REQUEST, "Invalid parent path")),
+            };
+            let name = match validate_name(payload.get("name"))? {
+                Ok(name) => name,
+                Err(message) => return Some(error(StatusCode::BAD_REQUEST, message)),
+            };
+            let directory = resolve(root, &parent)?;
+            if !std::fs::metadata(&directory).ok()?.is_dir() {
+                return Some(error(StatusCode::NOT_FOUND, "Parent folder not found"));
+            }
+            let created = directory.join(&name);
+            let path = relative_posix(root, &created)?;
+            match std::fs::create_dir(&created) {
+                Ok(()) => Some(
+                    (StatusCode::CREATED, Json(json!({"name": name, "path": path, "type": "folder"}))).into_response(),
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    Some(error(StatusCode::CONFLICT, "A file or folder already has this name"))
+                }
+                Err(_) => None,
+            }
+        }
+        Write::DeleteFile(_, path) => {
+            let target = resolve(root, &path)?;
+            if target == root {
+                return None;
+            }
+            if !std::fs::metadata(&target).ok()?.is_file() {
+                return Some(error(StatusCode::NOT_FOUND, "File not found"));
+            }
+            let (relative, name) = (relative_posix(root, &target)?, target.file_name()?.to_str()?.to_owned());
+            match std::fs::remove_file(&target) {
+                Ok(()) => Some(Json(json!({"deleted": name, "path": relative})).into_response()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(error(StatusCode::NOT_FOUND, "File not found")),
+                Err(_) => None,
+            }
+        }
+        Write::DeleteFolder(_, path) => {
+            let target = resolve(root, &path)?;
+            if target == root {
+                return None;
+            }
+            if !std::fs::metadata(&target).ok()?.is_dir() {
+                return Some(error(StatusCode::NOT_FOUND, "Folder not found"));
+            }
+            let (relative, name) = (relative_posix(root, &target)?, target.file_name()?.to_str()?.to_owned());
+            match std::fs::remove_dir_all(&target) {
+                Ok(()) => Some(Json(json!({"deleted": name, "path": relative, "type": "folder"})).into_response()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Some(error(StatusCode::NOT_FOUND, "Folder not found"))
+                }
+                // Ștergerea poate fi parțială: răspunsul e cel din Python, fără nouă încercare.
+                Err(_) => Some(error(StatusCode::INTERNAL_SERVER_ERROR, "Folder could not be deleted")),
+            }
+        }
+        Write::Rename(_, path) => {
+            let payload = crate::auth::json_object(headers, body)?;
+            let name = match validate_name(payload.get("name"))? {
+                Ok(name) => name,
+                Err(message) => return Some(error(StatusCode::BAD_REQUEST, message)),
+            };
+            let target = resolve(root, &path)?;
+            if target == root {
+                return None;
+            }
+            let meta = std::fs::metadata(&target).ok()?;
+            let kind = if meta.is_dir() {
+                "folder"
+            } else if meta.is_file() {
+                "file"
+            } else {
+                return Some(error(StatusCode::BAD_REQUEST, "Unsupported entry type"));
+            };
+            let old = relative_posix(root, &target)?;
+            let destination = target.parent()?.join(&name);
+            if destination == target {
+                let current = target.file_name()?.to_str()?;
+                return Some(Json(json!({"old_path": old, "name": current, "path": old, "type": kind})).into_response());
+            }
+            if std::fs::metadata(&destination).is_ok() {
+                return Some(error(StatusCode::CONFLICT, "A file or folder already has this name"));
+            }
+            let new = relative_posix(root, &destination)?;
+            match std::fs::rename(&target, &destination) {
+                Ok(()) => Some(Json(json!({"old_path": old, "name": name, "path": new, "type": kind})).into_response()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Some(error(StatusCode::NOT_FOUND, "File or folder not found"))
+                }
+                Err(_) => Some(error(StatusCode::INTERNAL_SERVER_ERROR, "Entry could not be renamed")),
+            }
+        }
+        Write::CreateShare | Write::RevokeShare(_) => None,
+    }
+}
+
+const EXPIRY_HOURS: [i64; 6] = [1, 6, 24, 72, 168, 720];
+
+/// `create_share_route`.
+async fn create_share(files: &Arc<Files>, headers: &HeaderMap, body: &[u8], user: &User) -> Option<Response> {
+    let invalid = || Some(error(StatusCode::BAD_REQUEST, "Invalid share settings"));
+    let payload = crate::auth::json_object(headers, body)?;
+    let path = match payload.get("path") {
+        Some(Value::String(text)) if simple_relative(text) && text.chars().count() <= 1024 && !text.contains('\0') => {
+            text.clone()
+        }
+        // Nepotrivit oricum (tip greșit, gol): Python răspunde la fel, deci și Rust.
+        None | Some(Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) => {
+            return invalid();
+        }
+        Some(Value::String(text)) if text.is_empty() => return invalid(),
+        Some(_) => return None,
+    };
+    let Some(hours) = plain_int(payload.get("expiry_hours"))? else {
+        return invalid();
+    };
+    if !EXPIRY_HOURS.contains(&hours) {
+        return invalid();
+    }
+    let max_downloads = match payload.get("max_downloads") {
+        Some(Value::String(text)) if text.is_empty() => None,
+        value => match plain_int(value)? {
+            None => None,
+            Some(count) if (1..=10_000).contains(&count) => Some(count),
+            Some(_) => return invalid(),
+        },
+    };
+    let owner_id = match payload.get("owner_user_id") {
+        None | Some(Value::Null) => user.id,
+        value => {
+            let requested = plain_int(value)??;
+            if requested != user.id && user.role != "admin" {
+                return Some(error(StatusCode::FORBIDDEN, "Administrator access required"));
+            }
+            requested
+        }
+    };
+    let db = files.db.clone();
+    if blocking(move || find_user(&open(&db, false).ok()?, owner_id)).await?.is_none() {
+        return Some(error(StatusCode::NOT_FOUND, "User not found"));
+    }
+    let root = std::fs::canonicalize(files.uploads.canonicalize().ok()?.join(owner_id.to_string())).ok()?;
+    let target = std::fs::canonicalize(root.join(&path)).ok()?;
+    if target == root || !target.starts_with(&root) || !std::fs::metadata(&target).ok()?.is_file() {
+        return None;
+    }
+    let safe_path = relative_posix(&root, &target)?;
+    let file_name = target.file_name()?.to_str()?.to_owned();
+    let mut random = [0u8; 32];
+    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").ok()?, &mut random).ok()?;
+    let token = crate::web::b64_encode(&random);
+    let now = Utc::now();
+    let expires_at = isoformat(now + chrono::Duration::hours(hours));
+    let (db, hash, creator, name) = (files.db.clone(), sha256_hex(&token), user.id, file_name.clone());
+    let expires = expires_at.clone();
+    let share_id = blocking(move || {
+        let db = open(&db, true).ok()?;
+        db.execute(
+            "INSERT INTO file_shares (owner_user_id, created_by_user_id, token_hash, relative_path, file_name,
+                                      expires_at, max_downloads, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            rusqlite::params![owner_id, creator, hash, safe_path, name, expires, max_downloads, isoformat(Utc::now())],
+        )
+        .ok()?;
+        Some(db.last_insert_rowid())
+    })
+    .await;
+    let Some(share_id) = share_id else {
+        return Some(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"));
+    };
+    eprintln!("{} file_share_created share_id={share_id} owner_user_id={owner_id} actor_user_id={}", Utc::now(), user.id);
+    Some(
+        (
+            StatusCode::CREATED,
+            Json(json!({"id": share_id, "file_name": file_name, "expires_at": expires_at,
+                        "max_downloads": max_downloads, "url": format!("/s/{token}")})),
+        )
+            .into_response(),
+    )
+}
+
+/// `revoke_share_route`.
+async fn revoke_share(files: &Arc<Files>, share_id: i64, user: &User) -> Option<Response> {
+    let (db, actor, admin) = (files.db.clone(), user.id, user.role == "admin");
+    let outcome = blocking(move || {
+        let db = open(&db, true).ok()?;
+        let owner = db
+            .query_row("SELECT owner_user_id FROM file_shares WHERE id = ?1", [share_id], |r| r.get::<_, i64>(0))
+            .optional()
+            .ok()?;
+        Some(match owner {
+            None => Err(error(StatusCode::NOT_FOUND, "Share not found")),
+            Some(owner) if owner != actor && !admin => Err(error(StatusCode::FORBIDDEN, "Access denied")),
+            Some(_) => {
+                db.execute(
+                    "UPDATE file_shares SET revoked_at = COALESCE(revoked_at, ?1) WHERE id = ?2",
+                    rusqlite::params![isoformat(Utc::now()), share_id],
+                )
+                .ok()?;
+                Ok(())
+            }
+        })
+    })
+    .await?;
+    Some(match outcome {
+        Err(response) => response,
+        Ok(()) => {
+            eprintln!("{} file_share_revoked share_id={share_id} actor_user_id={actor}", Utc::now());
+            Json(json!({"revoked": true, "id": share_id})).into_response()
+        }
+    })
+}
+
+/// `Err(req)`: cererea merge la Python, cu corpul intact.
+async fn handle_write(files: Arc<Files>, req: Request) -> Result<Response, Request> {
+    let Some(action) = parse_write(req.method(), req.uri().path()) else {
+        return Err(req);
+    };
+    let now = Utc::now();
+    let Some(session) = files.web.session(req.headers(), now) else {
+        return Err(req);
+    };
+    let (parts, body) = crate::auth::buffer(req).await?;
+    let (db, user_id) = (files.db.clone(), session.user_id);
+    let user = match blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await {
+        Some(user) if user.active => user,
+        _ => return Err(Request::from_parts(parts, Body::from(body))),
+    };
+    let response = match action {
+        Write::CreateShare => create_share(&files, &parts.headers, &body, &user).await,
+        Write::RevokeShare(id) => revoke_share(&files, id, &user).await,
+        Write::CreateFolder(owner) | Write::DeleteFile(owner, _) | Write::DeleteFolder(owner, _) | Write::Rename(owner, _) => {
+            match vault(&files, owner, &user).await {
+                None => None,
+                Some(Err(response)) => Some(response),
+                Some(Ok(root)) => {
+                    let (headers, payload) = (parts.headers.clone(), body.clone());
+                    tokio::task::spawn_blocking(move || vault_write(&root, action, &headers, &payload)).await.ok().flatten()
+                }
+            }
+        }
+    };
+    let Some(mut response) = response else {
+        return Err(Request::from_parts(parts, Body::from(body)));
+    };
+    if session.permanent {
         if let Some(cookie) = files.web.cookie(&session.payload, now) {
             response.headers_mut().insert(header::SET_COOKIE, cookie);
             response.headers_mut().insert(header::VARY, HeaderValue::from_static("Cookie"));

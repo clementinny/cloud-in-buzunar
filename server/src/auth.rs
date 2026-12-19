@@ -148,7 +148,7 @@ fn generate_hash(password: &str) -> Option<String> {
 
 // ----------------------------------------------------------------- cereri
 
-fn json_error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn json_error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error": message}))).into_response()
 }
 
@@ -163,7 +163,7 @@ fn simple_text(text: &str) -> bool {
 }
 
 /// Corpul cererii, păstrat ca să poată fi trimis la Python neschimbat.
-async fn buffer(req: Request) -> Result<(axum::http::request::Parts, Bytes), Request> {
+pub(crate) async fn buffer(req: Request) -> Result<(axum::http::request::Parts, Bytes), Request> {
     let headers = req.headers();
     let length = match headers.get(header::CONTENT_LENGTH) {
         Some(v) => match v.to_str().ok().and_then(|v| v.parse::<usize>().ok()) {
@@ -184,7 +184,7 @@ async fn buffer(req: Request) -> Result<(axum::http::request::Parts, Bytes), Req
 }
 
 /// `request.get_json(silent=True)` pentru cazul obișnuit: tip JSON și obiect UTF-8 valid.
-fn json_object(headers: &HeaderMap, body: &[u8]) -> Option<serde_json::Map<String, Value>> {
+pub(crate) fn json_object(headers: &HeaderMap, body: &[u8]) -> Option<serde_json::Map<String, Value>> {
     let mime = headers
         .get(header::CONTENT_TYPE)?
         .to_str()

@@ -9,6 +9,7 @@ corpul, antetul Vary și cookie-ul re-semnat. Apoi oprește Flask: rutele cu ses
 validă trebuie să răspundă tot (le servește Rust), restul trebuie să dea 502.
 """
 
+import hashlib
 import http.client
 import json
 import os
@@ -220,25 +221,55 @@ def main():
                     "SELECT username, ip_address, was_successful FROM login_attempts ORDER BY id").fetchall(),
                 "registrations": connection.execute("SELECT ip_address FROM registration_attempts ORDER BY id").fetchall(),
                 "shares": connection.execute(
-                    "SELECT id, download_count, last_downloaded_at IS NOT NULL FROM file_shares ORDER BY id").fetchall(),
+                    "SELECT id, owner_user_id, created_by_user_id, relative_path, file_name, max_downloads, download_count,"
+                    " last_downloaded_at IS NOT NULL, revoked_at IS NOT NULL FROM file_shares ORDER BY id").fetchall(),
+                "tokens": [row[0] for row in connection.execute("SELECT token_hash FROM file_shares")],
+                "tree": tree(),
                 "hashes": connection.execute(
                     "SELECT username, password_hash FROM registration_requests ORDER BY id").fetchall(),
             }
             connection.close()
             return tables
 
+        uploads_root = db_path.parent / "uploads"
+
+        def tree():
+            """Seifurile de pe disc: tip, mărime, conținut și ținta legăturilor."""
+            found = []
+            if not uploads_root.exists():
+                return found
+            for base, dirs, names in os.walk(uploads_root):
+                for name in sorted(dirs + names):
+                    path = Path(base) / name
+                    relative = path.relative_to(uploads_root).as_posix()
+                    if path.is_symlink():
+                        found.append((relative, "link", os.readlink(path)))
+                    elif path.is_dir():
+                        found.append((relative, "dir", None))
+                    else:
+                        found.append((relative, "file", hashlib.sha256(path.read_bytes()).hexdigest()))
+            return sorted(found)
+
         def restore(snapshot):
             connection = sqlite3.connect(db_path)
             snapshot.backup(connection)
             connection.close()
+            if files_snapshot.exists():
+                shutil.rmtree(uploads_root, ignore_errors=True)
+                shutil.copytree(files_snapshot, uploads_root, symlinks=True)
 
         def cookie_value(header):
             return header.split(";")[0].split("=", 1)[1] if header else None
 
+        files_snapshot = Path(tempfile.mkdtemp()) / "uploads"
+
         def mutate(label, method, path, body=None, cookie=None, content_type="application/json", setup=None, password=None,
-                   extra=None):
+                   extra=None, ignore=()):
             snapshot = sqlite3.connect(":memory:")
             sqlite3.connect(db_path).backup(snapshot)
+            shutil.rmtree(files_snapshot, ignore_errors=True)
+            if uploads_root.exists():
+                shutil.copytree(uploads_root, files_snapshot, symlinks=True)
             results = []
             for port in (python_port, rust_port):
                 restore(snapshot)
@@ -254,7 +285,17 @@ def main():
                 if p[index] != r[index]:
                     problems.append(f"{field}: {p[index]!r} != {r[index]!r}")
             if (p[1] or "").startswith("application/json") and (r[1] or "").startswith("application/json"):
-                if json.loads(p[5]) != json.loads(r[5]):
+                p_body, r_body = json.loads(p[5]), json.loads(r[5])
+                for reply, db in ((p_body, p_db), (r_body, r_db)):
+                    url = reply.get("url") if isinstance(reply, dict) else None
+                    if url and hashlib.sha256(url[3:].encode()).hexdigest() not in db["tokens"]:
+                        problems.append(f"linkul {url[:12]}… nu e în baza de date")
+                    if url and len(url) != 46:
+                        problems.append(f"lungime token: {len(url) - 3}")
+                    for key in ignore:
+                        if isinstance(reply, dict):
+                            reply.pop(key, None)
+                if p_body != r_body:
                     problems.append(f"corp: {p[5][:200]!r} != {r[5][:200]!r}")
             elif p[5] != r[5]:
                 problems.append(f"corp: {p[5][:120]!r} != {r[5][:120]!r}")
@@ -269,6 +310,7 @@ def main():
                 elif pv and rv and serializer.loads(pv, max_age=43200) != serializer.loads(rv, max_age=43200):
                     problems.append("conținutul sesiunii diferă")
             p_hashes, r_hashes = p_db.pop("hashes"), r_db.pop("hashes")
+            p_db.pop("tokens"), r_db.pop("tokens")
             if p_db != r_db:
                 problems.append(f"baza de date: {p_db} != {r_db}")
             if password:
@@ -394,6 +436,71 @@ def main():
         mutate("link scurt", "GET", "/s/scurt")
         mutate("link necunoscut", "GET", "/s/" + "x" * 43)
 
+        # Scrieri (etapa 4b): fiecare scenariu pornește de la aceleași fișiere și aceeași bază.
+        A, M = cookies["admin"], cookies["member"]
+        folders = "/api/folders"
+        for label, body in (("dosar nou", {"name": "Nou"}), ("dosar în subdosar", {"path": "Docs", "name": "Sub"}),
+                            ("dosar cu spații în jur", {"name": "  Ședințe 2026  "}), ("dosar existent", {"name": "Docs"}),
+                            ("dosar peste fișier", {"name": "gol.bin"}), ("dosar în dosar lipsă", {"path": "nimic", "name": "x"}),
+                            ("dosar în fișier", {"path": "raport final.pdf", "name": "x"}), ("dosar fără nume", {}),
+                            ("dosar nume punct", {"name": " . "}), ("dosar nume cu /", {"name": "a/b"}),
+                            ("dosar nume număr", {"name": 5}), ("dosar cale număr", {"path": 5, "name": "x"}),
+                            ("dosar nume lung", {"name": "ă" * 101}), ("dosar cu ..", {"path": "Docs/..", "name": "x"})):
+            mutate(label, "POST", folders, body, A)
+        mutate("dosar corp text", "POST", folders, "x", A, content_type="text/plain")
+        mutate("dosar fără sesiune", "POST", folders, {"name": "Nou"})
+        mutate("dosar admin în alt seif", "POST", f"/api/admin/vaults/{member}/folders", {"name": "De la admin"}, A)
+        mutate("dosar admin seif inexistent", "POST", "/api/admin/vaults/999/folders", {"name": "x"}, A)
+        mutate("dosar membru pe ruta admin", "POST", f"/api/admin/vaults/{admin}/folders", {"name": "x"}, M)
+        entries = "/api/entries/"
+        for label, path, body in (("redenumire fișier", "raport%20final.pdf", {"name": "raport nou.pdf"}),
+                                  ("redenumire același nume", "raport%20final.pdf", {"name": " raport final.pdf "}),
+                                  ("redenumire peste existent", "raport%20final.pdf", {"name": "arhiva.tar.gz"}),
+                                  ("redenumire dosar", "Docs", {"name": "Documente"}),
+                                  ("redenumire în subdosar", "Docs/A.txt", {"name": "Ă.txt"}),
+                                  ("redenumire lipsă", "nimic.txt", {"name": "x"}),
+                                  ("redenumire nume gol", "gol.bin", {"name": "  "}),
+                                  ("redenumire legătură externă", "link-afara", {"name": "x"})):
+            mutate(label, "PATCH", entries + path, body, A)
+        mutate("redenumire admin în alt seif", "PATCH", f"/api/admin/vaults/{member}/entries/secret.txt", {"name": "s.txt"}, A)
+        for label, path in (("ștergere fișier", "/api/files/Docs/A.txt"), ("ștergere fișier diacritice",
+                            "/api/files/%C8%98edin%C8%9B%C4%83.txt"), ("ștergere dosar ca fișier", "/api/files/Docs"),
+                            ("ștergere fișier lipsă", "/api/files/nimic"), ("ștergere legătură externă", "/api/files/link-afara"),
+                            ("ștergere dosar", "/api/folders/Docs"), ("ștergere fișier ca dosar", "/api/folders/gol.bin"),
+                            ("ștergere cu ..", "/api/folders/Docs/.."),
+                            ("ștergere admin alt seif", f"/api/admin/vaults/{member}/files/secret.txt"),
+                            ("ștergere dosar admin seif inexistent", "/api/admin/vaults/999/folders/x")):
+            mutate(label, "DELETE", path, None, A)
+        mutate("ștergere membru pe ruta admin", "DELETE", f"/api/admin/vaults/{admin}/files/gol.bin", None, M)
+        shares = "/api/shares"
+        made = ("url", "expires_at")
+        for label, body, cookie in (("link nou", {"path": "raport final.pdf", "expiry_hours": 24}, A),
+                                    ("link cu limită", {"path": "Docs/notes.md", "expiry_hours": "72", "max_downloads": 3}, A),
+                                    ("link limită goală", {"path": "gol.bin", "expiry_hours": 1, "max_downloads": ""}, A),
+                                    ("link diacritice", {"path": "Ședință.txt", "expiry_hours": 720}, A),
+                                    ("link expirare greșită", {"path": "gol.bin", "expiry_hours": 5}, A),
+                                    ("link fără expirare", {"path": "gol.bin"}, A),
+                                    ("link limită 0", {"path": "gol.bin", "expiry_hours": 1, "max_downloads": 0}, A),
+                                    ("link expirare zecimală", {"path": "gol.bin", "expiry_hours": 24.0}, A),
+                                    ("link fără cale", {"expiry_hours": 24}, A),
+                                    ("link cale cu ..", {"path": "Docs/../gol.bin", "expiry_hours": 24}, A),
+                                    ("link fișier lipsă", {"path": "nimic.pdf", "expiry_hours": 24}, A),
+                                    ("link dosar", {"path": "Docs", "expiry_hours": 24}, A),
+                                    ("link admin pentru membru", {"path": "secret.txt", "expiry_hours": 6,
+                                                                   "owner_user_id": member}, A),
+                                    ("link membru pentru admin", {"path": "gol.bin", "expiry_hours": 6, "owner_user_id": admin}, M),
+                                    ("link proprietar inexistent", {"path": "x", "expiry_hours": 6, "owner_user_id": 999}, A),
+                                    ("link membru propriu", {"path": "secret.txt", "expiry_hours": 168}, M)):
+            mutate(label, "POST", shares, body, cookie, ignore=made)
+        good_id = sqlite3.connect(db_path).execute(
+            "SELECT id FROM file_shares WHERE token_hash = ?", (hashlib.sha256(good.encode()).hexdigest(),)).fetchone()[0]
+        mutate("revocare link", "DELETE", f"{shares}/{good_id}", None, A)
+        mutate("revocare link deja revocat", "DELETE", f"{shares}/{good_id}", None, A,
+               setup="UPDATE file_shares SET revoked_at = '2026-01-01T00:00:00+00:00';")
+        mutate("revocare link de membru", "DELETE", f"{shares}/{good_id}", None, M)
+        mutate("revocare link inexistent", "DELETE", f"{shares}/999999", None, A)
+        mutate("revocare fără sesiune", "DELETE", f"{shares}/{good_id}", None)
+
         # Integrare: cont cerut și aprobat prin Rust, apoi login prin Flask cu aceeași parolă.
         status = request(rust_port, register, None, "POST", {"username": "rust.user", "password": "parola-rust-12345"})[0]
         new_id = sqlite3.connect(db_path).execute(
@@ -443,6 +550,17 @@ def main():
         status = request(rust_port, f"/s/{good}")[0]
         if status != 200:
             failures.append(("link public", "/s/", f"fără Flask: {status}"))
+        for label, method, path, body, expected in (
+                ("dosar nou", "POST", "/api/folders", {"name": "fara-flask"}, 201),
+                ("redenumire", "PATCH", "/api/entries/gol.bin", {"name": "gol2.bin"}, 200),
+                ("ștergere fișier", "DELETE", "/api/files/gol2.bin", None, 200),
+                ("ștergere dosar", "DELETE", "/api/folders/fara-flask", None, 200),
+                ("link nou", "POST", "/api/shares", {"path": "Docs/notes.md", "expiry_hours": 24}, 201),
+                ("revocare link", "DELETE", f"/api/shares/{good_id}", None, 200)):
+            status = request(rust_port, path, cookies["admin"], method, body)[0]
+            if status != expected:
+                failures.append((label, path, f"fără Flask: {status} în loc de {expected}"))
+                print(f"DIFERIT  fără Flask {label} {path}: {status} != {expected}")
         for label, method, path, body, expected in (
             ("logout", "POST", "/api/auth/logout", None, 200),
             ("login", "POST", "/api/auth/login", {"username": "admin", "password": PASSWORD}, 200),
