@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 4c).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 5).
 
 ## Reguli
 
@@ -19,7 +19,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decem
 | 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără `/api/system/resources` și `/api/system/power` (vezi mai jos) |
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | gata |
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
-| 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | |
+| 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
 | 6 | Media cu upload reluabil, aria2, Transmission | |
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
@@ -256,3 +256,47 @@ Orice altă formă se retrimite la Python din fișierul temporar, deci corpul aj
 Se compară răspunsul, baza și arborele de fișiere. Cu Flask oprit, încărcarea merge prin Rust. Pe A70: un fișier aleator de 3 MB a fost încărcat (SHA-256 corect), descărcat identic, refuzat a doua oară cu 409 și apoi șters. Nu a rămas niciun fișier temporar.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa4c-*`.
+
+## Rezultatele etapei 5: Monitorul din browser
+
+`server/src/monitor.rs` servește, pentru administrator:
+- `POST /api/monitor/control` (armare, live, cameră, doar difuzor);
+- `POST /api/monitor/answer` (răspunsul WebRTC al vizitatorului);
+- `POST /api/monitor/viewer/heartbeat`;
+- `DELETE /api/monitor/session/<id>` cu sesiune de browser (inclusiv `speaker_source_id`);
+- `POST /api/monitor/devices/pairing-code`;
+- `GET /api/monitor/recordings/<id>` (redare în flux cu `Range` și aceleași antete ca `send_file`, inclusiv `Content-Disposition: inline`);
+- `DELETE /api/monitor/recordings/<id>` (șterge și cache-ul `monitor-browser-audio`).
+
+Fără sesiune, Rust servește `POST /api/monitor/devices/pair` (asocierea APK-ului cu codul de 8 caractere).
+
+Rutele dispozitivului (token `Bearer`) erau deja în `device.rs`. APK-ul Monitor nu s-a schimbat.
+
+Logica e cea din `app/database.py`:
+- sursele tăcute de peste 30 s sunt șterse;
+- condiția de actualizare pentru modul doar difuzor e aceeași, iar armarea șterge sesiunile;
+- răspunsul 409 apare când sursa există, dar nu acceptă schimbarea;
+- răspunsul WebRTC se salvează în formatul `json.dumps` din Python (`ensure_ascii`, separatori `", "`), validat cu aceleași mesaje.
+
+**Rămân în Python:**
+- lista înregistrărilor, care programează analiza vorbirii în firul Python;
+- încărcarea înregistrărilor de către APK, reanaliza și setările de înregistrare (`recordings/control`, cu ștergerea celor expirate);
+- redarea cu `browser=1`, care face conversia FFmpeg;
+- valori de tip listă sau obiect acolo unde Python dă `TypeError`;
+- nume de dispozitiv cu \x1c–\x1f.
+
+**Verificare:** 49 de scenarii noi în comparație (311 în total, toate identice). Sunt acoperite:
+- control: live, cameră, armare cu sesiune, difuzor suportat sau nu, fără sursă, sursă veche, conflict, valori greșite;
+- răspuns WebRTC: valid cu diacritice și emoji, sesiune inexistentă, ID, tip, SDP gol sau prea mare;
+- puls vizitator și oprire (cu și fără difuzor);
+- cod de asociere și asociere (valid, cod greșit, nume gol, număr, nume lung);
+- redare (video, audio, `Range`, fișier lipsă, inexistentă, membru) și ștergere.
+
+Se compară și tabelele Monitorului și fișierele înregistrărilor. Cu Flask oprit, redarea, codul de asociere și pulsul vizitatorului merg prin Rust.
+
+Pe A70, verificarea s-a făcut doar cu cereri care nu pornesc camera:
+- puls fals, răspuns la sesiune inexistentă, control invalid, înregistrare inexistentă: aceleași răspunsuri;
+- redarea unei înregistrări reale, întreagă și cu `Range`: identică cu Python;
+- starea Monitorului a rămas neschimbată (sursa armată, nicio sesiune).
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa5-*`.

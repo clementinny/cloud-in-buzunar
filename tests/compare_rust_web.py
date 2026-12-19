@@ -225,6 +225,19 @@ def main():
                     " last_downloaded_at IS NOT NULL, revoked_at IS NOT NULL FROM file_shares ORDER BY id").fetchall(),
                 "tokens": [row[0] for row in connection.execute("SELECT token_hash FROM file_shares")],
                 "tree": tree(),
+                "sources": connection.execute(
+                    "SELECT source_id, desired_state, camera_facing, speaker_only FROM monitor_sources ORDER BY source_id"
+                ).fetchall(),
+                "sessions": connection.execute(
+                    "SELECT session_id, viewer_user_id, answer_json, viewer_updated_at IS NOT NULL FROM monitor_sessions"
+                    " ORDER BY session_id").fetchall(),
+                "pairing": connection.execute("SELECT user_id FROM monitor_pairing_codes ORDER BY user_id").fetchall(),
+                "devices": connection.execute("SELECT id, user_id, device_name FROM monitor_devices ORDER BY id").fetchall(),
+                "recordings": connection.execute("SELECT id, file_name FROM monitor_recordings ORDER BY id").fetchall(),
+                "monitor_files": sorted(
+                    path.relative_to(db_path.parent).as_posix()
+                    for folder in ("monitor-recordings", "monitor-browser-audio")
+                    for path in (db_path.parent / folder).glob("*")),
                 "hashes": connection.execute(
                     "SELECT username, password_hash FROM registration_requests ORDER BY id").fetchall(),
             }
@@ -254,22 +267,27 @@ def main():
             connection = sqlite3.connect(db_path)
             snapshot.backup(connection)
             connection.close()
-            if files_snapshot.exists():
-                shutil.rmtree(uploads_root, ignore_errors=True)
-                shutil.copytree(files_snapshot, uploads_root, symlinks=True)
+            for folder in SNAPSHOT_FOLDERS:
+                saved, live_folder = files_snapshot / folder, db_path.parent / folder
+                shutil.rmtree(live_folder, ignore_errors=True)
+                if saved.exists():
+                    shutil.copytree(saved, live_folder, symlinks=True)
 
         def cookie_value(header):
             return header.split(";")[0].split("=", 1)[1] if header else None
 
-        files_snapshot = Path(tempfile.mkdtemp()) / "uploads"
+        files_snapshot = Path(tempfile.mkdtemp()) / "fisiere"
+        SNAPSHOT_FOLDERS = ("uploads", "monitor-recordings", "monitor-browser-audio")
 
         def mutate(label, method, path, body=None, cookie=None, content_type="application/json", setup=None, password=None,
                    extra=None, ignore=()):
             snapshot = sqlite3.connect(":memory:")
             sqlite3.connect(db_path).backup(snapshot)
             shutil.rmtree(files_snapshot, ignore_errors=True)
-            if uploads_root.exists():
-                shutil.copytree(uploads_root, files_snapshot, symlinks=True)
+            files_snapshot.mkdir(parents=True)
+            for folder in SNAPSHOT_FOLDERS:
+                if (db_path.parent / folder).exists():
+                    shutil.copytree(db_path.parent / folder, files_snapshot / folder, symlinks=True)
             results = []
             for port in (python_port, rust_port):
                 restore(snapshot)
@@ -501,6 +519,104 @@ def main():
         mutate("revocare link inexistent", "DELETE", f"{shares}/999999", None, A)
         mutate("revocare fără sesiune", "DELETE", f"{shares}/{good_id}", None)
 
+        # Monitorul din browser (etapa 5).
+        now_iso = lambda: datetime.now(timezone.utc).isoformat()
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        source_row = lambda sid, desired="armed", actual="armed", speaker=0, only=0, seen=None: (
+            "INSERT INTO monitor_sources (source_id, user_id, desired_state, actual_state, camera_facing,"
+            " speaker_supported, speaker_only, created_at, last_seen_at)"
+            f" VALUES ('{sid}', {admin}, '{desired}', '{actual}', 'environment', {speaker}, {only},"
+            f" '{now_iso()}', '{seen or now_iso()}');")
+        session_row = lambda sid, viewer="NULL", answer="NULL": (
+            "INSERT INTO monitor_sessions (session_id, source_user_id, viewer_user_id, offer_json, answer_json,"
+            f" created_at, source_updated_at) VALUES ('{sid}', {admin}, {viewer}, '{{}}', {answer},"
+            f" '{now_iso()}', '{now_iso()}');")
+        SID = "sesiune_test-0123456789"
+        armed = source_row("sursa-armata-0001")
+        control = "/api/monitor/control"
+        for label, body, setup in (
+                ("control live", {"state": "live"}, armed),
+                ("control live cameră frontală", {"state": "live", "camera_facing": "user"}, armed),
+                ("control armare", {"state": "armed"}, armed + session_row(SID)),
+                ("control difuzor nesuportat", {"state": "live", "speaker_only": True}, armed),
+                ("control difuzor", {"state": "live", "speaker_only": True}, source_row("sursa-dif-00001", speaker=1)),
+                ("control difuzor la armare", {"state": "armed", "speaker_only": True}, armed),
+                ("control fără sursă", {"state": "live"}, None),
+                ("control sursă veche", {"state": "live"}, source_row("sursa-veche-0001", seen=stale)),
+                ("control deja live", {"state": "live", "speaker_only": True},
+                 source_row("sursa-live-00001", desired="live", speaker=1)),
+                ("control stare greșită", {"state": "oprit"}, armed),
+                ("control stare listă", {"state": ["live"]}, armed),
+                ("control cameră greșită", {"state": "live", "camera_facing": "spate"}, armed),
+                ("control difuzor text", {"state": "live", "speaker_only": "da"}, armed)):
+            mutate(label, "POST", control, body, A, setup=setup)
+        mutate("control membru", "POST", control, {"state": "live"}, M, setup=armed)
+        mutate("control fără sesiune", "POST", control, {"state": "live"}, setup=armed)
+        mutate("control corp text", "POST", control, "x", A, content_type="text/plain", setup=armed)
+        answer = {"type": "answer", "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=Ședință 😀\r\n"}
+        for label, body, setup in (
+                ("răspuns WebRTC", {"session_id": SID, "answer": answer}, session_row(SID)),
+                ("răspuns sesiune inexistentă", {"session_id": SID, "answer": answer}, None),
+                ("răspuns ID scurt", {"session_id": "scurt", "answer": answer}, session_row(SID)),
+                ("răspuns tip ofertă", {"session_id": SID, "answer": {"type": "offer", "sdp": "x"}}, session_row(SID)),
+                ("răspuns SDP gol", {"session_id": SID, "answer": {"type": "answer", "sdp": "  "}}, session_row(SID)),
+                ("răspuns fără descriere", {"session_id": SID}, session_row(SID)),
+                ("răspuns SDP prea mare", {"session_id": SID, "answer": {"type": "answer", "sdp": "a" * 200_001}},
+                 session_row(SID))):
+            mutate(label, "POST", "/api/monitor/answer", body, A, setup=setup)
+        heartbeat = "/api/monitor/viewer/heartbeat"
+        mutate("puls vizitator activ", "POST", heartbeat, {"session_id": SID}, A,
+               setup=session_row(SID, viewer=admin, answer="'{}'"))
+        mutate("puls vizitator fără răspuns", "POST", heartbeat, {"session_id": SID}, A, setup=session_row(SID, viewer=admin))
+        mutate("puls vizitator ID greșit", "POST", heartbeat, {"session_id": 5}, A)
+        stop = f"/api/monitor/session/{SID}"
+        mutate("oprire sesiune", "DELETE", stop, None, A, setup=session_row(SID))
+        mutate("oprire sesiune inexistentă", "DELETE", stop, None, A)
+        mutate("oprire cu difuzor", "DELETE", stop + "?speaker_source_id=sursa-dif-00001", None, A,
+               setup=session_row(SID) + source_row("sursa-dif-00001", desired="live", speaker=1, only=1))
+        mutate("oprire difuzor ID greșit", "DELETE", stop + "?speaker_source_id=x", None, A, setup=session_row(SID))
+        mutate("oprire ID greșit", "DELETE", "/api/monitor/session/scurt", None, A)
+        mutate("cod de asociere", "POST", "/api/monitor/devices/pairing-code", None, A, ignore=("code", "expires_at"))
+        mutate("cod de asociere membru", "POST", "/api/monitor/devices/pairing-code", None, M)
+        code_setup = ("INSERT INTO monitor_pairing_codes (code_hash, user_id, expires_at, created_at) VALUES"
+                      f" ('{hashlib.sha256(b'ABCD2345').hexdigest()}', {admin},"
+                      f" '{(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()}', '{now_iso()}');")
+        pair = "/api/monitor/devices/pair"
+        for label, body, setup in (
+                ("asociere", {"code": "abcd-2345", "device_name": "  Telefon Ana  "}, code_setup),
+                ("asociere cod greșit", {"code": "abcd-2346", "device_name": "Telefon"}, code_setup),
+                ("asociere cod scurt", {"code": "abc", "device_name": "Telefon"}, code_setup),
+                ("asociere fără nume", {"code": "abcd-2345", "device_name": "   "}, code_setup),
+                ("asociere nume număr", {"code": "abcd-2345", "device_name": 5}, code_setup),
+                ("asociere nume lung", {"code": "ABCD 2345", "device_name": "ș" * 100}, code_setup)):
+            mutate(label, "POST", pair, body, setup=setup, ignore=("token",))
+        recordings_dir = db_path.parent / "monitor-recordings"
+        recordings_dir.mkdir(exist_ok=True)
+        (db_path.parent / "monitor-browser-audio").mkdir(exist_ok=True)
+        (recordings_dir / "rec-1.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + bytes(range(256)) * 64)
+        (recordings_dir / "rec-2.webm").write_bytes(b"\x1aE\xdf\xa3" + b"o" * 3000)
+        (db_path.parent / "monitor-browser-audio" / "2.webm").write_bytes(b"cache")
+        recording_row = lambda rid, mode, container, name: (
+            "INSERT INTO monitor_recordings (id, user_id, mode, camera_facing, file_name, started_at, ended_at,"
+            f" size_bytes, container, created_at) VALUES ({rid}, {admin}, '{mode}', NULL, '{name}',"
+            f" '{now_iso()}', '{now_iso()}', 1, '{container}', '{now_iso()}');")
+        live = sqlite3.connect(db_path)
+        live.executescript(recording_row(1, "video", "mp4", "rec-1.mp4") + recording_row(2, "audio", "webm", "rec-2.webm")
+                           + recording_row(3, "audio", "webm", "lipsa.webm"))
+        live.close()
+        for label, path, extra in (("redare video", "/api/monitor/recordings/1", None),
+                                   ("redare audio", "/api/monitor/recordings/2", None),
+                                   ("redare Range", "/api/monitor/recordings/1", {"Range": "bytes=100-199"}),
+                                   ("redare fișier lipsă", "/api/monitor/recordings/3", None),
+                                   ("redare inexistentă", "/api/monitor/recordings/99", None),
+                                   ("redare browser", "/api/monitor/recordings/2?browser=0", None)):
+            compare(label, path, A, extra)
+        compare("redare membru", "/api/monitor/recordings/1", M)
+        for label, path in (("ștergere înregistrare", "/api/monitor/recordings/2"),
+                            ("ștergere înregistrare fișier lipsă", "/api/monitor/recordings/3"),
+                            ("ștergere înregistrare inexistentă", "/api/monitor/recordings/99")):
+            mutate(label, "DELETE", path, None, A)
+
         # Încărcări (etapa 4c): corpuri multipart ca cele trimise de browser, plus forme neobișnuite.
         def multipart(parts, boundary="----RustTest7MA4YWxk", newline=b"\r\n"):
             body = b""
@@ -604,6 +720,9 @@ def main():
             failures.append(("încărcare", "/api/files", f"fără Flask: {status}"))
             print(f"DIFERIT  fără Flask încărcare: {status} != 201")
         for label, method, path, body, expected in (
+                ("redare înregistrare", "GET", "/api/monitor/recordings/1", None, 200),
+                ("cod de asociere", "POST", "/api/monitor/devices/pairing-code", None, 201),
+                ("puls vizitator", "POST", "/api/monitor/viewer/heartbeat", {"session_id": SID}, 200),
                 ("dosar nou", "POST", "/api/folders", {"name": "fara-flask"}, 201),
                 ("redenumire", "PATCH", "/api/entries/gol.bin", {"name": "gol2.bin"}, 200),
                 ("ștergere fișier", "DELETE", "/api/files/gol2.bin", None, 200),

@@ -70,7 +70,7 @@ fn simple_relative(path: &str) -> bool {
 
 /// Primul parametru `name` din query, decodat ca în werkzeug (`+` devine spațiu).
 /// `Some(None)`: lipsește; `None`: nu se poate decoda.
-fn query_param(query: Option<&str>, name: &str) -> Option<Option<String>> {
+pub(crate) fn query_param(query: Option<&str>, name: &str) -> Option<Option<String>> {
     for pair in query.unwrap_or("").split('&') {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         if percent_decode(key, true)? == name {
@@ -221,8 +221,13 @@ fn quote_header_value(value: &str) -> String {
 
 /// `Content-Disposition` din werkzeug `send_file(as_attachment=True, download_name=...)`.
 fn disposition(name: &str) -> String {
+    disposition_as("attachment", name)
+}
+
+/// `Content-Disposition` din werkzeug pentru `attachment` sau `inline`.
+pub(crate) fn disposition_as(kind: &str, name: &str) -> String {
     if name.is_ascii() {
-        return format!("attachment; filename={}", quote_header_value(name));
+        return format!("{kind}; filename={}", quote_header_value(name));
     }
     let simple: String = name.nfkd().filter(char::is_ascii).collect();
     let mut quoted = String::new();
@@ -233,10 +238,10 @@ fn disposition(name: &str) -> String {
             quoted.push_str(&format!("%{byte:02X}"));
         }
     }
-    format!("attachment; filename={}; filename*=UTF-8''{quoted}", quote_header_value(&simple))
+    format!("{kind}; filename={}; filename*=UTF-8''{quoted}", quote_header_value(&simple))
 }
 
-fn adler32(data: &[u8]) -> u32 {
+pub(crate) fn adler32(data: &[u8]) -> u32 {
     let (mut a, mut b) = (1u32, 0u32);
     for byte in data {
         a = (a + u32::from(*byte)) % 65521;
@@ -255,14 +260,14 @@ fn python_float(value: f64) -> Option<String> {
 }
 
 #[derive(Debug, PartialEq)]
-enum Wanted {
+pub(crate) enum Wanted {
     Whole,
     /// Interval werkzeug: (început, sfârșit exclusiv sau None, sufix).
     Range(i64, Option<i64>),
 }
 
 /// Doar ce putem reproduce exact: fără `If-*`, fără `Range` sau un singur interval simplu.
-fn wanted(headers: &HeaderMap) -> Option<Wanted> {
+pub(crate) fn wanted(headers: &HeaderMap) -> Option<Wanted> {
     if headers.keys().any(|name| name.as_str().starts_with("if-")) {
         return None;
     }
@@ -310,6 +315,17 @@ async fn send(file: &Path, etag_path: &str, name: &str, wanted: &Wanted) -> Opti
     if name.contains(':') {
         return None;
     }
+    send_file(file, etag_path, &content_type(name), Some(&disposition(name)), wanted).await
+}
+
+/// `send_file(path, mimetype=..., conditional=True)` din werkzeug, cu `Content-Disposition` opțional.
+pub(crate) async fn send_file(
+    file: &Path,
+    etag_path: &str,
+    mime: &str,
+    attachment: Option<&str>,
+    wanted: &Wanted,
+) -> Option<Response> {
     let meta = tokio::fs::metadata(file).await.ok()?;
     if !meta.is_file() {
         return None;
@@ -336,8 +352,10 @@ async fn send(file: &Path, etag_path: &str, name: &str, wanted: &Wanted) -> Opti
         );
     }
     let headers = response.headers_mut();
-    headers.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&disposition(name)).ok()?);
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_str(&content_type(name)).ok()?);
+    if let Some(attachment) = attachment {
+        headers.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(attachment).ok()?);
+    }
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_str(mime).ok()?);
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
     headers.insert(header::LAST_MODIFIED, HeaderValue::from_str(&modified).ok()?);
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
@@ -356,7 +374,7 @@ enum Route {
     Share(String),
 }
 
-fn id(text: &str) -> Option<i64> {
+pub(crate) fn id(text: &str) -> Option<i64> {
     (!text.is_empty() && text.len() <= 15 && text.bytes().all(|b| b.is_ascii_digit()) && !(text.len() > 1 && text.starts_with('0')))
         .then(|| text.parse().ok())
         .flatten()
@@ -393,26 +411,26 @@ fn parse(path: &str, query: Option<&str>) -> Option<Route> {
     (!token.contains('/')).then_some(Route::Share(token))
 }
 
-fn open(path: &Path, write: bool) -> rusqlite::Result<Connection> {
+pub(crate) fn open(path: &Path, write: bool) -> rusqlite::Result<Connection> {
     let flags = if write { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
     let db = Connection::open_with_flags(path, flags)?;
     db.busy_timeout(Duration::from_secs(5))?;
     Ok(db)
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
     tokio::task::spawn_blocking(work).await.ok().flatten()
 }
 
 #[derive(Clone)]
-struct User {
-    id: i64,
-    username: String,
-    role: String,
-    active: bool,
+pub(crate) struct User {
+    pub(crate) id: i64,
+    pub(crate) username: String,
+    pub(crate) role: String,
+    pub(crate) active: bool,
 }
 
-fn find_user(db: &Connection, id: i64) -> Option<Option<User>> {
+pub(crate) fn find_user(db: &Connection, id: i64) -> Option<Option<User>> {
     db.query_row("SELECT id, username, role, is_active FROM users WHERE id = ?1", [id], |r| {
         Ok(User {
             id: r.get(0)?,
@@ -450,7 +468,7 @@ fn serialize_share(row: &Value, now: DateTime<Utc>) -> Option<Value> {
     }))
 }
 
-fn sha256_hex(text: &str) -> String {
+pub(crate) fn sha256_hex(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -744,7 +762,7 @@ fn parse_write(method: &Method, path: &str) -> Option<Write> {
     None
 }
 
-fn error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     crate::auth::json_error(status, message)
 }
 
@@ -773,7 +791,7 @@ fn validate_name(value: Option<&Value>) -> Option<Result<String, &'static str>> 
 }
 
 /// `datetime.isoformat()` pentru UTC (fără fracțiuni când microsecundele sunt 0).
-fn isoformat(time: DateTime<Utc>) -> String {
+pub(crate) fn isoformat(time: DateTime<Utc>) -> String {
     let base = time.format("%Y-%m-%dT%H:%M:%S");
     match time.timestamp_subsec_micros() {
         0 => format!("{base}+00:00"),
@@ -1309,7 +1327,7 @@ async fn spool(body: Body, path: &Path, expected: u64) -> Option<bool> {
     Some(received == expected)
 }
 
-fn refresh(files: &Files, session: &crate::web::Session, now: DateTime<Utc>, response: &mut Response) {
+pub(crate) fn refresh(files: &Files, session: &crate::web::Session, now: DateTime<Utc>, response: &mut Response) {
     if session.permanent {
         if let Some(cookie) = files.web.cookie(&session.payload, now) {
             response.headers_mut().insert(header::SET_COOKIE, cookie);

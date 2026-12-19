@@ -3,6 +3,7 @@ mod auth;
 mod device;
 mod files;
 mod mime_table;
+mod monitor;
 mod status;
 mod web;
 use axum::{
@@ -145,6 +146,13 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     // Etapa 4a: listări, descărcări și linkuri publice; `Err` întoarce cererea pentru Python.
     if let Some(files) = &s.files {
         match files::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
+    // Etapa 5: Monitorul din browser (control, semnalizare, asociere, înregistrări).
+    if let Some(files) = &s.files {
+        match monitor::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }
