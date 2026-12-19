@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 5).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 6a).
 
 ## Reguli
 
@@ -20,7 +20,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decem
 | 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | gata |
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
-| 6 | Media cu upload reluabil, aria2, Transmission | |
+| 6 | Media cu upload reluabil, aria2, Transmission | 6a gata (biblioteca media, încărcare reluabilă); 6b urmează (aria2, Transmission) |
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
 
@@ -300,3 +300,41 @@ Pe A70, verificarea s-a făcut doar cu cereri care nu pornesc camera:
 - starea Monitorului a rămas neschimbată (sursa armată, nicio sesiune).
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa5-*`.
+
+## Rezultatele etapei 6a: biblioteca media
+
+**Corecturi în Python (`app/media.py`):**
+- `POST /api/media/uploads` folosea `user` înainte să-l definească (`cleanup_stale_uploads(user)` înainte de `user = ...`). Ruta răspundea mereu cu 500, deci încărcarea reluabilă a fișierelor mari nu funcționa deloc (jurnalul Gunicorn nu avea nicio cerere reușită).
+- Interfața (`media.js`) trimite `owner_id` la toate rutele când administratorul lucrează în biblioteca altcuiva, dar doar `PUT .../uploads/<id>` îl citea. Acum toate rutele media folosesc `get_requested_media_user()`. Pentru un utilizator obișnuit comportamentul e același; un membru care trimite `owner_id` primește 403.
+
+**În Rust (`server/src/media.rs`):**
+- `GET /api/media`, adică lista (doar imagini, audio și video, sortate după data modificării, descrescător);
+- `GET /api/media/<cale>`, adică redarea în flux, cu `Range`, `Content-Disposition: inline` sau `attachment` cu `?download=1`, cu aceleași antete ca `send_from_directory`;
+- `DELETE /api/media/<cale>`;
+- `POST /api/media` (încărcare simplă multipart, până la 100 MB, cu analiza din etapa 4c);
+- încărcarea reluabilă:
+  - `POST /api/media/uploads`: pornire sau reluare după nume, mărime și amprentă, cu verificarea spațiului liber (`statvfs`, rezervă de 512 MB) și curățarea încărcărilor vechi de 7 zile;
+  - `PUT /api/media/uploads/<id>`: bucăți de cel mult 20 MB, cu `X-Upload-Offset`;
+  - `POST /api/media/uploads/<id>/complete`.
+
+Metadatele încărcării se scriu în formatul `json.dumps(..., ensure_ascii=False)` din Python, cu permisiuni 0600. Python și Rust pot continua fiecare încărcarea pornită de celălalt.
+
+**Rămân la Python:**
+- fișierele cu codificare (`.gz` și altele) redate fără descărcare, unde werkzeug adaugă `Content-Encoding`;
+- nume cu `:` sau cu \x1c–\x1f;
+- valori `owner_id` sau `X-Upload-Offset` în alte forme decât cifre;
+- bucăți mai mari de 20 MB și fișiere JSON de încărcare care nu sunt obiecte.
+
+**Verificare:** 51 de scenarii noi (362 în total, toate identice):
+- listă (proprie, alt proprietar, membru cu `owner_id`, proprietar inexistent sau text);
+- redare (descărcare, `Range`, diacritice, majuscule, nesuportat, lipsă, `.gz`, legătură, alt proprietar);
+- ștergeri;
+- 12 variante de pornire (nouă, reluată, alt proprietar, mărimi greșite, prea mare, fără amprentă, nume invalid, nesuportat, existent);
+- 8 variante de bucăți și 3 de finalizare;
+- încărcări simple.
+
+Se compară și arborele `media/`, inclusiv conținutul fișierelor JSON și permisiunile, cu ID-urile aleatoare înlocuite cu `<id>`. Suita Python trece (162 de teste).
+
+Pe A70: lista, redarea și `Range` sunt identice cu Python. Ciclul complet (pornire, reluare cu același ID, bucată, finalizare, ștergere) a mers prin Rust și n-a lăsat fișiere în urmă.
+
+**Puncte de revenire:** `backups/manual/cloud-server.pre-etapa6a-*` și `media.py.pre-etapa6a-*`.

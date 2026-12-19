@@ -39,7 +39,7 @@ pub struct Files {
 
 // ------------------------------------------------------------------- căi
 
-fn percent_decode(text: &str, plus_is_space: bool) -> Option<String> {
+pub(crate) fn percent_decode(text: &str, plus_is_space: bool) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -64,7 +64,7 @@ fn percent_decode(text: &str, plus_is_space: bool) -> Option<String> {
 }
 
 /// Cale relativă simplă: fără `/` la început, fără segmente goale, `.` sau `..`, fără `\`.
-fn simple_relative(path: &str) -> bool {
+pub(crate) fn simple_relative(path: &str) -> bool {
     !path.is_empty() && !path.contains('\\') && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
@@ -85,7 +85,7 @@ fn canonical_root(uploads: &Path, user_id: i64) -> Option<PathBuf> {
 }
 
 /// `resolve_user_path`: rezultatul trebuie să fie seiful sau un descendent al lui.
-fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
+pub(crate) fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
     if relative.is_empty() {
         return Some(root.to_owned());
     }
@@ -96,7 +96,7 @@ fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
     (target == root || target.starts_with(root)).then_some(target)
 }
 
-fn relative_posix(root: &Path, path: &Path) -> Option<String> {
+pub(crate) fn relative_posix(root: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(root).ok()?;
     rel.to_str().map(str::to_owned)
 }
@@ -112,7 +112,7 @@ fn casefold(name: &str) -> Option<String> {
     ok.then(|| name.to_lowercase())
 }
 
-fn float_mtime(meta: &std::fs::Metadata) -> f64 {
+pub(crate) fn float_mtime(meta: &std::fs::Metadata) -> f64 {
     // CPython: `st_mtime = sec + nsec * 1e-9` (double).
     meta.mtime() as f64 + meta.mtime_nsec() as f64 * 1e-9
 }
@@ -174,6 +174,11 @@ fn lookup(table: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
 
 /// `mimetypes.guess_type(name)[0]` (strict) pentru nume fără `:`.
 fn guess_type(name: &str) -> Option<&'static str> {
+    guess_type_encoded(name).0
+}
+
+/// `mimetypes.guess_type(name)`: tipul și dacă există o codificare (`.gz`, `.bz2` etc.).
+pub(crate) fn guess_type_encoded(name: &str) -> (Option<&'static str>, bool) {
     let mut path = name.to_owned();
     let (mut base, mut ext) = {
         let (b, e) = splitext(&path);
@@ -184,14 +189,15 @@ fn guess_type(name: &str) -> Option<&'static str> {
         let (b, e) = splitext(&path);
         (base, ext) = (b.to_owned(), e.to_owned());
     }
-    if lookup(mime_table::ENCODINGS_MAP, &ext).is_some() {
+    let encoded = lookup(mime_table::ENCODINGS_MAP, &ext).is_some();
+    if encoded {
         let (_, e) = splitext(&base);
         ext = e.to_owned();
     }
-    lookup(mime_table::TYPES_MAP, &ext.to_lowercase())
+    (lookup(mime_table::TYPES_MAP, &ext.to_lowercase()), encoded)
 }
 
-fn content_type(name: &str) -> String {
+pub(crate) fn content_type(name: &str) -> String {
     let mime = guess_type(name).unwrap_or("application/octet-stream");
     let charset = mime.starts_with("text/")
         || mime.ends_with("+xml")
@@ -1096,10 +1102,10 @@ async fn handle_write(files: Arc<Files>, req: Request) -> Result<Response, Reque
 // pe care o trimit browserele (un câmp `path`, un fișier `file`, delimitări CRLF, nume fără
 // `"`, `\` sau `%`), cererea se retrimite la Python din fișierul temporar, intactă.
 
-const UPLOAD_LIMIT: u64 = 100 * 1024 * 1024;
+pub(crate) const UPLOAD_LIMIT: u64 = 100 * 1024 * 1024;
 
 /// Fișierul temporar e șters la ieșire, oricum s-ar termina cererea.
-struct Spooled(PathBuf);
+pub(crate) struct Spooled(pub(crate) PathBuf);
 
 impl Drop for Spooled {
     fn drop(&mut self) {
@@ -1115,7 +1121,7 @@ fn upload_route(path: &str) -> Option<Option<i64>> {
     (tail == "files").then_some(Some(id(owner)?))
 }
 
-fn multipart_boundary(headers: &HeaderMap) -> Option<Vec<u8>> {
+pub(crate) fn multipart_boundary(headers: &HeaderMap) -> Option<Vec<u8>> {
     let value = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
     let (mime, rest) = value.split_once(';')?;
     if !mime.trim().eq_ignore_ascii_case("multipart/form-data") {
@@ -1130,11 +1136,11 @@ fn multipart_boundary(headers: &HeaderMap) -> Option<Vec<u8>> {
 }
 
 #[derive(Debug, PartialEq)]
-struct Upload {
-    folder: String,
-    filename: String,
-    start: u64,
-    end: u64,
+pub(crate) struct Upload {
+    pub(crate) folder: String,
+    pub(crate) filename: String,
+    pub(crate) start: u64,
+    pub(crate) end: u64,
 }
 
 /// `form-data; name="…"[; filename="…"]`, fără ghilimele, `\` sau `%` în valori.
@@ -1162,7 +1168,7 @@ fn disposition_params(value: &str) -> Option<(String, Option<String>)> {
     Some((name?, filename))
 }
 
-fn read_at(file: &mut std::fs::File, at: u64, length: usize) -> Option<Vec<u8>> {
+pub(crate) fn read_at(file: &mut std::fs::File, at: u64, length: usize) -> Option<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     file.seek(SeekFrom::Start(at)).ok()?;
     let mut buffer = vec![0; length];
@@ -1171,7 +1177,7 @@ fn read_at(file: &mut std::fs::File, at: u64, length: usize) -> Option<Vec<u8>> 
 }
 
 /// Structura corpului multipart, fără să-l încarce în memorie.
-fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Option<Upload> {
+pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Option<Upload> {
     use std::io::Read;
     let mut needle = b"--".to_vec();
     needle.extend_from_slice(boundary);
@@ -1301,7 +1307,7 @@ fn store(root: &Path, spool: &Path, upload: &Upload) -> Option<Response> {
 }
 
 /// Corpul cererii, scris pe disc. `Some(true)`: complet, cât anunță `Content-Length`.
-async fn spool(body: Body, path: &Path, expected: u64) -> Option<bool> {
+pub(crate) async fn spool(body: Body, path: &Path, expected: u64) -> Option<bool> {
     use http_body_util::BodyExt;
     use tokio::io::AsyncWriteExt;
     let mut options = tokio::fs::OpenOptions::new();

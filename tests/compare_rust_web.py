@@ -234,6 +234,7 @@ def main():
                 "pairing": connection.execute("SELECT user_id FROM monitor_pairing_codes ORDER BY user_id").fetchall(),
                 "devices": connection.execute("SELECT id, user_id, device_name FROM monitor_devices ORDER BY id").fetchall(),
                 "recordings": connection.execute("SELECT id, file_name FROM monitor_recordings ORDER BY id").fetchall(),
+                "media": media_tree(),
                 "monitor_files": sorted(
                     path.relative_to(db_path.parent).as_posix()
                     for folder in ("monitor-recordings", "monitor-browser-audio")
@@ -263,6 +264,24 @@ def main():
                         found.append((relative, "file", hashlib.sha256(path.read_bytes()).hexdigest()))
             return sorted(found)
 
+        def media_tree():
+            """Biblioteca media; ID-urile aleatoare ale încărcărilor devin <id>."""
+            import re
+            root, found = db_path.parent / "media", []
+            for base, dirs, names in os.walk(root):
+                for name in dirs + names:
+                    path = Path(base) / name
+                    relative = re.sub(r"[0-9a-f]{32}", "<id>", path.relative_to(root).as_posix())
+                    if path.is_symlink():
+                        found.append((relative, "link"))
+                    elif path.is_dir():
+                        found.append((relative, "dir"))
+                    else:
+                        data = path.read_bytes()
+                        content = json.loads(data) if name.endswith(".json") else hashlib.sha256(data).hexdigest()
+                        found.append((relative, oct(path.stat().st_mode & 0o777), json.dumps(content, sort_keys=True)))
+            return sorted(found)
+
         def restore(snapshot):
             connection = sqlite3.connect(db_path)
             snapshot.backup(connection)
@@ -277,7 +296,7 @@ def main():
             return header.split(";")[0].split("=", 1)[1] if header else None
 
         files_snapshot = Path(tempfile.mkdtemp()) / "fisiere"
-        SNAPSHOT_FOLDERS = ("uploads", "monitor-recordings", "monitor-browser-audio")
+        SNAPSHOT_FOLDERS = ("uploads", "monitor-recordings", "monitor-browser-audio", "media")
 
         def mutate(label, method, path, body=None, cookie=None, content_type="application/json", setup=None, password=None,
                    extra=None, ignore=()):
@@ -617,7 +636,6 @@ def main():
                             ("ștergere înregistrare inexistentă", "/api/monitor/recordings/99")):
             mutate(label, "DELETE", path, None, A)
 
-        # Încărcări (etapa 4c): corpuri multipart ca cele trimise de browser, plus forme neobișnuite.
         def multipart(parts, boundary="----RustTest7MA4YWxk", newline=b"\r\n"):
             body = b""
             for name, filename, data, part_type in parts:
@@ -631,6 +649,93 @@ def main():
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
 
+        # Biblioteca media (etapa 6a).
+        media_root = db_path.parent / "media"
+        (media_root / str(admin)).mkdir(parents=True, exist_ok=True)
+        (media_root / str(member)).mkdir(parents=True, exist_ok=True)
+        (media_root / str(admin) / "film.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + bytes(range(256)) * 100)
+        (media_root / str(admin) / "poza.JPG").write_bytes(b"\xff\xd8\xff" + b"j" * 500)
+        (media_root / str(admin) / "Ședință.mp3").write_bytes(b"ID3" + b"m" * 300)
+        (media_root / str(admin) / "nota.txt").write_text("nu e media")
+        (media_root / str(admin) / "arhiva.mp4.gz").write_bytes(b"\x1f\x8b" + b"z" * 50)
+        (media_root / str(admin) / "link.mp4").symlink_to(media_root / str(admin) / "film.mp4")
+        (media_root / str(member) / "m.png").write_bytes(b"\x89PNG" + b"p" * 80)
+        os.utime(media_root / str(admin) / "poza.JPG", (1_700_000_000, 1_700_000_000))
+        temp = media_root / ".uploads" / str(admin)
+        temp.mkdir(parents=True, exist_ok=True)
+        pending, full = "a" * 32, "c" * 32
+        (temp / f"{pending}.part").write_bytes(b"")
+        (temp / f"{pending}.json").write_text(json.dumps({"filename": "partial.mp4", "size": 20, "fingerprint": "fp-p",
+                                                          "media_type": "video", "mime_type": "video/mp4"}))
+        (temp / f"{full}.part").write_bytes(b"abcd")
+        (temp / f"{full}.json").write_text(json.dumps({"filename": "gata.mp4", "size": 4, "fingerprint": "fp-g",
+                                                       "media_type": "video", "mime_type": "video/mp4"}))
+        for label, path, cookie, extra in (
+                ("media listă", "/api/media", A, None), ("media listă membru", "/api/media", M, None),
+                ("media listă alt proprietar", f"/api/media?owner_id={member}", A, None),
+                ("media listă membru cu owner", f"/api/media?owner_id={admin}", M, None),
+                ("media proprietar inexistent", "/api/media?owner_id=999", A, None),
+                ("media proprietar text", "/api/media?owner_id=abc", A, None),
+                ("media owner gol", "/api/media?owner_id=", A, None),
+                ("media redare", "/api/media/film.mp4", A, None),
+                ("media descărcare", "/api/media/film.mp4?download=1", A, None),
+                ("media Range", "/api/media/film.mp4", A, {"Range": "bytes=10-99"}),
+                ("media diacritice", "/api/media/%C8%98edin%C8%9B%C4%83.mp3", A, None),
+                ("media majuscule", "/api/media/poza.JPG", A, None),
+                ("media nesuportat", "/api/media/nota.txt", A, None),
+                ("media lipsă", "/api/media/nimic.mp4", A, None),
+                ("media gz inline", "/api/media/arhiva.mp4.gz", A, None),
+                ("media gz descărcare", "/api/media/arhiva.mp4.gz?download=1", A, None),
+                ("media legătură", "/api/media/link.mp4", A, None),
+                ("media alt proprietar", f"/api/media/m.png?owner_id={member}", A, None),
+                ("media fără sesiune", "/api/media/film.mp4", None, None)):
+            compare(label, path, cookie, extra)
+        for label, path, cookie in (("media ștergere", "/api/media/film.mp4", A),
+                                    ("media ștergere nesuportat", "/api/media/nota.txt", A),
+                                    ("media ștergere lipsă", "/api/media/nimic.mp4", A),
+                                    ("media ștergere alt proprietar", f"/api/media/m.png?owner_id={member}", A),
+                                    ("media ștergere membru cu owner", f"/api/media/m.png?owner_id={member}", M)):
+            mutate(label, "DELETE", path, None, cookie)
+        init = "/api/media/uploads"
+        for label, body, path in (
+                ("încărcare reluabilă nouă", {"filename": "nou.mp4", "size": 1000, "fingerprint": "fp-1"}, init),
+                ("încărcare reluabilă reluată", {"filename": "partial.mp4", "size": 20, "fingerprint": "fp-p"}, init),
+                ("încărcare reluabilă alt proprietar", {"filename": "pt.mp4", "size": 5, "fingerprint": "x"},
+                 f"{init}?owner_id={member}"),
+                ("încărcare reluabilă mărime 0", {"filename": "a.mp4", "size": 0, "fingerprint": "x"}, init),
+                ("încărcare reluabilă mărime text", {"filename": "a.mp4", "size": "5", "fingerprint": "x"}, init),
+                ("încărcare reluabilă mărime reală", {"filename": "a.mp4", "size": 5.5, "fingerprint": "x"}, init),
+                ("încărcare reluabilă mărime bool", {"filename": "a.mp4", "size": True, "fingerprint": "x"}, init),
+                ("încărcare reluabilă prea mare", {"filename": "a.mp4", "size": 60 * 1024 ** 3, "fingerprint": "x"}, init),
+                ("încărcare reluabilă fără amprentă", {"filename": "a.mp4", "size": 5}, init),
+                ("încărcare reluabilă nume cu /", {"filename": "a/b.mp4", "size": 5, "fingerprint": "x"}, init),
+                ("încărcare reluabilă nesuportat", {"filename": "a.txt", "size": 5, "fingerprint": "x"}, init),
+                ("încărcare reluabilă existent", {"filename": "film.mp4", "size": 5, "fingerprint": "x"}, init)):
+            mutate(label, "POST", path, body, A, ignore=("upload_id",) if "nouă" in label or "alt" in label else ())
+        chunk = f"/api/media/uploads/{pending}"
+        for label, path, body, extra in (
+                ("bucată", chunk, b"0123456789", {"X-Upload-Offset": "0"}),
+                ("bucată decalaj greșit", chunk, b"0123456789", {"X-Upload-Offset": "5"}),
+                ("bucată prea mare", chunk, b"x" * 30, {"X-Upload-Offset": "0"}),
+                ("bucată goală", chunk, b"", {"X-Upload-Offset": "0"}),
+                ("bucată fără decalaj", chunk, b"x", None),
+                ("bucată decalaj text", chunk, b"x", {"X-Upload-Offset": "abc"}),
+                ("bucată ID invalid", "/api/media/uploads/xyz", b"x", {"X-Upload-Offset": "0"}),
+                ("bucată necunoscută", f"/api/media/uploads/{'b' * 32}", b"x", {"X-Upload-Offset": "0"})):
+            mutate(label, "PUT", path, body, A, content_type="application/octet-stream", extra=extra)
+        for label, path in (("finalizare", f"/api/media/uploads/{full}/complete"),
+                            ("finalizare incompletă", f"/api/media/uploads/{pending}/complete"),
+                            ("finalizare necunoscută", f"/api/media/uploads/{'b' * 32}/complete")):
+            mutate(label, "POST", path, None, A)
+        for label, name, data in (("media încărcare simplă", "nou.png", b"\x89PNG" + b"n" * 64),
+                                  ("media încărcare nesuportat", "x.txt", b"x"),
+                                  ("media încărcare existent", "film.mp4", b"x"),
+                                  ("media încărcare nume gol", "", b"x")):
+            body, content_type = multipart([("file", name, data, "application/octet-stream")])
+            # Fișierul nou e scris la momente diferite în cele două rulări.
+            mutate(label, "POST", "/api/media", body, A, content_type=content_type, ignore=("modified_at",))
+
+        # Încărcări (etapa 4c): corpuri multipart ca cele trimise de browser, plus forme neobișnuite.
         def upload_case(label, parts, path="/api/files", cookie=A, **options):
             body, content_type = multipart(parts, **options)
             mutate(label, "POST", path, body, cookie, content_type=content_type)
