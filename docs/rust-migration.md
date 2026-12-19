@@ -146,17 +146,20 @@ Bibliotecile scrypt sunt compilate cu `opt-level = 3`. Cu optimizarea generală 
 
 **Diferență intenționată:** o cerere de cont pentru un nume care are deja o cerere în așteptare dădea în Python 500 (eroare `UNIQUE` netratată). Rust răspunde 409, „Numele de utilizator nu este disponibil.”
 
-**Observație (comportament existent, neschimbat):** Flask vede toate cererile ca venind de la 127.0.0.1, prin Caddy și Rust. Rust face la fel, ca să păstreze regulile. Consecințe:
-- limita de login se aplică pe nume pentru toți clienții: 5 parole greșite pentru „admin” blochează contul 10 minute pentru oricine;
-- limita de cereri de cont e comună pentru tot serverul.
+**Adresa clientului (corectat pe 19 decembrie 2026):** Flask vedea toate cererile ca venind de la 127.0.0.1, prin Caddy și Rust. Din cauza asta, 5 parole greșite pentru „admin” blocau contul 10 minute pentru oricine, iar limita de cereri de cont era comună pentru tot serverul.
 
-O corecție ar fi ca Rust să ia IP-ul real din `X-Forwarded-For`, acceptat doar de la Caddy.
+Acum ambele servere iau adresa din `X-Forwarded-For`:
+- **Caddy** nu are `trusted_proxies`, deci înlocuiește orice valoare trimisă de client cu adresa reală. Verificat pe A70: un antet falsificat a fost ignorat și s-au înregistrat 127.0.0.1, respectiv adresa LAN.
+- **Rust** ascultă doar pe 127.0.0.1 și ia ultima valoare din antet (`client_ip` din `auth.rs`).
+- **Flask** (`TrustedLocalProxy` din `app/main.py`) acceptă antetul doar de la 127.0.0.1/::1. Contează pentru că, fără Rust, Gunicorn ascultă pe `0.0.0.0:8080`, unde un client din rețea ar putea falsifica antetul.
 
-**Verificare:** `tests/compare_rust_web.py` rulează 27 de scenarii de autentificare. Fiecare pornește de la aceeași copie a bazei de date, o dată la Flask și o dată la Rust. Se compară:
+Testele noi sunt `tests/test_client_ip.py` și 4 scenarii noi în comparație: eșecuri de la alt IP, antet cu valoare goală, cereri de cont de la alt IP.
+
+**Verificare:** `tests/compare_rust_web.py` rulează 31 de scenarii de autentificare. Fiecare pornește de la aceeași copie a bazei de date, o dată la Flask și o dată la Rust. Se compară:
 - codul, corpul, `Vary` și cookie-ul;
 - tabelele `users`, `registration_requests`, `login_attempts` și `registration_attempts`;
 - faptul că parola salvată de Rust e acceptată de `check_password_hash`.
 
 Rezultat: identic. Testul de integrare cere un cont prin Rust, îl aprobă prin Rust și se conectează prin Flask și prin Rust: 201, 201, 200, 200. Rust are 19 teste unitare.
 
-**Punct de revenire:** `backups/manual/cloud-server.pre-etapa3-*`.
+**Puncte de revenire:** `backups/manual/cloud-server.pre-etapa3-*`, `cloud-server.pre-ip-*` și `main.py.pre-ip-*`.

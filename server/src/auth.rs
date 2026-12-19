@@ -25,8 +25,21 @@ use std::{
 };
 use tokio::sync::Semaphore;
 
-/// Caddy este singurul client al lui Rust, ca și Rust pentru Flask: `request.remote_addr`.
-const CLIENT_IP: &str = "127.0.0.1";
+/// Adresa clientului ca `request.remote_addr` în Flask (vezi `TrustedLocalProxy` din app/main.py):
+/// ultima valoare din `X-Forwarded-For`, pusă de Caddy. Rust ascultă doar pe 127.0.0.1, deci
+/// antetul vine întotdeauna de la Caddy; fără antet, adresa e cea a conexiunii (127.0.0.1).
+/// `None` (valori ne-ASCII): răspunde Python.
+fn client_ip(headers: &HeaderMap) -> Option<String> {
+    let mut values = Vec::new();
+    for value in headers.get_all("x-forwarded-for") {
+        values.push(value.to_str().ok()?);
+    }
+    if values.is_empty() {
+        return Some("127.0.0.1".into());
+    }
+    let last = values.join(",").rsplit(',').next().unwrap_or("").trim().to_owned();
+    Some(if last.is_empty() { "unknown".into() } else { last })
+}
 const BODY_LIMIT: usize = 64 * 1024;
 const SALT_CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -281,6 +294,11 @@ async fn login(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8], now: DateTime
     if !simple_text(&username) {
         return Outcome::Python;
     }
+    let Some(ip) = client_ip(headers) else {
+        return Outcome::Python;
+    };
+    let ip: String = ip.chars().take(64).collect();
+    let ip_record = ip.clone();
     let lookup = username.trim().to_owned();
     let recorded: String = lookup.chars().take(64).collect();
     let db = auth.db.clone();
@@ -291,7 +309,7 @@ async fn login(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8], now: DateTime
         let failed: i64 = sqlite(db.query_row(
             "SELECT COUNT(*) FROM login_attempts WHERE username = ?1 COLLATE NOCASE AND ip_address = ?2
              AND was_successful = 0 AND attempted_at >= ?3",
-            params![recorded_name, CLIENT_IP, cutoff],
+            params![recorded_name, ip, cutoff],
             |r| r.get(0),
         ))?;
         let user = sqlite(
@@ -346,7 +364,7 @@ async fn login(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8], now: DateTime
         let db = sqlite(open(&db))?;
         sqlite(db.execute(
             "INSERT INTO login_attempts (username, ip_address, was_successful, attempted_at) VALUES (?1, ?2, ?3, ?4)",
-            params![recorded, CLIENT_IP, valid as i64, stamp],
+            params![recorded, ip_record, valid as i64, stamp],
         ))
     })
     .await;
@@ -408,6 +426,9 @@ async fn register(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8]) -> Outcome
     if !simple_text(username) {
         return Outcome::Python;
     }
+    let Some(ip) = client_ip(headers) else {
+        return Outcome::Python;
+    };
     let (username, password) = (username.clone(), password.clone());
     let db = auth.db.clone();
     let cutoff = iso(Utc::now() - Span::minutes(10));
@@ -416,13 +437,13 @@ async fn register(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8]) -> Outcome
         let db = sqlite(open(&db))?;
         let recent: i64 = sqlite(db.query_row(
             "SELECT COUNT(*) FROM registration_attempts WHERE ip_address = ?1 AND attempted_at >= ?2",
-            params![CLIENT_IP, cutoff],
+            params![ip, cutoff],
             |r| r.get(0),
         ))?;
         if recent < 5 {
             sqlite(db.execute(
                 "INSERT INTO registration_attempts (ip_address, attempted_at) VALUES (?1, ?2)",
-                params![CLIENT_IP, stamp],
+                params![ip, stamp],
             ))?;
         }
         Some(recent)
@@ -589,6 +610,18 @@ mod tests {
         let again = derive("alta-parola-lunga", &parsed.salt, parsed.log_n, parsed.r, parsed.p).unwrap();
         assert!(same(&again, &parsed.digest));
         assert!(parse_hash("pbkdf2:sha256:600000$abc$def").is_none());
+    }
+
+    #[test]
+    fn client_ip_matches_flask() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(client_ip(&headers).as_deref(), Some("127.0.0.1"));
+        headers.insert("x-forwarded-for", HeaderValue::from_static("192.0.2.7"));
+        assert_eq!(client_ip(&headers).as_deref(), Some("192.0.2.7"));
+        headers.append("x-forwarded-for", HeaderValue::from_static("10.0.0.1, 2001:db8::5 "));
+        assert_eq!(client_ip(&headers).as_deref(), Some("2001:db8::5"));
+        headers.insert("x-forwarded-for", HeaderValue::from_static("192.0.2.7, "));
+        assert_eq!(client_ip(&headers).as_deref(), Some("unknown"));
     }
 
     #[test]

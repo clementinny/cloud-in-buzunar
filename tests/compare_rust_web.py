@@ -35,9 +35,9 @@ def free_port():
         return s.getsockname()[1]
 
 
-def request(port, path, cookie=None, method="GET", body=None, content_type="application/json"):
+def request(port, path, cookie=None, method="GET", body=None, content_type="application/json", extra=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(extra or {})}
     if cookie:
         headers["Cookie"] = cookie
     if body is not None:
@@ -219,7 +219,8 @@ def main():
         def cookie_value(header):
             return header.split(";")[0].split("=", 1)[1] if header else None
 
-        def mutate(label, method, path, body=None, cookie=None, content_type="application/json", setup=None, password=None):
+        def mutate(label, method, path, body=None, cookie=None, content_type="application/json", setup=None, password=None,
+                   extra=None):
             snapshot = sqlite3.connect(":memory:")
             sqlite3.connect(db_path).backup(snapshot)
             results = []
@@ -229,7 +230,7 @@ def main():
                     connection = sqlite3.connect(db_path)
                     connection.executescript(setup)
                     connection.close()
-                results.append((request(port, path, cookie, method, body, content_type), dump()))
+                results.append((request(port, path, cookie, method, body, content_type, extra), dump()))
             (p, p_db), (r, r_db) = results
             problems = []
             for index, field in ((0, "cod"), (1, "tip"), (2, "Vary")):
@@ -281,6 +282,12 @@ def main():
         mutate("login greșit cu sesiune", "POST", login, {"username": "admin", "password": "gresit"}, cookies["member"])
         mutate("login corect cu sesiune", "POST", login, {"username": "admin", "password": PASSWORD}, cookies["member"])
         mutate("login după 5 eșecuri", "POST", login, {"username": "admin", "password": PASSWORD}, setup=five_failed)
+        forwarded = {"X-Forwarded-For": "198.51.100.7"}
+        mutate("login greșit, IP din Caddy", "POST", login, {"username": "admin", "password": "gresit"}, extra=forwarded)
+        mutate("login după 5 eșecuri de la alt IP", "POST", login, {"username": "admin", "password": PASSWORD},
+               setup=five_failed, extra=forwarded)
+        mutate("login cu X-Forwarded-For gol", "POST", login, {"username": "admin", "password": "gresit"},
+               extra={"X-Forwarded-For": "198.51.100.7, "})
         mutate("logout cu sesiune", "POST", "/api/auth/logout", {}, cookies["admin"])
         mutate("logout fără sesiune", "POST", "/api/auth/logout")
         register = "/api/auth/register"
@@ -294,6 +301,9 @@ def main():
         mutate("cerere fără parolă", "POST", register, {"username": "nou.user"})
         mutate("cerere după 5 încercări", "POST", register, {"username": "nou.user", "password": "parola-noua-1234"},
                setup=five_registrations)
+        mutate("cerere după 5 încercări de la alt IP", "POST", register,
+               {"username": "nou.user", "password": "parola-noua-1234"}, setup=five_registrations, extra=forwarded,
+               password="parola-noua-1234")
         approve = f"/api/admin/registrations/{request_id}/approve"
         mutate("aprobare", "POST", approve, None, cookies["admin"])
         mutate("aprobare inexistentă", "POST", "/api/admin/registrations/99999/approve", None, cookies["admin"])

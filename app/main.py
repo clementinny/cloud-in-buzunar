@@ -43,7 +43,32 @@ from app.database import (
 from app.media import media_blueprint
 
 
+class TrustedLocalProxy:
+    """Adresa reală a clientului pentru limitele de login și de cereri de cont.
+
+    Caddy pune adresa clientului în X-Forwarded-For. Antetul e acceptat doar de
+    la 127.0.0.1/::1 (Caddy sau serverul Rust). Când Rust e oprit, Gunicorn
+    ascultă pe toate interfețele, iar acolo un client din rețea l-ar putea
+    falsifica. Serverul Rust aplică aceeași regulă (server/src/auth.rs).
+    """
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        forwarded = environ.get("HTTP_X_FORWARDED_FOR")
+
+        if forwarded is not None and environ.get("REMOTE_ADDR") in {
+            "127.0.0.1",
+            "::1",
+        }:
+            environ["REMOTE_ADDR"] = forwarded.split(",")[-1].strip()
+
+        return self.wsgi_app(environ, start_response)
+
+
 app = Flask(__name__)
+app.wsgi_app = TrustedLocalProxy(app.wsgi_app)
 DATA_DIR = Path.home() / "cloud-in-buzunar-data"
 UPLOAD_DIR = DATA_DIR / "uploads"
 
