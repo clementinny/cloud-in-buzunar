@@ -35,14 +35,14 @@ def free_port():
         return s.getsockname()[1]
 
 
-def request(port, path, cookie=None, method="GET", body=None):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+def request(port, path, cookie=None, method="GET", body=None, content_type="application/json"):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
     headers = {"Accept": "application/json"}
     if cookie:
         headers["Cookie"] = cookie
     if body is not None:
-        body = json.dumps(body)
-        headers["Content-Type"] = "application/json"
+        body = body if isinstance(body, bytes) else json.dumps(body)
+        headers["Content-Type"] = content_type
     connection.request(method, path, body=body, headers=headers)
     response = connection.getresponse()
     data = response.read()
@@ -185,6 +185,135 @@ def main():
             for path in paths:
                 compare(label, path, cookie)
 
+        # Autentificare: fiecare cerere rulează pe aceeași stare a bazei (restaurată din copie),
+        # o dată la Flask și o dată la Rust; se compară răspunsul și tabelele modificate.
+        from werkzeug.security import check_password_hash, generate_password_hash
+        live = sqlite3.connect(db_path)
+        live.execute(
+            "INSERT INTO registration_requests (username, password_hash, created_at) VALUES (?, ?, ?)",
+            ("cerere.test", generate_password_hash("parola-cererii-123"), datetime.now(timezone.utc).isoformat()),
+        )
+        live.commit()
+        request_id = live.execute("SELECT id FROM registration_requests").fetchone()[0]
+        live.close()
+
+        def dump():
+            connection = sqlite3.connect(db_path)
+            tables = {
+                "users": connection.execute("SELECT id, username, role, is_active FROM users ORDER BY id").fetchall(),
+                "requests": connection.execute("SELECT id, username FROM registration_requests ORDER BY id").fetchall(),
+                "logins": connection.execute(
+                    "SELECT username, ip_address, was_successful FROM login_attempts ORDER BY id").fetchall(),
+                "registrations": connection.execute("SELECT ip_address FROM registration_attempts ORDER BY id").fetchall(),
+                "hashes": connection.execute(
+                    "SELECT username, password_hash FROM registration_requests ORDER BY id").fetchall(),
+            }
+            connection.close()
+            return tables
+
+        def restore(snapshot):
+            connection = sqlite3.connect(db_path)
+            snapshot.backup(connection)
+            connection.close()
+
+        def cookie_value(header):
+            return header.split(";")[0].split("=", 1)[1] if header else None
+
+        def mutate(label, method, path, body=None, cookie=None, content_type="application/json", setup=None, password=None):
+            snapshot = sqlite3.connect(":memory:")
+            sqlite3.connect(db_path).backup(snapshot)
+            results = []
+            for port in (python_port, rust_port):
+                restore(snapshot)
+                if setup:
+                    connection = sqlite3.connect(db_path)
+                    connection.executescript(setup)
+                    connection.close()
+                results.append((request(port, path, cookie, method, body, content_type), dump()))
+            (p, p_db), (r, r_db) = results
+            problems = []
+            for index, field in ((0, "cod"), (1, "tip"), (2, "Vary")):
+                if p[index] != r[index]:
+                    problems.append(f"{field}: {p[index]!r} != {r[index]!r}")
+            if (p[1] or "").startswith("application/json") and (r[1] or "").startswith("application/json"):
+                if json.loads(p[5]) != json.loads(r[5]):
+                    problems.append(f"corp: {p[5][:200]!r} != {r[5][:200]!r}")
+            elif p[5] != r[5]:
+                problems.append(f"corp: {p[5][:120]!r} != {r[5][:120]!r}")
+            if bool(p[4]) != bool(r[4]):
+                problems.append(f"Set-Cookie: {p[4]!r} != {r[4]!r}")
+            elif p[4]:
+                pa = [a.strip() for a in p[4].split(";")[1:] if not a.strip().startswith("Expires")]
+                ra = [a.strip() for a in r[4].split(";")[1:] if not a.strip().startswith("Expires")]
+                pv, rv = cookie_value(p[4]), cookie_value(r[4])
+                if pa != ra or ("Max-Age=0" in pa and p[4] != r[4]):
+                    problems.append(f"atribute cookie: {p[4]!r} != {r[4]!r}")
+                elif pv and rv and serializer.loads(pv, max_age=43200) != serializer.loads(rv, max_age=43200):
+                    problems.append("conținutul sesiunii diferă")
+            p_hashes, r_hashes = p_db.pop("hashes"), r_db.pop("hashes")
+            if p_db != r_db:
+                problems.append(f"baza de date: {p_db} != {r_db}")
+            if password:
+                for (name, hashed) in r_hashes:
+                    if name != "cerere.test" and not check_password_hash(hashed, password):
+                        problems.append("parola generată de Rust nu e acceptată de werkzeug")
+            restore(snapshot)
+            print(f"{'identic' if not problems else 'DIFERIT':8} {p[0]} {label}")
+            for problem in problems:
+                print("         ", problem)
+                failures.append((label, path, problem))
+
+        five_failed = "".join(
+            f"INSERT INTO login_attempts (username, ip_address, was_successful, attempted_at) "
+            f"VALUES ('admin', '127.0.0.1', 0, '{datetime.now(timezone.utc).isoformat()}');" for _ in range(5))
+        five_registrations = "".join(
+            f"INSERT INTO registration_attempts (ip_address, attempted_at) "
+            f"VALUES ('127.0.0.1', '{datetime.now(timezone.utc).isoformat()}');" for _ in range(5))
+        login = "/api/auth/login"
+        mutate("login corect", "POST", login, {"username": "admin", "password": PASSWORD})
+        mutate("login cu spații și majuscule", "POST", login, {"username": "  ADMIN ", "password": PASSWORD})
+        mutate("login parolă greșită", "POST", login, {"username": "admin", "password": "gresit"})
+        mutate("login utilizator inexistent", "POST", login, {"username": "nimeni", "password": PASSWORD})
+        mutate("login utilizator inactiv", "POST", login, {"username": "inactive", "password": PASSWORD})
+        mutate("login fără câmpuri", "POST", login, {})
+        mutate("login corp text", "POST", login, b"username=admin", content_type="text/plain")
+        mutate("login nume numeric", "POST", login, {"username": 5, "password": PASSWORD})
+        mutate("login greșit cu sesiune", "POST", login, {"username": "admin", "password": "gresit"}, cookies["member"])
+        mutate("login corect cu sesiune", "POST", login, {"username": "admin", "password": PASSWORD}, cookies["member"])
+        mutate("login după 5 eșecuri", "POST", login, {"username": "admin", "password": PASSWORD}, setup=five_failed)
+        mutate("logout cu sesiune", "POST", "/api/auth/logout", {}, cookies["admin"])
+        mutate("logout fără sesiune", "POST", "/api/auth/logout")
+        register = "/api/auth/register"
+        mutate("cerere cont validă", "POST", register, {"username": "nou.user", "password": "parola-noua-1234"},
+               password="parola-noua-1234")
+        mutate("cerere cont cu sesiune", "POST", register, {"username": "nou.doi", "password": "parola-noua-1234"},
+               cookies["member"], password="parola-noua-1234")
+        mutate("cerere parolă scurtă", "POST", register, {"username": "nou.user", "password": "scurta"})
+        mutate("cerere nume invalid", "POST", register, {"username": "a b", "password": "parola-noua-1234"})
+        mutate("cerere nume existent", "POST", register, {"username": "Admin", "password": "parola-noua-1234"})
+        mutate("cerere fără parolă", "POST", register, {"username": "nou.user"})
+        mutate("cerere după 5 încercări", "POST", register, {"username": "nou.user", "password": "parola-noua-1234"},
+               setup=five_registrations)
+        approve = f"/api/admin/registrations/{request_id}/approve"
+        mutate("aprobare", "POST", approve, None, cookies["admin"])
+        mutate("aprobare inexistentă", "POST", "/api/admin/registrations/99999/approve", None, cookies["admin"])
+        mutate("aprobare de membru", "POST", approve, None, cookies["member"])
+        mutate("aprobare fără sesiune", "POST", approve)
+        mutate("respingere", "DELETE", f"/api/admin/registrations/{request_id}", None, cookies["admin"])
+        mutate("respingere inexistentă", "DELETE", "/api/admin/registrations/99999", None, cookies["admin"])
+        compare("admin", "/api/admin/registrations", cookies["admin"])
+
+        # Integrare: cont cerut și aprobat prin Rust, apoi login prin Flask cu aceeași parolă.
+        status = request(rust_port, register, None, "POST", {"username": "rust.user", "password": "parola-rust-12345"})[0]
+        new_id = sqlite3.connect(db_path).execute(
+            "SELECT id FROM registration_requests WHERE username = 'rust.user'").fetchone()[0]
+        approved = request(rust_port, f"/api/admin/registrations/{new_id}/approve", cookies["admin"], "POST")[0]
+        flask_login = request(python_port, login, None, "POST", {"username": "rust.user", "password": "parola-rust-12345"})[0]
+        rust_login = request(rust_port, login, None, "POST", {"username": "rust.user", "password": "parola-rust-12345"})[0]
+        print(f"integrare: cerere {status}, aprobare {approved}, login Flask {flask_login}, login Rust {rust_login}")
+        if (status, approved, flask_login, rust_login) != (201, 201, 200, 200):
+            failures.append(("integrare", "auth", "cont creat de Rust"))
+
         # Monitor cu sursă și sesiune active (inserate direct, cu timp curent).
         connection = sqlite3.connect(db_path)
         stamp = datetime.now(timezone.utc).isoformat()
@@ -217,6 +346,15 @@ def main():
                 if status != expected:
                     failures.append((label, path, f"fără Flask: {status} în loc de {expected}"))
                     print(f"DIFERIT  fără Flask {label} {path}: {status} != {expected}")
+        for label, method, path, body, expected in (
+            ("logout", "POST", "/api/auth/logout", None, 200),
+            ("login", "POST", "/api/auth/login", {"username": "admin", "password": PASSWORD}, 200),
+            ("login text", "POST", "/api/auth/login", b"x", 502),
+        ):
+            status = request(rust_port, path, None, method, body, "text/plain" if isinstance(body, bytes) else "application/json")[0]
+            if status != expected:
+                failures.append((label, path, f"fără Flask: {status} în loc de {expected}"))
+                print(f"DIFERIT  fără Flask {label}: {status} != {expected}")
         print("Fără Flask: verificat")
     finally:
         for process in (python, rust):

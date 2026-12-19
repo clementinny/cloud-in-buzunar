@@ -37,9 +37,9 @@ pub struct Sessions {
 
 #[derive(Debug, PartialEq)]
 pub struct Session {
-    payload: String,
-    user_id: i64,
-    permanent: bool,
+    pub(crate) payload: String,
+    pub(crate) user_id: i64,
+    pub(crate) permanent: bool,
 }
 
 impl Sessions {
@@ -159,6 +159,7 @@ pub enum Route {
     MessagesPage,
     SystemStatus,
     AiStatus,
+    Registrations,
 }
 
 /// Primul parametru cu acest nume; valorile codate (`%`, `+`) rămân la Python.
@@ -196,6 +197,7 @@ impl Route {
             }
             "/api/system/status" => Self::SystemStatus,
             "/api/ai/status" => Self::AiStatus,
+            "/api/admin/registrations" => Self::Registrations,
             "/status" => Self::StatusPage,
             "/messages" => Self::MessagesPage,
             _ => return None,
@@ -205,7 +207,7 @@ impl Route {
     fn admin_only(self) -> bool {
         matches!(
             self,
-            Self::MonitorStatus | Self::History(_) | Self::Alerts(_) | Self::StatusPage | Self::SystemStatus
+            Self::MonitorStatus | Self::History(_) | Self::Alerts(_) | Self::StatusPage | Self::SystemStatus | Self::Registrations
         )
     }
 }
@@ -218,6 +220,26 @@ pub struct Web {
 }
 
 impl Web {
+    /// Sesiunea validă din cererea curentă.
+    pub(crate) fn session(&self, headers: &HeaderMap, now: DateTime<Utc>) -> Option<Session> {
+        self.sessions.open(&session_cookie(headers)?, now.timestamp())
+    }
+
+    /// `Set-Cookie` ca Flask pentru o sesiune permanentă.
+    pub(crate) fn cookie(&self, payload: &str, now: DateTime<Utc>) -> Option<HeaderValue> {
+        let expires = (now + Span::seconds(LIFETIME_SECONDS)).format("%a, %d %b %Y %H:%M:%S GMT");
+        HeaderValue::from_str(&format!(
+            "{COOKIE}={}; Expires={expires}; HttpOnly; Path=/; SameSite=Lax",
+            self.sessions.sign(payload, now.timestamp())
+        ))
+        .ok()
+    }
+
+    /// Conținutul sesiunii după login: `{"_permanent":true,"user_id":N}`, cheile sortate ca în Flask.
+    pub(crate) fn login_payload(user_id: i64) -> String {
+        b64_encode(format!("{{\"_permanent\":true,\"user_id\":{user_id}}}").as_bytes())
+    }
+
     pub fn load(data: &Path, status_page: String, messages_page: String) -> Option<Self> {
         let secret = std::fs::read_to_string(data.join("flask-secret-key")).ok()?;
         Some(Self {
@@ -282,12 +304,7 @@ pub async fn handle(
     let headers = response.headers_mut();
     headers.insert(header::VARY, HeaderValue::from_static("Cookie"));
     if session.permanent {
-        let expires = (now + Span::seconds(LIFETIME_SECONDS)).format("%a, %d %b %Y %H:%M:%S GMT");
-        let cookie = format!(
-            "{COOKIE}={}; Expires={expires}; HttpOnly; Path=/; SameSite=Lax",
-            web.sessions.sign(&session.payload, now.timestamp())
-        );
-        headers.insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).ok()?);
+        headers.insert(header::SET_COOKIE, web.cookie(&session.payload, now)?);
     }
     Some(response)
 }
@@ -395,6 +412,14 @@ fn answer(path: &Path, route: Route, user_id: i64) -> rusqlite::Result<Option<Re
         Route::StatusPage => Reply::Status,
         Route::MessagesPage => Reply::Messages,
         Route::SystemStatus => Reply::SystemStatus,
+        Route::Registrations => {
+            let registrations = objects(
+                &db,
+                "SELECT id, username, created_at FROM registration_requests ORDER BY created_at ASC, id ASC",
+                [],
+            )?;
+            Reply::Json(json!({"count": registrations.len(), "registrations": registrations}))
+        }
         Route::AiStatus => Reply::AiStatus { admin: role == "admin" },
     }))
 }
@@ -537,6 +562,12 @@ mod tests {
     // Generat cu Flask 3.1.3 / itsdangerous 2.2.0: secret "test-secret", time.time() = 1800000000.25.
     const VECTOR: &str = "eyJfcGVybWFuZW50Ijp0cnVlLCJ1c2VyX2lkIjo3fQ.a0nSAA.A5Lq1Sa_JyTqLZdklEY7ivkBAnk";
     const STAMP: i64 = 1_800_000_000;
+
+    #[test]
+    fn login_payload_matches_flask() {
+        // Același conținut ca vectorul generat de Flask pentru user_id 7.
+        assert_eq!(Web::login_payload(7), VECTOR.split('.').next().unwrap());
+    }
 
     #[test]
     fn flask_cookie_is_read_and_signed_identically() {

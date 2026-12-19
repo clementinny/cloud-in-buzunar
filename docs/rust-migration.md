@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 17 decembrie 2026 (etapa 2).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 19 decembrie 2026 (etapa 3).
 
 ## Reguli
 
@@ -17,7 +17,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 17 decem
 | 0 | Pregătire: punct de revenire, sincronizare PC/telefon, măsurători, test de rezervă Caddy, build | gata |
 | 1 | Joburi periodice în Rust: temperatură, istoric resurse, alerte (inclusiv IPv6) | gata; verificările web programate rămân în Python (la 5 minute) |
 | 2 | Validarea cookie-ului Flask în Rust și rutele doar pentru citire (`/api/auth/me`, stare, resurse, energie, istoric, alerte GET, `/api/monitor/status`, mesaje necitite, starea AI, `/status`, `/messages`) | gata, fără `/api/system/resources` și `/api/system/power` (vezi mai jos) |
-| 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | |
+| 3 | Autentificare: login, logout, înregistrare, aprobări; hash-urile werkzeug existente | gata |
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | |
 | 6 | Media cu upload reluabil, aria2, Transmission | |
@@ -122,3 +122,41 @@ Partea periodică a serverului a scăzut de la ~9 s la ~1 s CPU pe minut. Consum
 **Rămân în Python:** `/api/system/resources` (procesele fiecărui serviciu și ale Android-ului, ~800 de linii) și `/api/system/power`. Ambele se încarcă o singură dată la deschiderea paginii de stare sau după o acțiune, deci câștigul de CPU e mic. Le mut când agentul va expune un instantaneu complet al proceselor.
 
 **Puncte de revenire:** `backups/manual/cloud-server.pre-etapa2-*` și `cloud-server.pre-etapa2b-*`.
+
+## Rezultatele etapei 3
+
+**Autentificarea în Rust** (`server/src/auth.rs`):
+- `POST /api/auth/login`, `/api/auth/logout`, `/api/auth/register`;
+- pentru administrator: `GET /api/admin/registrations`, `POST /api/admin/registrations/<id>/approve`, `DELETE /api/admin/registrations/<id>`.
+
+**Parolele** rămân cele salvate de werkzeug (`scrypt:32768:8:1$sare$hex`). Nu e nevoie de nicio resetare:
+- Rust verifică formatul existent și generează exact același format pentru conturile noi, cu sare de 16 caractere luată din `/dev/urandom`;
+- un test unitar folosește un hash generat de werkzeug 3.1.8.
+
+Bibliotecile scrypt sunt compilate cu `opt-level = 3`. Cu optimizarea generală a binarului (`opt-level = 1`), o verificare dura ~620 ms; acum durează ~135 ms, față de 175 ms în Python (hashlib/OpenSSL). Un singur calcul scrypt rulează odată (32 MiB de memorie).
+
+**Aceleași reguli ca în Python:**
+- 5 eșecuri de login în 10 minute pentru același nume dau 429;
+- 5 cereri de cont în 10 minute dau 429;
+- se păstrează validarea numelui (3–32 de caractere `a-zA-Z0-9_.-`) și a parolei (12–128 de caractere);
+- se păstrează limita de 100 de cereri în așteptare și mesajele de eroare;
+- antetele sunt la fel: cookie nou la login, ștergerea lui la logout, reînnoirea sesiunii existente și `Vary: Cookie`.
+
+**Rămân la Python** (înainte de orice scriere): corp ne-JSON sau mai mare de 64 KiB, câmpuri de alt tip, nume de utilizator cu caractere în afara ASCII, alt algoritm de parolă decât scrypt și acțiuni de administrator fără sesiune de administrator validă.
+
+**Diferență intenționată:** o cerere de cont pentru un nume care are deja o cerere în așteptare dădea în Python 500 (eroare `UNIQUE` netratată). Rust răspunde 409, „Numele de utilizator nu este disponibil.”
+
+**Observație (comportament existent, neschimbat):** Flask vede toate cererile ca venind de la 127.0.0.1, prin Caddy și Rust. Rust face la fel, ca să păstreze regulile. Consecințe:
+- limita de login se aplică pe nume pentru toți clienții: 5 parole greșite pentru „admin” blochează contul 10 minute pentru oricine;
+- limita de cereri de cont e comună pentru tot serverul.
+
+O corecție ar fi ca Rust să ia IP-ul real din `X-Forwarded-For`, acceptat doar de la Caddy.
+
+**Verificare:** `tests/compare_rust_web.py` rulează 27 de scenarii de autentificare. Fiecare pornește de la aceeași copie a bazei de date, o dată la Flask și o dată la Rust. Se compară:
+- codul, corpul, `Vary` și cookie-ul;
+- tabelele `users`, `registration_requests`, `login_attempts` și `registration_attempts`;
+- faptul că parola salvată de Rust e acceptată de `check_password_hash`.
+
+Rezultat: identic. Testul de integrare cere un cont prin Rust, îl aprobă prin Rust și se conectează prin Flask și prin Rust: 201, 201, 200, 200. Rust are 19 teste unitare.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa3-*`.

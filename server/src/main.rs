@@ -1,4 +1,5 @@
 mod agent;
+mod auth;
 mod device;
 mod status;
 mod web;
@@ -27,6 +28,7 @@ struct Server {
     db_slots: Arc<Semaphore>,
     upstream: String,
     web: Option<Arc<web::Web>>,
+    auth: Option<Arc<auth::Auth>>,
 }
 
 fn error(code: StatusCode, message: &str) -> Response {
@@ -119,13 +121,22 @@ async fn health(State(s): State<Server>) -> Response {
     }))).into_response()
 }
 
-async fn dispatch(State(s): State<Server>, req: Request) -> Response {
+async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     // Cookie-based requests retain the same Flask session and authorization rules.
     if req.headers().contains_key(header::AUTHORIZATION)
         && !req.headers().contains_key(header::COOKIE)
     {
         if let Some(action) = device::Action::parse(req.method(), req.uri().path()) {
             return device::handle(s, req, action).await;
+        }
+    }
+    // Etapa 3: autentificarea; `Err` întoarce cererea neschimbată pentru Python.
+    if let Some(auth) = &s.auth {
+        if let Some(action) = auth::Action::parse(req.method(), req.uri().path()) {
+            match auth::handle(auth.clone(), action, req).await {
+                Ok(response) => return response,
+                Err(original) => req = original,
+            }
         }
     }
     // Etapa 2: rutele de citire cu sesiune Flask validă; restul cazurilor rămân la Python.
@@ -225,6 +236,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: data.join("cloud-in-buzunar.sqlite3"),
         db_slots: Arc::new(Semaphore::new(4)),
         upstream: format!("http://127.0.0.1:{upstream}"),
+        auth: web.clone().map(|web| {
+            Arc::new(auth::Auth {
+                web,
+                db: data.join("cloud-in-buzunar.sqlite3"),
+                hashing: Arc::new(Semaphore::new(1)),
+            })
+        }),
         web,
     };
     let mut app = Router::new()
