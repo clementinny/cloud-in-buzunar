@@ -324,6 +324,8 @@ def main():
                 "devices": connection.execute("SELECT id, user_id, device_name FROM monitor_devices ORDER BY id").fetchall(),
                 "recordings": connection.execute("SELECT id, file_name FROM monitor_recordings ORDER BY id").fetchall(),
                 "media": media_tree(),
+                "watchers": connection.execute(
+                    "SELECT id, enabled, next_check_at IS NOT NULL FROM web_watchers ORDER BY id").fetchall(),
                 "messages": [(row[0], row[1], row[2], decrypt_or_error(row[3]), row[4] is not None) for row in connection.execute(
                     "SELECT id, sender_id, recipient_id, content, read_at FROM private_messages ORDER BY id")],
                 "monitor_files": sorted(
@@ -424,6 +426,7 @@ def main():
                 p_body, r_body = json.loads(p[5]), json.loads(r[5])
                 for reply, db in ((p_body, p_db), (r_body, r_db)):
                     url = reply.get("url") if isinstance(reply, dict) else None
+                    url = url if isinstance(url, str) and url.startswith("/s/") else None
                     if url and hashlib.sha256(url[3:].encode()).hexdigest() not in db["tokens"]:
                         problems.append(f"linkul {url[:12]}… nu e în baza de date")
                     if url and len(url) != 46:
@@ -752,6 +755,29 @@ def main():
                     body += f"Content-Type: {part_type}".encode() + newline
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
+
+        # Verificări web (etapa 7b): urmăriri inserate direct (crearea validează adresa prin DNS, în Python).
+        def watcher_row(wid, name, enabled, created):
+            return ("INSERT INTO web_watchers (id, name, url, mode, needle, interval_minutes, enabled, last_status,"
+                    " next_check_at, created_at, updated_at) VALUES"
+                    f" ({wid}, '{name}', 'https://example.com/{wid}', 'contains', 'preț', 60, {enabled}, 'ok',"
+                    f" NULL, '{created}', '{created}');")
+        watchers_setup = (watcher_row(1, "Știri", 1, "2026-01-01T00:00:00+00:00")
+                          + watcher_row(2, "Preț", 0, "2026-02-01T00:00:00+00:00")
+                          + watcher_row(3, "Același moment", 1, "2026-02-01T00:00:00+00:00"))
+        for label, method, path, body, cookie, setup in (
+                ("urmăriri listă goală", "GET", "/api/watchers", None, A, None),
+                ("urmăriri listă", "GET", "/api/watchers", None, A, watchers_setup),
+                ("urmăriri membru", "GET", "/api/watchers", None, M, watchers_setup),
+                ("urmărire activare", "PATCH", "/api/watchers/2/enabled", {"enabled": True}, A, watchers_setup),
+                ("urmărire dezactivare", "PATCH", "/api/watchers/1/enabled", {"enabled": False}, A, watchers_setup),
+                ("urmărire stare text", "PATCH", "/api/watchers/1/enabled", {"enabled": "da"}, A, watchers_setup),
+                ("urmărire activare inexistentă", "PATCH", "/api/watchers/9/enabled", {"enabled": True}, A, watchers_setup),
+                ("urmărire ștergere", "DELETE", "/api/watchers/3", None, A, watchers_setup),
+                ("urmărire ștergere inexistentă", "DELETE", "/api/watchers/9", None, A, watchers_setup)):
+            mutate(label, method, path, body, cookie, setup=setup,
+                   transform=lambda reply: reply.update(next_check_at=reply.get("next_check_at") is not None)
+                   if "next_check_at" in reply else None)
 
         # Mesaje (etapa 7a): criptate cu cheia de test din HOME-ul temporar.
         def read_marks(reply):

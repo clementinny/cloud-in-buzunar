@@ -1590,6 +1590,54 @@ impl Agent {
         if !actions.is_empty() || !errors.is_empty() {
             log(&format!("nivel {level}; acțiuni {actions:?}; erori {errors:?}"));
         }
+
+        // Verificările web, o dată la 5 minute ca în watchdog: Python pornește doar dacă o
+        // urmărire e scadentă (înainte pornea la fiecare 5 minute, chiar fără urmăriri).
+        if self.cycles % 5 == 1 {
+            let path = self.data.join("cloud-in-buzunar.sqlite3");
+            let due = tokio::task::spawn_blocking(move || crate::watchers::due_watchers(&path)).await.ok().flatten();
+            if due.is_some_and(|count| count > 0) {
+                self.start_web_watchers();
+            }
+        }
+    }
+
+    /// `python -m app.web_watchers check-due --limit 3`, cu același zăvor ca scriptul de servicii.
+    fn start_web_watchers(&self) {
+        let lock = self.runtime("web-watchers.lock");
+        let stale = std::fs::metadata(&lock)
+            .and_then(|m| m.modified())
+            .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > Duration::from_secs(1800)));
+        if stale {
+            let _ = std::fs::remove_dir(&lock);
+        }
+        if std::fs::create_dir(&lock).is_err() {
+            return;
+        }
+        let python = self.project.join(".venv").join("bin").join("python");
+        let project = self.project.clone();
+        let log_path = self.data.join("logs").join("web-watchers.log");
+        tokio::spawn(async move {
+            let finished = async {
+                let output = std::fs::OpenOptions::new().create(true).append(true).open(&log_path).ok()?;
+                let errors = output.try_clone().ok()?;
+                let status = tokio::process::Command::new(&python)
+                    .args(["-m", "app.web_watchers", "check-due", "--limit", "3"])
+                    .current_dir(&project)
+                    .stdin(Stdio::null())
+                    .stdout(output)
+                    .stderr(errors)
+                    .status()
+                    .await
+                    .ok()?;
+                Some(status.success())
+            }
+            .await;
+            if finished != Some(true) {
+                log("verificarea paginilor urmărite a eșuat; vezi logs/web-watchers.log");
+            }
+            let _ = std::fs::remove_dir(&lock);
+        });
     }
 }
 

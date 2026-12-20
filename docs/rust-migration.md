@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7a).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7b).
 
 ## Reguli
 
@@ -21,7 +21,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decem
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
 | 6 | Media cu upload reluabil, aria2, Transmission | gata (6a media, 6b descărcări); adăugarea descărcărilor și pornirea/oprirea Transmission rămân în Python |
-| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | 7a gata (mesaje); urmează verificările web, AI, backup și migrare |
+| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | 7a mesaje și 7b verificări web gata; urmează AI, backup și migrare |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
 
 Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust are acum `main.rs`, `device.rs` și `agent.rs` (agentul periodic, cu teste).
@@ -404,3 +404,20 @@ Un mesaj care nu poate fi decriptat anulează tranzacția și trimite cererea la
 - Pe A70, contactele celor 3 utilizatori sunt identice cu Python. Conversațiile reale n-au fost deschise, ca să nu fie marcate ca citite.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa7a-*`.
+
+## Rezultatele etapei 7b: verificări web
+
+**În Rust (`server/src/watchers.rs`):** `GET /api/watchers`, `PATCH /api/watchers/<id>/enabled` și `DELETE /api/watchers/<id>`, cu aceleași răspunsuri ca Python.
+
+**Rămân în Python:**
+- crearea și editarea (`validate_public_url` verifică adresa prin DNS și blochează adresele locale);
+- verificarea unei pagini (`fetch_page` + `normalize_page_content`). Textul vizibil e extras cu `html.parser` din Python, iar hash-ul lui decide „pagină modificată”. O reproducere în Rust care diferă chiar și cu un spațiu ar declanșa alerte false la trecere, deci verificarea rămâne în Python până când va exista un test de echivalență pe pagini reale.
+
+**Pornirea verificărilor:** până acum watchdog-ul pornea `python -m app.web_watchers check-due` la fiecare 5 minute, chiar dacă nu exista nicio urmărire. Acum agentul Rust numără o dată la 5 minute urmăririle scadente, cu aceeași condiție ca `list_due_web_watchers`. Python pornește doar dacă există cel puțin una, cu același zăvor `runtime/web-watchers.lock`, eliberat automat dacă e mai vechi de 30 de minute. Scriptul de servicii păstrează pornirea veche doar ca rezervă, când agentul nu raportează (`rust_agent_is_fresh`). Pe A70 nu există nicio urmărire, deci această pornire periodică a lui Python a dispărut complet.
+
+**Verificare:**
+- 9 scenarii noi (420 în total, toate identice): listă goală, listă cu ordine după dată și ID, membru, activare, dezactivare, stare text, activare inexistentă, ștergere, ștergere inexistentă;
+- suita Python trece (162 de teste);
+- pe A70, lista e identică cu Python, iar ștergerea unei urmăriri inexistente dă 404.
+
+**Puncte de revenire:** `backups/manual/cloud-server.pre-etapa7b-*` și `cloud-services.sh.pre-etapa7b-*`.

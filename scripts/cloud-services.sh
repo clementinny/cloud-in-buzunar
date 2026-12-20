@@ -996,7 +996,8 @@ run_watchdog() {
         fi
 
         if [ $((current_time - last_web_watcher_check)) -ge 300 ]; then
-            start_web_watchers_if_due
+            # Agentul Rust pornește verificarea doar când o urmărire e scadentă.
+            rust_agent_is_fresh || start_web_watchers_if_due
             last_web_watcher_check="$current_time"
         fi
 
