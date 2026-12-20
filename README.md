@@ -1,324 +1,258 @@
+<div align="center">
+
 # CloudInBuzunar
 
+### A personal cloud that runs 24/7 on an old Android phone, with its backend rewritten in Rust while it stayed online
+
 [![Tests](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/tests.yml/badge.svg)](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/tests.yml)
-![Rust](https://img.shields.io/badge/backend-Rust%20%7C%20Axum%20%7C%20Tokio-orange)
-![Platform](https://img.shields.io/badge/runs%20on-Android%20%2F%20Termux-3ddc84)
+![Backend](https://img.shields.io/badge/backend-Rust%20%C2%B7%20Axum%20%C2%B7%20Tokio-orange)
+![Platform](https://img.shields.io/badge/runs%20on-Android%20%C2%B7%20Termux-3ddc84)
+![Rust](https://img.shields.io/badge/Rust-20k%2B%20lines-b7410e)
+![Differential tests](https://img.shields.io/badge/Rust%20vs%20Python-659%20scenarios%20identical-brightgreen)
 
-![CloudInBuzunar - a home server that fits in your pocket](docs/social-preview.jpg)
+![CloudInBuzunar: a home server that fits in your pocket](docs/social-preview.jpg)
 
-CloudInBuzunar is my personal home-server project built around a rooted Samsung
-Galaxy A70 and Termux. It started as a practical experiment: how much useful
-infrastructure can an older phone run reliably, without depending on a public
-cloud provider?
+**[Project page](https://clementinny.github.io/cloud-in-buzunar/)** ·
+**[Case study: migrating a live server to Rust](docs/CASE_STUDY.md)** ·
+**[Architecture](#architecture)** ·
+**[Screenshots](#screenshots)**
 
-The result is a responsive web application for personal files, media,
-downloads, private messaging, local AI and system administration. A companion
-Android application adds live camera/audio monitoring and independent server
-alerts.
+</div>
 
-The backend started in Python (Flask + Gunicorn) and has since been **rewritten
-in Rust (Axum + Tokio)**. The rewrite was done incrementally on a live server,
-with every step checked against the Python implementation before it shipped
-(see [Rust rewrite](#rust-rewrite)).
+> **In one sentence:** I turned a 2019 mid-range phone into a self-hosted cloud for files,
+> media, messaging, downloads, local AI and home-network security. Then I rewrote its
+> 15,000-line Python backend in Rust, one feature at a time, without taking it offline and
+> with every step checked against the original in 659 side-by-side tests.
 
-> **Language:** the current web interface and Android companion are in Romanian.
-> English localization is planned for a future update.
+---
 
-![CloudInBuzunar main dashboard](docs/screenshots/01-dashboard.png)
+## At a glance
 
-## What currently works
+| | |
+|---|---|
+| **What it is** | A multi-user personal cloud (a small, self-hosted mix of Google Drive, Plex, a private messenger and ChatGPT) running on a rooted Samsung Galaxy A70 |
+| **Why it matters** | Keeps private data at home instead of on third-party clouds, gives an old device a useful second life and costs nothing to run beyond electricity |
+| **What I built** | The whole stack: the Rust server, the web interface, a native Android companion app, Linux service management, HTTPS, VPN access, DNS filtering, backups and monitoring |
+| **The hard part** | Replacing the backend *while it was in use*: same logins, same encrypted messages, same files, byte-for-byte compatible responses, no downtime |
+| **Results** | ~9x less CPU spent on background work, ~7x less memory and 2–5x faster responses, measured on the phone itself |
+| **Skills shown** | Rust, async I/O, systems programming, Linux and Android internals, networking, security, testing strategy, CI/CD, technical writing |
 
-- Multi-user accounts, roles and administrator approval for new registrations
-- Isolated file vaults and expiring public download links
-- Media library with resumable uploads
-- aria2 and Transmission download management
-- Encrypted-at-rest private messages between users
-- Local Qwen2.5 inference through `llama.cpp`, with selectable model profiles
-- Automatic backups and checksum-verified migration archives
-- CPU, RAM, storage, network, GPU, battery and process monitoring
-- Root-aware Android process reporting and thermal protection
-- HTTPS through Caddy, plus optional access over a private VPN
-- Native Android companion for alerts, motion detection and opt-in WebRTC monitoring
-- Vaultwarden as a separately managed password-vault service
-- Network-wide DNS filtering through AdGuard Home
+## Key numbers
 
-## Rust rewrite
+| | |
+|---|---|
+| **20,000+** lines of Rust | **659** Rust-vs-Python scenarios, all identical |
+| **4,025 / 4,025** HTML parsing cases identical to Python | **~9x** less background CPU (9 s → 1 s per minute) |
+| **~7 MB** server RAM, down from ~50 MB | **126** commits and 9 migration stages, each shipped on its own |
+| **3** clients: web, Android companion, command line | **0** forced logouts or data migrations for users |
 
-The server runs 24/7 on a phone, so CPU time, memory and heat translate directly
-into battery wear and throttling. That made the Python backend the obvious
-bottleneck. I moved it to Rust for three concrete reasons:
+## What it does
 
-- **Predictable resource use.** Rust has no garbage collector and no interpreter,
-  so memory stays flat and there are no GC pauses. The Rust process uses about
-  **7 MB of RAM**, while the Gunicorn workers it replaces used about **50 MB**.
-- **Less wasted work.** The periodic background jobs (sensors, alerts, thermal
-  protection) run in one async Tokio loop with a single persistent root shell,
-  instead of spawning a new Python process every minute.
-- **Correctness by construction.** Strong types, `Result`-based error handling
-  and the borrow checker catch whole classes of bugs at compile time. That
-  matters for code that handles authentication, file paths and backups.
+- **Files and sharing:** per-user file vaults, uploads with integrity checks, expiring public download links with download limits
+- **Media:** photo, audio and video library with streaming, range requests and browser-friendly audio conversion
+- **Downloads:** HTTP and BitTorrent management through aria2 and Transmission
+- **Private messaging:** messages between users, encrypted at rest (AES-CTR + HMAC)
+- **Local AI:** a chat assistant powered by `llama.cpp` and quantized Qwen2.5 models, loaded on demand and unloaded when idle
+- **Home monitoring:** a paired Android phone streams live video over WebRTC and keeps rolling recordings, with speech detection
+- **Web watchers:** alerts when a web page changes, or when a given text appears or disappears
+- **Operations:** CPU, GPU, battery, thermal and process monitoring, automatic thermal protection, alerts on the companion app
+- **Resilience:** daily checksum-verified backups, one-click restore and portable archives to move everything to a new phone
+- **Networking and security:** HTTPS through Caddy, remote access over a private Tailscale VPN, network-wide ad blocking with AdGuard Home, login rate limiting
 
-### Measured on the Galaxy A70
+## The Rust rewrite
+
+The server runs around the clock on a phone, so every CPU cycle and megabyte turns into heat,
+battery wear and throttling. Python was the bottleneck: a new interpreter process every
+minute for background jobs, and a 50 MB web server for one household. Rust offered
+predictable memory with no garbage collector, a single small binary and compile-time
+guarantees for the code that handles passwords, file paths and backups.
+
+**Measured on the Galaxy A70:**
 
 | Metric | Python / Flask | Rust | Change |
 |---|---|---|---|
-| CPU used by periodic background work | ~9 s per minute | ~1 s per minute | ~9x less |
-| Resident memory of the web server | ~50 MB | ~7 MB | ~7x less |
-| `GET /status` (authenticated) | 23 ms | 4 ms | ~5x faster |
+| CPU used by periodic background work | ~9 s per minute | ~1 s per minute | **~9x less** |
+| Resident memory of the web server | ~50 MB | ~7 MB | **~7x less** |
+| `GET /status` (authenticated) | 23 ms | 4 ms | **~5x faster** |
+| `GET /api/ai/status` | 81 ms | 16 ms | **~5x faster** |
 | `GET /api/system/status` | ~130 ms | ~70 ms | ~2x faster |
-| `GET /api/ai/status` | 81 ms | 16 ms | ~5x faster |
 
-### How it was migrated without downtime
+**How it was done without downtime:** the Rust server went in front of the Python one and
+took over one feature area at a time, forwarding anything it did not handle yet. Before each
+stage shipped, a differential test harness ran both servers on identical copies of the data
+and compared every status code, header, body, cookie, database row and file. The full story,
+including the bugs this uncovered, is in the **[case study](docs/CASE_STUDY.md)**.
 
-Rewriting the backend in one go would have risked users, sessions, encrypted
-messages and backups, so I used a *strangler-fig* migration instead:
+## Engineering highlights
 
-1. **Rust in front, Python behind.** Caddy sends every request to the Rust
-   server. Rust answers what it already implements and transparently forwards
-   anything else to Flask, before writing anything.
-2. **One feature area per stage.** I migrated in 9 stages (background jobs,
-   sessions, authentication, files, media, downloads, messaging, web watchers,
-   AI, Monitor, backup and migration), and each stage was deployed on its own.
-3. **Byte-for-byte compatibility.** Rust validates Flask's signed session
-   cookies, verifies werkzeug `scrypt` password hashes and decrypts the existing
-   AES-CTR + HMAC messages. Nobody had to log in again or migrate any data.
-4. **Differential testing.** A harness (`tests/compare_rust_web.py`) starts both
-   servers on identical temporary data, sends the same requests to each and
-   compares status codes, headers, bodies, cookies, the resulting SQLite rows
-   and the file tree. It currently checks **659 scenarios**, all identical.
-5. **Ports where exactness matters.** Web-page change detection hashes the
-   visible text, so I ported Python 3.14's `html.parser` to Rust and generated
-   the HTML5 entity and Unicode tables from Python itself. Across **4,025 cases**
-   (hand-written edge cases, random HTML fuzzing and real pages up to 1 MB), the
-   Rust output is identical to Python's.
-6. **Cross-compatible backups.** Backups and migration archives created by
-   either implementation can be verified and restored by the other. A dedicated
-   suite (`tests/compare_backup.py`) also checks 35 deliberately corrupted
-   archives.
-
-The Rust server is about **20,000 lines** across 29 modules
-([`server/src`](server/src)). It now implements every route of the old API.
-Python stays only as a safety fallback while the last stage retires it, and a
-fallback log records any request that still reaches it. The full engineering log,
-in Romanian, is in [`docs/rust-migration.md`](docs/rust-migration.md).
-
-## Interface
-
-The status page is the operational centre of the project. It shows service
-health, resource use and the processes running both inside Termux and across
-Android.
-
-![CloudInBuzunar resource dashboard](docs/screenshots/03-system-status.png)
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/06-service-health.png" alt="Service health checks"></td>
-    <td width="50%"><img src="docs/screenshots/07-backup-migration.png" alt="Backup and migration controls"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Service health and dependencies</sub></td>
-    <td align="center"><sub>Backups and phone-to-phone migration</sub></td>
-  </tr>
-</table>
-
-Root access is optional. When available, it adds system-wide process data and
-hardware telemetry that normal Termux permissions cannot expose.
-
-![Android process usage](docs/screenshots/04-status-processes.png)
-
-The thermal guardian records recent CPU, GPU and battery-temperature history.
-It can suspend heavy managed services when the phone becomes too warm and
-restore them after it cools down.
-
-![Thermal and battery history](docs/screenshots/05-status-history.png)
-
-The monitor page controls an explicitly paired and armed Android source. Camera
-and microphone access remains visible through Android's foreground-service
-notification and privacy indicators.
-
-![Live monitor and recordings](docs/screenshots/08-live-monitor.png)
-
-### Android companion
-
-The source phone can be armed locally, switched between cameras and set to keep
-short rolling audio or video recordings. Pairing tokens are stored in Android
-Keystore. A second phone can independently check the server and display outage
-alerts.
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/10-android-source.png" alt="CloudInBuzunar Android companion source controls"></td>
-    <td width="50%"><img src="docs/screenshots/12-android-alerts.png" alt="CloudInBuzunar Android server alerts"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Source controls and recording options</sub></td>
-    <td align="center"><sub>Independent server alerts</sub></td>
-  </tr>
-</table>
-
-### Files, downloads and local AI
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/02-file-vault.png" alt="Personal file vault"></td>
-    <td width="50%"><img src="docs/screenshots/11-downloads.png" alt="Download manager"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Personal file vault</sub></td>
-    <td align="center"><sub>Download manager</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/13-local-ai.png" alt="Local AI chat"></td>
-    <td width="50%"><img src="docs/screenshots/09-live-monitor-help.png" alt="Live monitor instructions"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Local AI chat</sub></td>
-    <td align="center"><sub>Monitor setup guide</sub></td>
-  </tr>
-</table>
+- **Zero-disruption compatibility.** Rust validates Flask's signed session cookies, verifies
+  werkzeug `scrypt` password hashes and decrypts the existing AES-CTR + HMAC messages, so no
+  user had to log in again or migrate anything.
+- **Differential testing as the definition of done.** `tests/compare_rust_web.py` drives both
+  implementations side by side across 659 scenarios, including authentication edge cases,
+  HTTP range requests, multipart uploads, WebRTC signalling and backup restores.
+- **Exact ports where hashes depend on it.** Web-page change detection hashes visible text,
+  so I ported Python 3.14's `html.parser` to Rust and generated the HTML5 entity and Unicode
+  tables from Python itself. Across 4,025 cases, including real pages up to 1 MB, the output
+  is identical.
+- **A security bug found along the way.** The migration exposed a real bug in the original
+  server: behind the reverse proxy every request looked local, so five wrong passwords locked
+  the admin account for everyone. Both servers now use the real client address.
+- **Safe outbound requests.** Page watchers validate every redirect hop against the same
+  public-address rules as Python's `ipaddress`, and pin connections to the checked IPs to
+  block DNS-rebinding tricks.
+- **Recoverability built in.** Backups and migration archives are cross-compatible between
+  the two implementations. Restores take a safety backup first and roll back automatically
+  on failure, tested against 35 deliberately corrupted archives.
+- **Hardware-aware operations.** A single persistent root shell reads sensors and processes
+  instead of spawning dozens of commands a minute. That cut root-command CPU from ~5 s to
+  0.19 s per minute and fixed false "charger unplugged" alerts caused by the battery-care app.
+- **Observability that drives decisions.** A fallback log records any request the Rust server
+  cannot answer yet. That is how I found that the Android app uploads recordings with chunked
+  encoding, before switching Python off.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client[Browser / Android companion] -->|HTTPS| Caddy[Caddy reverse proxy]
+    Client[Browser / Android companion] -->|HTTPS over LAN or Tailscale VPN| Caddy[Caddy reverse proxy]
     Caddy --> Rust[Rust server: Axum + Tokio]
     Rust --> SQLite[(SQLite)]
     Rust --> Storage[(Phone storage)]
     Rust --> Services[aria2 / Transmission / llama.cpp / FFmpeg]
     Agent[Rust agent: sensors, alerts, thermal guard, web watchers, backups] --> SQLite
-    Rust -.->|fallback being retired| Flask[Legacy Flask API]
-    Home[Home LAN devices] -->|DNS port 53| AdGuard[AdGuard Home]
+    Rust -.->|fallback, being retired| Flask[Original Flask API]
+    Home[Home network devices] -->|DNS| AdGuard[AdGuard Home]
     Watchdog[Watchdog script] --> Rust
     Watchdog --> Services
-    Watchdog --> AdGuard
 ```
 
-The application and its data are deliberately separated. Source code lives in
-the Git repository, while databases, secrets, uploads, models, recordings and
-backups stay under `~/cloud-in-buzunar-data` and are never committed.
+Source code lives in Git. Databases, secrets, uploads, models, recordings and backups stay
+under `~/cloud-in-buzunar-data` and are never committed.
 
-## Design decisions
+## Screenshots
 
-- **Migrate incrementally, verify differentially.** No big-bang rewrite: each
-  stage ran side by side with the previous implementation and shipped only
-  after the comparison harness came back identical.
-- **Resource limits matter.** Local AI is not started by default and can unload
-  after inactivity. Download services can be stopped individually from the
-  dashboard.
-- **Recovery is part of the system.** Backups rotate automatically, while
-  migration archives include checksums and can be validated before import.
-- **A watchdog should not share every failure mode with the server.** The
-  Android companion can check availability independently and raise a local
-  notification if several checks fail.
-- **Root access is isolated.** Normal web requests do not receive a general root
-  shell. The status and control modules use small, predefined operations.
-- **Monitoring is opt-in.** The source device must be paired and locally armed;
-  Android continues to display the required foreground notification and privacy
-  indicators.
+![CloudInBuzunar main dashboard](docs/screenshots/01-dashboard.png)
 
-## Technology
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/03-system-status.png" alt="Resource dashboard"></td>
+    <td width="50%"><img src="docs/screenshots/05-status-history.png" alt="Thermal and battery history"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Live resource monitoring</sub></td>
+    <td align="center"><sub>Thermal and battery history</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/02-file-vault.png" alt="Personal file vault"></td>
+    <td width="50%"><img src="docs/screenshots/13-local-ai.png" alt="Local AI chat"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Personal file vault</sub></td>
+    <td align="center"><sub>Local AI chat</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/08-live-monitor.png" alt="Live monitor and recordings"></td>
+    <td width="50%"><img src="docs/screenshots/07-backup-migration.png" alt="Backups and migration"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Live monitoring and recordings</sub></td>
+    <td align="center"><sub>Backups and phone-to-phone migration</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/10-android-source.png" alt="Android companion source controls"></td>
+    <td width="50%"><img src="docs/screenshots/12-android-alerts.png" alt="Android server alerts"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Android companion: camera source</sub></td>
+    <td align="center"><sub>Android companion: server alerts</sub></td>
+  </tr>
+</table>
 
-- **Rust** (Axum, Tokio, rusqlite, serde, hyper, flate2/tar, sha2/HMAC/AES, scrypt)
-- SQLite
-- Python 3 and Flask (original implementation, being retired)
-- HTML, CSS and vanilla JavaScript
-- Caddy for the HTTPS reverse proxy
-- `llama.cpp` with quantized Qwen2.5 models
-- aria2 and Transmission
-- Java Android companion application with WebRTC
-- Termux, Termux:API and Termux:Boot
-- AdGuard Home for LAN-wide DNS filtering
-- GitHub Actions for Rust, Python, JavaScript and shell checks
+> The web interface and the Android app are currently in Romanian; English localization is planned.
 
-## Repository layout
+## Tech stack
 
-```text
-server/              Rust backend: web server, background agent, CLI tools
-app/                 Original Flask implementation, templates and static files
-android-monitor/     Native Android companion application
-scripts/             Installation, service, HTTPS and migration utilities
-tests/               Unit tests and Rust-vs-Python differential test harnesses
-docs/                Operations guide and interface screenshots
-```
+| Layer | Technologies |
+|---|---|
+| Backend | **Rust** (Axum, Tokio, Hyper, rusqlite, serde, tar/flate2, AES/HMAC/SHA-2, scrypt), SQLite |
+| Original backend | Python 3, Flask, Gunicorn (kept as a fallback while it is retired) |
+| Frontend | HTML, CSS, vanilla JavaScript, WebRTC |
+| Mobile | Native Android app in Java (foreground services, Keystore, WebRTC) |
+| Platform | Android + Termux, Magisk root, Termux:Boot, a shell service manager and watchdog |
+| Networking | Caddy (HTTPS), Tailscale VPN, AdGuard Home (DNS filtering), IPv6 |
+| Services | aria2, Transmission, `llama.cpp` with Qwen2.5, FFmpeg, Vaultwarden |
+| Quality | Unit tests, differential Rust-vs-Python harnesses, GitHub Actions for Rust, Python, JavaScript and shell |
 
-## Quick start
+## Testing and quality
 
-The supported target is an **aarch64 Android phone running Termux**. Clone the
-repository inside Termux, then run the local installer:
-
-```bash
-git clone https://github.com/clementinny/cloud-in-buzunar.git
-cd cloud-in-buzunar
-chmod +x scripts/install-cloud-in-buzunar.sh
-scripts/install-cloud-in-buzunar.sh --admin YOUR_USERNAME
-```
-
-The installer creates the Python environment, installs the required Termux
-packages, initializes the database and prepares the service files. Local AI is
-optional because its model files are large:
-
-```bash
-scripts/install-cloud-in-buzunar.sh --with-ai --admin YOUR_USERNAME
-```
-
-The Rust server is built inside Termux (`pkg install rust`):
-
-```bash
-cd server && cargo build --release
-```
-
-For HTTPS, Android builds, service commands, backup restore and migration, see
-the [operations guide](docs/OPERATIONS.md).
-
-The latest companion APK is available from the repository's
-[Releases](https://github.com/clementinny/cloud-in-buzunar/releases) page.
-
-## Verification
-
-Every push builds the Rust server, runs its unit tests and runs the Python
-suite through GitHub Actions. Locally, the main checks are:
+Every push builds the Rust server and runs the Rust, Python, JavaScript and shell checks in
+GitHub Actions. Locally:
 
 ```bash
 cd server && cargo test --release && cd ..
 python -m unittest discover -s tests -p "test_*.py" -v
 
 # Differential tests: Rust and Python on identical temporary data
-python tests/compare_rust_web.py server/target/release/cloud-server
-python tests/compare_backup.py server/target/release/cloud-server
-python tests/compare_html_text.py server/target/release/cloud-server
+python tests/compare_rust_web.py server/target/release/cloud-server     # 659 HTTP scenarios
+python tests/compare_backup.py server/target/release/cloud-server       # backup and migration
+python tests/compare_html_text.py server/target/release/cloud-server    # 4,025 HTML cases
 ```
 
-Physical camera capture, screen-off behaviour, charging limits and root-only
-telemetry still need validation on the target Android device; automated backend
-tests cannot prove those hardware paths.
+Camera capture, screen-off behaviour, charging limits and root-only telemetry are verified on
+the phone itself, since automated tests cannot exercise those hardware paths.
 
-## Security boundaries
+## Security model
 
-This is a personal engineering project, not a hardened public-cloud product.
-Administrative pages, Vaultwarden, AdGuard Home and monitoring endpoints should
-stay behind HTTPS and preferably a trusted LAN or private VPN. Secrets,
-databases, uploaded files, AI models and generated certificates are excluded
-from Git.
+This is a personal project, not a hardened public cloud. Administrative pages, Vaultwarden,
+AdGuard Home and monitoring stay behind HTTPS and are reachable only from the home network
+or the private VPN. Visitors without a session see only a login page, with no hint of what the
+server hosts. Root access is limited to a few predefined operations, never a general shell for
+web requests. Secrets, databases, uploads, models and certificates are excluded from Git.
+
+## Repository layout
+
+```text
+server/              Rust backend: web server, background agent, backup and migration CLI
+app/                 Original Flask implementation, HTML templates and static assets
+android-monitor/     Native Android companion app (camera source and server alerts)
+scripts/             Installation, service manager, watchdog, HTTPS and DNS setup
+tests/               Unit tests and Rust-vs-Python differential test harnesses
+docs/                Case study, migration log, operations guide, project page, screenshots
+```
+
+## Quick start
+
+The supported target is an **aarch64 Android phone running Termux**:
+
+```bash
+git clone https://github.com/clementinny/cloud-in-buzunar.git
+cd cloud-in-buzunar
+scripts/install-cloud-in-buzunar.sh --admin YOUR_USERNAME
+cd server && cargo build --release
+```
+
+Local AI is optional because its models are large (`--with-ai`). HTTPS, the Android build,
+service commands, backup restore and migration are covered in the
+[operations guide](docs/OPERATIONS.md). The companion APK is on the
+[Releases](https://github.com/clementinny/cloud-in-buzunar/releases) page.
 
 ## What I learned
 
-The most useful part of this project was combining software with real device
-constraints: Android background limits, Linux services, authentication,
-networking, storage, heat, battery wear and recoverability. It also gave me a
-repeatable way to diagnose problems across the browser, Flask, Termux and the
-Android companion instead of treating them as separate systems.
+- **Real constraints make better engineers.** Heat, battery wear, Android background limits
+  and flaky networks forced me to measure before optimizing, and to design for recovery.
+- **Replacing a running system is a discipline.** Keep the old implementation as an oracle,
+  migrate behind a fallback and let differential tests, not intuition, decide when you are done.
+- **Frameworks hide a lot.** Matching Flask exactly meant reimplementing session signing,
+  password hashing, multipart parsing, HTTP range requests and HTML parsing, down to their
+  edge cases. I now understand what those libraries actually do.
 
-The Rust rewrite taught me how to replace a running system safely: keep the old
-implementation as an oracle, migrate behind a fallback, and let differential
-tests decide when a piece is done. It also gave me a much better understanding
-of what a framework does for you. To match Flask exactly, I had to reimplement
-session signing, password hashing, multipart parsing, HTTP range requests and
-HTML parsing, down to their edge cases.
+## Roadmap
 
-## Next steps
-
-- Finish retiring the Python fallback (stop Gunicorn, remove the virtualenv)
-- Run and document a full restore drill on a second phone
-- Improve signed Android release automation
-- Continue reducing idle CPU use and battery temperature
+- [x] Rust agent for sensors, alerts and thermal protection
+- [x] Rust web server with Flask-compatible sessions and authentication
+- [x] Files, media, downloads, messaging, AI, monitoring and web watchers in Rust
+- [x] Backup, restore and migration in Rust
+- [ ] Retire the Python fallback completely (in progress)
+- [ ] English localization of the interface
+- [ ] Documented restore drill on a second phone
