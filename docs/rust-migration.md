@@ -579,3 +579,20 @@ Rute noi în `status_admin.rs`, pentru administrator:
 - comparația iese identică, 534 de scenarii (30 noi). Serverele aria2, Transmission și llama sunt false în test, iar apelurile RPC trimise de cele două servere sunt comparate între ele;
 - testele Rust (35) și Python (162) trec;
 - pe A70, cererile fără login primesc 401, iar `cloud-server ai status` dă aceeași stare ca Python. N-a fost pornită nicio descărcare reală și niciun model.
+
+## Rezultatele etapei 8d: înregistrările Monitor
+
+**Mutat în Rust (`server/src/recordings.rs`):**
+- `GET /api/monitor/recordings`: lista, cu ștergerea înregistrărilor mai vechi decât perioada de păstrare;
+- `POST /api/monitor/recordings`: încărcarea de pe telefon, cu sesiune de administrator sau cu tokenul `Bearer` al dispozitivului. Corpul se scrie pe disc, la fel ca la fișiere, și sunt acceptate și părțile multipart cu `Content-Length` (OkHttp pe Android);
+- `POST /api/monitor/recordings/control`: setările de înregistrare (mod, păstrare, cameră), cu armarea sursei;
+- `POST /api/monitor/recordings/<id>/speech/reanalyze`;
+- analiza vorbirii în fundal: aceeași comandă FFmpeg `silencedetect` și aceleași reguli ca `speech_activity.py`, câte o analiză odată;
+- redarea `?browser=1`: conversia audio în WebM/Opus cu FFmpeg, păstrată în `monitor-browser-audio/`.
+
+**Rămâne la Python (rezervă):** utilizator fără drept de administrator, sesiune a unui utilizator șters sau dezactivat, cereri multipart neobișnuite, marcaje de timp care nu sunt cifre simple.
+
+**Verificare:**
+- comparația iese identică, 587 de scenarii (53 noi), inclusiv o conversie audio reală cu FFmpeg, verificată separat pentru fiecare server;
+- testele Rust (36) și Python (162) trec;
+- pe A70, încărcarea fără token și cea cu token greșit primesc 401. Cele 461 de înregistrări existente au rămas neatinse.

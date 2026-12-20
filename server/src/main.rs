@@ -12,6 +12,7 @@ mod media;
 mod messages;
 mod mime_table;
 mod monitor;
+mod recordings;
 mod schema_sql;
 mod sensors;
 mod status;
@@ -285,6 +286,12 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
         }
     }
     // Etapa 5: Monitorul din browser (control, semnalizare, asociere, înregistrări).
+    if let Some(files) = &s.files {
+        match recordings::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
     if let Some(files) = &s.files {
         match monitor::handle(files.clone(), req).await {
             Ok(response) => return response,

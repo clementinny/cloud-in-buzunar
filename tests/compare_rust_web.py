@@ -13,6 +13,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
@@ -399,7 +400,14 @@ def main():
                     " ORDER BY session_id").fetchall(),
                 "pairing": connection.execute("SELECT user_id FROM monitor_pairing_codes ORDER BY user_id").fetchall(),
                 "devices": connection.execute("SELECT id, user_id, device_name FROM monitor_devices ORDER BY id").fetchall(),
-                "recordings": connection.execute("SELECT id, file_name FROM monitor_recordings ORDER BY id").fetchall(),
+                "recordings": [(row[0], re.sub(r"[0-9a-f]{32}", "U", row[1]), *row[2:]) for row in connection.execute(
+                    "SELECT id, file_name, user_id, mode, camera_facing, started_at, ended_at, size_bytes, container"
+                    " FROM monitor_recordings ORDER BY id")],
+                "recording_settings": connection.execute(
+                    "SELECT desired_mode, actual_mode, retention_hours, camera_facing FROM monitor_recording_settings"
+                ).fetchall(),
+                "device_seen": connection.execute(
+                    "SELECT id, last_seen_at != '2020-01-01T00:00:00+00:00' FROM monitor_devices ORDER BY id").fetchall(),
                 "media": media_tree(),
                 "ai": connection.execute("SELECT user_id, role, content FROM ai_messages ORDER BY id").fetchall(),
                 "ai_activity": (db_path.parent / "ai" / "last-activity").exists(),
@@ -408,7 +416,7 @@ def main():
                 "messages": [(row[0], row[1], row[2], decrypt_or_error(row[3]), row[4] is not None) for row in connection.execute(
                     "SELECT id, sender_id, recipient_id, content, read_at FROM private_messages ORDER BY id")],
                 "monitor_files": sorted(
-                    path.relative_to(db_path.parent).as_posix()
+                    re.sub(r"[0-9a-f]{32}", "U", path.relative_to(db_path.parent).as_posix())
                     for folder in ("monitor-recordings", "monitor-browser-audio")
                     for path in (db_path.parent / folder).glob("*")),
                 "hashes": connection.execute(
@@ -834,6 +842,136 @@ def main():
                     body += f"Content-Type: {part_type}".encode() + newline
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
+
+        # Înregistrările Monitor (etapa 8d): listă, setări, reanaliză, încărcare, redare în browser.
+        old_end = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        (recordings_dir / "vechi.m4a").write_bytes(b"vechi")
+        (db_path.parent / "monitor-browser-audio" / "60.webm").write_bytes(b"cache vechi")
+        (recordings_dir / "rec-7.m4a").write_bytes(b"audio stricat")
+        (recordings_dir / "rec-8.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"v" * 700)
+        rec = lambda rid, mode, container, name, ended=None, status="complete", events="[3, 9]", camera="NULL": (
+            "INSERT INTO monitor_recordings (id, user_id, mode, camera_facing, file_name, started_at, ended_at,"
+            " size_bytes, container, speech_status, speech_events_json, created_at)"
+            f" VALUES ({rid}, {admin}, '{mode}', {camera}, '{name}', '{now_iso()}', '{ended or now_iso()}', 11,"
+            f" '{container}', '{status}', '{events}', '{now_iso()}');")
+        live = sqlite3.connect(db_path)
+        live.executescript("UPDATE monitor_recordings SET speech_status = 'complete';"
+                           + rec(7, "audio", "mp4", "rec-7.m4a", events="nu e json")
+                           + rec(8, "video", "mp4", "rec-8.mp4", camera="'user'", events='{"a": 1}'))
+        live.close()
+        rec_list = "/api/monitor/recordings"
+        mutate("listă înregistrări", "GET", rec_list, None, A,
+               setup=rec(60, "audio", "mp4", "vechi.m4a", ended=old_end))
+        mutate("listă înregistrări expirate 24h", "GET", rec_list, None, A,
+               setup="UPDATE monitor_recording_settings SET retention_hours = 24;"
+                     + rec(60, "audio", "mp4", "vechi.m4a", ended=(datetime.now(timezone.utc) - timedelta(hours=30)).isoformat()))
+        mutate("listă înregistrări membru", "GET", rec_list, None, M)
+        mutate("listă înregistrări fără sesiune", "GET", rec_list, None)
+        rec_control = "/api/monitor/recordings/control"
+        live_source = source_row("sursa-live-00002", desired="live")
+        for label, body, setup in (
+                ("înregistrare audio", {"mode": "audio", "retention_hours": 48, "camera_facing": "user"}, armed + session_row(SID)),
+                ("înregistrare video expiră", {"mode": "video", "retention_hours": 24, "camera_facing": "environment"},
+                 armed + rec(60, "audio", "mp4", "vechi.m4a", ended=(datetime.now(timezone.utc) - timedelta(hours=30)).isoformat())),
+                ("înregistrare oprită cu live", {"mode": "off", "retention_hours": 72, "camera_facing": "user"}, live_source),
+                ("înregistrare audio cu live", {"mode": "audio", "retention_hours": 72, "camera_facing": "user"}, live_source),
+                ("înregistrare pornire sursă", {"mode": "audio", "retention_hours": 72, "camera_facing": "user"},
+                 source_row("sursa-start-0001", actual="starting")),
+                ("înregistrare fără sursă", {"mode": "audio", "retention_hours": 48, "camera_facing": "user"}, None),
+                ("înregistrare mod greșit", {"mode": "tot", "retention_hours": 48, "camera_facing": "user"}, armed),
+                ("înregistrare mod listă", {"mode": ["audio"], "retention_hours": 48, "camera_facing": "user"}, armed),
+                ("înregistrare păstrare 50", {"mode": "audio", "retention_hours": 50, "camera_facing": "user"}, armed),
+                ("înregistrare păstrare text", {"mode": "audio", "retention_hours": "48", "camera_facing": "user"}, armed),
+                ("înregistrare păstrare zecimală", {"mode": "audio", "retention_hours": 48.0, "camera_facing": "user"}, armed),
+                ("înregistrare păstrare bool", {"mode": "audio", "retention_hours": True, "camera_facing": "user"}, armed),
+                ("înregistrare cameră greșită", {"mode": "audio", "retention_hours": 48, "camera_facing": "spate"}, armed),
+                ("înregistrare cameră lipsă", {"mode": "audio", "retention_hours": 48}, armed),
+                ("înregistrare cameră listă", {"mode": "audio", "retention_hours": 48, "camera_facing": ["user"]}, armed)):
+            mutate(label, "POST", rec_control, body, A, setup=setup)
+        mutate("înregistrare membru", "POST", rec_control, {"mode": "off", "retention_hours": 48, "camera_facing": "user"},
+               M, setup=armed)
+        mutate("înregistrare corp text", "POST", rec_control, "x", A, content_type="text/plain", setup=armed)
+        for label, rid in (("reanaliză", 8), ("reanaliză fișier lipsă", 30), ("reanaliză inexistentă", 99)):
+            mutate(label, "POST", f"/api/monitor/recordings/{rid}/speech/reanalyze", None, A,
+                   setup=rec(30, "audio", "webm", "lipsa-30.webm"))
+        mutate("reanaliză membru", "POST", "/api/monitor/recordings/8/speech/reanalyze", None, M)
+        start_ms = int(time.time() * 1000) - 60_000
+        device_setup = ("INSERT INTO monitor_devices (user_id, device_name, token_hash, created_at, last_seen_at)"
+                        f" VALUES ({admin}, 'Telefon', '{hashlib.sha256(b'token-test').hexdigest()}', '{now_iso()}',"
+                        " '2020-01-01T00:00:00+00:00');")
+
+        def recording_form(mode="audio", camera=None, container=None, start=start_ms, end=start_ms + 30_123,
+                           data=b"\x00\x00\x00\x18ftypM4A " + b"a" * 500, length_header=False):
+            parts = [("mode", None, mode.encode(), None)] if mode is not None else []
+            if camera is not None:
+                parts.append(("camera_facing", None, camera.encode(), None))
+            if container is not None:
+                parts.append(("container", None, container.encode(), None))
+            if start is not None:
+                parts.append(("started_at_ms", None, str(start).encode(), None))
+            if end is not None:
+                parts.append(("ended_at_ms", None, str(end).encode(), None))
+            if data is not None:
+                parts.append(("recording", "rec.bin", data, "application/octet-stream"))
+            body, kind = multipart(parts)
+            if length_header:
+                body = body.replace(b"Content-Type: application/octet-stream",
+                                    f"Content-Type: application/octet-stream\r\nContent-Length: {len(data)}".encode())
+            return body, kind
+
+        token = {"Authorization": "Bearer token-test"}
+        for label, form, cookie, extra in (
+                ("încărcare audio", recording_form(), A, None),
+                ("încărcare audio cameră ignorată", recording_form(camera="user"), A, None),
+                ("încărcare video", recording_form("video", "environment"), A, None),
+                ("încărcare video webm", recording_form("video", "user", "webm"), A, None),
+                ("încărcare audio webm", recording_form(container="webm", start=start_ms - 1000, end=start_ms - 1000), A, None),
+                ("încărcare cu Content-Length", recording_form(length_header=True), A, None),
+                ("încărcare video fără cameră", recording_form("video"), A, None),
+                ("încărcare mod greșit", recording_form("poza"), A, None),
+                ("încărcare fără mod", recording_form(None), A, None),
+                ("încărcare container gol", recording_form(container=""), A, None),
+                ("încărcare goală", recording_form(data=b""), A, None),
+                ("încărcare fără fișier", recording_form(data=None), A, None),
+                ("încărcare durată negativă", recording_form(end=start_ms - 1), A, None),
+                ("încărcare prea lungă", recording_form(end=start_ms + 15 * 60_000 + 1), A, None),
+                ("încărcare 15 minute", recording_form(end=start_ms + 15 * 60_000), A, None),
+                ("încărcare fără început", recording_form(start=None), A, None),
+                ("încărcare început text", recording_form(start="abc"), A, None),
+                ("încărcare an 10000", recording_form(start=253402300800000, end=253402300800001), A, None),
+                ("încărcare dispozitiv", recording_form(), None, token),
+                ("încărcare token greșit", recording_form(), None, {"Authorization": "Bearer altul"}),
+                ("încărcare fără autentificare", recording_form(), None, None),
+                ("încărcare membru", recording_form(), M, None),
+                ("încărcare membru cu token", recording_form(), M, token)):
+            body, kind = form
+            mutate(label, "POST", rec_list, body, cookie, content_type=kind, extra=extra, setup=device_setup)
+        time.sleep(1)
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg:
+            subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                            "-c:a", "aac", str(recordings_dir / "rec-9.m4a")], check=True)
+            live = sqlite3.connect(db_path)
+            live.executescript(rec(9, "audio", "mp4", "rec-9.m4a") + rec(10, "audio", "webm", "rec-2b.webm"))
+            live.close()
+            (recordings_dir / "rec-2b.webm").write_bytes(b"\x1aE\xdf\xa3" + b"w" * 900)
+            cache = db_path.parent / "monitor-browser-audio" / "9.webm"
+            results = []
+            for port in (python_port, rust_port):
+                cache.unlink(missing_ok=True)
+                reply = request(port, "/api/monitor/recordings/9?browser=1", A)
+                results.append((reply[0], reply[1], reply[6].get("cache-control"), reply[6].get("content-disposition"),
+                                reply[5][:4] == b"\x1aE\xdf\xa3", cache.is_file() and oct(cache.stat().st_mode & 0o777)))
+            print(f"{'identic' if results[0] == results[1] else 'DIFERIT':8} {results[0][0]} redare browser cu conversie")
+            if results[0] != results[1]:
+                print("         ", results)
+                failures.append(("redare browser cu conversie", "", f"{results}"))
+            compare("redare browser din cache", "/api/monitor/recordings/9?browser=1", A)
+            compare("redare browser webm", "/api/monitor/recordings/10?browser=1", A)
+            compare("redare browser video", "/api/monitor/recordings/8?browser=1", A)
+            compare("redare browser conversie eșuată", "/api/monitor/recordings/7?browser=1", A)
+        else:
+            print("ffmpeg lipsește: redarea cu conversie nu a fost testată")
 
         # Pagina de stare, scrieri (etapa 8b-1): setări de alertă, test, servicii, protecție termică.
         config_file, policy_file = db_path.parent / "autostart.conf", db_path.parent / "thermal-policy.json"

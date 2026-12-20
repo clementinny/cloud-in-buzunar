@@ -725,7 +725,7 @@ async fn torrent_file(
 
 async fn torrent_reply(files: &Files, data: &Path, _user: i64, spooled: &Path, boundary: &[u8], length: u64) -> Option<Response> {
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
-    let (fields, (filename, start, end)) = crate::files::parse_form(spooled, boundary, length, &["owner_id", "destination"])?;
+    let (fields, (filename, start, end)) = crate::files::parse_form(spooled, boundary, length, &["owner_id", "destination"], "file")?;
     if !filename.to_lowercase().ends_with(".torrent") {
         return bad("Trebuie selectat un fișier cu extensia .torrent");
     }

@@ -1178,7 +1178,7 @@ pub(crate) fn read_at(file: &mut std::fs::File, at: u64, length: usize) -> Optio
 
 /// Structura corpului multipart, fără să-l încarce în memorie.
 pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Option<Upload> {
-    let (mut fields, (filename, start, end)) = parse_form(path, boundary, length, &["path"])?;
+    let (mut fields, (filename, start, end)) = parse_form(path, boundary, length, &["path"], "file")?;
     Some(Upload { folder: fields.remove("path").unwrap_or_default(), filename, start, end })
 }
 
@@ -1188,6 +1188,7 @@ pub(crate) fn parse_form(
     boundary: &[u8],
     length: u64,
     text_fields: &[&str],
+    file_field: &str,
 ) -> Option<(std::collections::HashMap<String, String>, (String, u64, u64))> {
     use std::io::Read;
     let mut needle = b"--".to_vec();
@@ -1234,7 +1235,7 @@ pub(crate) fn parse_form(
         let block = read_at(&mut file, part, (next - 2).checked_sub(part)?.min(8192) as usize)?;
         let end = memchr::memmem::find(&block, b"\r\n\r\n")?;
         let text = std::str::from_utf8(&block[..end]).ok()?;
-        let (mut disposition, mut has_type) = (None, false);
+        let (mut disposition, mut has_type, mut has_length) = (None, false, false);
         for line in text.split("\r\n") {
             if line.is_empty() || line.contains(['\r', '\n']) || line.starts_with([' ', '\t']) {
                 return None;
@@ -1243,6 +1244,8 @@ pub(crate) fn parse_form(
             match key.trim().to_ascii_lowercase().as_str() {
                 "content-disposition" if disposition.is_none() => disposition = Some(value.trim().to_owned()),
                 "content-type" if !has_type => has_type = true,
+                // OkHttp (Android) trimite lungimea fiecărei părți; werkzeug o ignoră.
+                "content-length" if !has_length && value.trim().bytes().all(|b| b.is_ascii_digit()) => has_length = true,
                 _ => return None,
             }
         }
@@ -1254,7 +1257,7 @@ pub(crate) fn parse_form(
                 let value = String::from_utf8(read_at(&mut file, data_start, size as usize)?).ok()?;
                 fields.insert(name.to_owned(), value);
             }
-            ("file", Some(filename)) if upload.is_none() && !filename.is_empty() => {
+            (name, Some(filename)) if name == file_field && upload.is_none() && !filename.is_empty() => {
                 upload = Some((filename, data_start, data_end));
             }
             _ => return None,
