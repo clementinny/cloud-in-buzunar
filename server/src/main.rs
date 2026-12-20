@@ -2,6 +2,7 @@ mod admin_archives;
 mod agent;
 mod ai;
 mod auth;
+mod db_init;
 mod device;
 mod downloads;
 mod files;
@@ -9,6 +10,7 @@ mod media;
 mod messages;
 mod mime_table;
 mod monitor;
+mod schema_sql;
 mod status;
 mod watchers;
 mod web;
@@ -267,6 +269,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| {
             PathBuf::from(env::var_os("HOME").expect("HOME")).join("cloud-in-buzunar-data")
         });
+    if env::args().nth(1).as_deref() == Some("init-database") {
+        std::fs::create_dir_all(&data)?;
+        db_init::ensure_session_key(&data).and_then(|_| db_init::initialize(&data).map_err(std::io::Error::other))?;
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("agent-snapshot") {
         let report = agent::report(data, env::current_dir()?).await;
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -280,6 +287,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parse::<u16>()?;
     if port == upstream {
         return Err("Identical upstream and server port".into());
+    }
+    // Etapa 8a: baza și cheile sunt create sau actualizate de Rust, ca de Python la pornire.
+    if let Err(problem) = std::fs::create_dir_all(&data)
+        .and_then(|_| db_init::ensure_session_key(&data))
+        .and_then(|_| db_init::initialize(&data).map_err(std::io::Error::other))
+    {
+        eprintln!("Baza de date nu a putut fi pregătită: {problem}");
     }
     let web = match (public_page("status"), public_page("messages")) {
         (Ok(status), Ok(messages)) => web::Web::load(&data, status, messages).map(Arc::new),

@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7d).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 8a).
 
 ## Reguli
 
@@ -22,7 +22,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decem
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
 | 6 | Media cu upload reluabil, aria2, Transmission | gata (6a media, 6b descărcări); adăugarea descărcărilor și pornirea/oprirea Transmission rămân în Python |
 | 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | gata (7a mesaje, 7b verificări web, 7c AI, 7d backup și migrare, partea de citire) |
-| 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
+| 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | în lucru (8a gata); vezi planul etapei 8 |
 
 Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust are acum `main.rs`, `device.rs` și `agent.rs` (agentul periodic, cu teste).
 
@@ -479,3 +479,43 @@ Cu Flask oprit, lista backup-urilor și descărcarea migrării răspund prin Rus
 Pe A70, cu arhivele reale (3 backup-uri de ~24 MB și o migrare), listele, descărcarea și checksumul sunt identice cu Python.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa7d-*`.
+
+## Planul etapei 8: Python scos complet
+
+Decizie din 20 decembrie 2026: Python se scoate complet, nu rămâne nici ca rezervă. Sub-etapele, în ordinea riscului:
+
+| # | Conținut |
+|---|---|
+| 8a | Crearea și actualizarea bazei de date și cheile (`flask-secret-key`, `message-encryption-key`) în Rust |
+| 8b | Pagina de stare: resurse pe procese, centrul de energie (limita de încărcare, politica), controlul serviciilor, alertele (verificare, setări, test) |
+| 8c | Adăugarea descărcărilor (URL, magnet, .torrent), pornirea și oprirea Transmission, gestionarea modelului AI (pornire, schimbare, oprire la inactivitate) |
+| 8d | Înregistrările Monitor: lista, trimiterea de către APK, analiza vorbirii, setările de înregistrare, conversia FFmpeg pentru browser |
+| 8e | Verificarea paginilor web: descărcare sigură (DNS public, redirecționări), textul vizibil din HTML, crearea și editarea urmăririlor |
+| 8f | Backup și migrare: crearea backup-ului zilnic, verificarea și restaurarea; exportul, importul și restaurarea migrărilor (`cloud-migrate.py`) |
+| 8g | Fără rezervă: Rust tratează singur cazurile trimise acum la Python, paginile și fișierele statice; Gunicorn și `.venv` dispar din scripturi; codul Python e șters; documentația și unirea în `main` |
+
+Fiecare sub-etapă păstrează regula de până acum: comparație cu Python pe date de test, punct de revenire, instalare și verificare pe A70. Până la 8g, Python rămâne pornit pentru ce nu a fost încă mutat.
+
+## Rezultatele etapei 8a: baza de date
+
+**`server/src/db_init.rs`** face, la fiecare pornire a serverului Rust (și cu `cloud-server init-database`), ce face `initialize_database()`:
+- creează tabelele și indexurile;
+- actualizează bazele vechi: tabela `private_messages` cu limita veche de 2000 de caractere, criptarea mesajelor necriptate, coloanele lipsă din `monitor_sources`, `monitor_recording_settings` și `monitor_recordings`, retenția veche `(24, 48)`;
+- adaugă rândurile implicite din `monitor_recording_settings` și `system_alert_settings`;
+- resetează analizele de vorbire rămase în `processing`.
+
+Totul rulează într-o singură tranzacție, deci o actualizare întreruptă nu lasă baza la jumătate.
+
+Textul SQL vine din `server/src/schema_sql.rs`, generat din constantele și instrucțiunile `ALTER TABLE` din `app/database.py`, deci `sqlite_master` e identic cu cel creat de Python.
+
+Cheile: `flask-secret-key` (64 de caractere hexazecimale, 0600) e creată dacă lipsește, ca în `app/main.py`. `message-encryption-key` e creată exclusiv, doar când trebuie criptate mesaje vechi, ca în `load_master_key`.
+
+**Verificare (`tests/compare_schema.py`):** 8 verificări, toate identice:
+- bază nouă creată de Python față de una creată de Rust: schemă, date inițiale, cheia sesiunii;
+- a doua rulare nu schimbă nimic;
+- bază în format vechi (mesaje necriptate cu limita veche, coloane lipsă, retenție veche) actualizată de fiecare: schemă și date, cu mesajele decriptate, plus cheia mesajelor;
+- copia bazei reale rămâne neschimbată.
+
+Comparația completă (449 de scenarii) rămâne identică. Pe A70, amprenta `sqlite_master` e aceeași înainte și după pornirea noului server.
+
+**Puncte de revenire:** `backups/manual/cloud-server.pre-etapa8a-*` și `cloud-in-buzunar.pre-etapa8a-*.sqlite3`.
