@@ -10,6 +10,7 @@
 ![Rust](https://img.shields.io/badge/Rust-20k%2B%20lines-b7410e)
 ![Differential tests](https://img.shields.io/badge/Rust%20vs%20Python-659%20scenarios%20identical-brightgreen)
 ![Python in production](https://img.shields.io/badge/Python%20in%20production-0%20processes-blueviolet)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ![CloudInBuzunar: a home server that fits in your pocket](docs/social-preview.jpg)
 
@@ -263,3 +264,7 @@ service commands, backup restore and migration are covered in the
 - [x] Retire Python from production: Rust answers every request on its own
 - [ ] English localization of the interface
 - [ ] Documented restore drill on a second phone
+
+## License
+
+Released under the [MIT License](LICENSE).
