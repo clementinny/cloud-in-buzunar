@@ -226,6 +226,15 @@ run_thermal_guardian_check() {
 
 # Agentul din serverul Rust face verificarea termică, istoricul și alertele.
 # Python rămâne rezerva: rulează doar dacă agentul nu a raportat recent.
+# Modelul AI e gestionat de serverul Rust (etapa 8c); Python rămâne rezervă dacă binarul lipsește.
+ai_runtime() {
+    if [ -x "$RUST_BIN" ]; then
+        (cd "$PROJECT_DIR" && "$RUST_BIN" ai "$@")
+    else
+        (cd "$PROJECT_DIR" && "$PYTHON" -m app.ai_runtime "$@")
+    fi
+}
+
 rust_agent_is_fresh() {
     local stamp now
 
@@ -238,11 +247,11 @@ rust_agent_is_fresh() {
 
 
 run_ai_idle_check() {
-    [ -x "$PYTHON" ] || return 1
+    [ -x "$RUST_BIN" ] || [ -x "$PYTHON" ] || return 1
     # Fără llama-server nu este nimic de oprit; evită pornirea Python la fiecare minut.
     process_matches 'llama-server.*--port 8081' || return 0
     cd "$PROJECT_DIR" || return 1
-    "$PYTHON" -m app.ai_runtime idle-check >> "$AI_IDLE_LOG" 2>&1
+    ai_runtime idle-check >> "$AI_IDLE_LOG" 2>&1
 }
 
 
@@ -489,7 +498,7 @@ start_ai() {
 
     cd "$PROJECT_DIR" || return 1
 
-    if "$PYTHON" -m app.ai_runtime start >> "$LOG_DIR/ai-autostart.log" 2>&1; then
+    if ai_runtime start >> "$LOG_DIR/ai-autostart.log" 2>&1; then
         log_message INFO "AI-ul local a fost pornit."
         return 0
     fi
@@ -507,7 +516,7 @@ stop_ai() {
 
     cd "$PROJECT_DIR" || return 1
 
-    if "$PYTHON" -m app.ai_runtime stop >> "$LOG_DIR/ai-autostart.log" 2>&1; then
+    if ai_runtime stop >> "$LOG_DIR/ai-autostart.log" 2>&1; then
         log_message INFO "AI-ul local a fost oprit intenționat."
         return 0
     fi
@@ -645,7 +654,7 @@ restart_transmission() {
 
 
 restart_ai() {
-    "$PYTHON" -m app.ai_runtime stop \
+    ai_runtime stop \
         >> "$LOG_DIR/ai-autostart.log" 2>&1 || true
     start_ai
 }
@@ -680,6 +689,25 @@ backup_is_recent() {
 }
 
 
+# Backup-ul e creat de serverul Rust (etapa 8f); Python rămâne rezervă dacă binarul lipsește.
+backup_create() {
+    if [ -x "$RUST_BIN" ]; then
+        "$RUST_BIN" backup create --keep "$BACKUP_KEEP"
+    else
+        "$PYTHON" -m app.backup create --keep "$BACKUP_KEEP"
+    fi
+}
+
+restart_rust() {
+    local pid
+    pid="$(cat "$RUST_PID_FILE" 2>/dev/null)"
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
+        sleep 2
+    fi
+    start_rust
+}
+
 start_backup_if_due() {
     [ "$BACKUP_ENABLED" = true ] || return 0
     backup_is_recent && return 0
@@ -695,8 +723,7 @@ start_backup_if_due() {
         cd "$PROJECT_DIR" || exit 1
         log_message INFO "Pornește copia de siguranță programată."
 
-        if "$PYTHON" -m app.backup create --keep "$BACKUP_KEEP" \
-            >> "$BACKUP_LOG" 2>&1; then
+        if backup_create >> "$BACKUP_LOG" 2>&1; then
             log_message INFO "Copia de siguranță programată s-a terminat."
             if [ "$START_VAULTWARDEN" = true ] && [ -x "$VAULTWARDEN_MANAGER" ]; then
                 if "$VAULTWARDEN_MANAGER" backup >> "$BACKUP_LOG" 2>&1; then
@@ -1078,6 +1105,8 @@ case "${1:-}" in
     migration-restart)
         sleep 2
         restart_web
+        # Cheia sesiunilor și configurația pot veni din migrare: serverul Rust le recitește.
+        rust_enabled && restart_rust
         start_watchdog
         ;;
     status)

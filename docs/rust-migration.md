@@ -530,3 +530,112 @@ La cererea proprietarului, cine nu e logat nu mai vede ce poate serverul:
 Rămân publice linkurile `/s/<token>`, autentificarea și cererile de cont. Comparația are 27 de verificări noi pentru pagini, fișiere statice și `/api/live` (476 în total, toate identice). Pe A70, verificat prin Caddy: `/`, `/status` și `/monitor` arată doar „Autentificare”, `/static/js/app.js` dă 404, iar `/api/health` dă `{"status":"online"}`.
 
 **Aplicația Android 1.0.14 (cod scris, încă neconstruit):** când serverul are o adresă Tailscale (100.64.0.0/10, `*.ts.net`) și Tailscale e oprit, sau o adresă din rețeaua de acasă și telefonul nu e pe Wi-Fi sau VPN, verificările se pun pe pauză. Nu se mai numără eșecuri și nu mai apar alerte „server indisponibil” (`ServerReachability.java`, cu test). APK-ul se construiește când modificarea ajunge în `main`, prin GitHub Actions, sau local.
+
+## Rezultatele etapei 8b-1: scrierile din pagina de stare
+
+`server/src/status_admin.rs` servește, pentru administrator:
+- `POST /api/system/alerts/settings`, cu aceeași validare și aceleași mesaje ca `validate_alert_settings`. Python parcurge câmpurile booleene ca mulțime, în ordine aleatorie: cu mai multe câmpuri booleene greșite deodată, mesajul diferă de la o rulare la alta, deci cazul rămâne la Python;
+- `POST /api/system/alerts/test`;
+- `POST /api/system/resources/services/<ai|aria2|transmission>` și `POST /api/downloads/transmission/service`, ca `set_managed_service_enabled` și `set_transmission_enabled`: scriu `autostart.conf` atomic, cu permisiuni 0600, rulează `scripts/cloud-services.sh <serviciu>-start|stop` cu aceleași limite de timp și revin la setarea veche dacă pornirea eșuează;
+- `POST /api/system/power/policy`, ca `save_thermal_policy`, cu `thermal-policy.json` scris cu cheile în ordinea din `DEFAULT_POLICY`.
+
+Testul de comparație înlocuiește scriptul de servicii cu unul fals (`CLOUD_RUST_SERVICE_MANAGER` pentru Rust, `service_control.SERVICE_MANAGER` pentru Python), care notează comenzile și poate simula eșecul. Serviciile reale nu sunt atinse. Sunt 29 de scenarii noi (504 în total, toate identice). Se compară răspunsul, `autostart.conf`, `thermal-policy.json` (text și permisiuni), comenzile rulate și tabelele alertelor.
+
+**Rămân pentru 8b-2:** `GET /api/system/resources`, `GET /api/system/power`, `POST /api/system/power/charge-limit` și `POST /api/system/alerts/check`, care au nevoie de citirile complete ale senzorilor și proceselor.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa8b1-*`.
+
+## Rezultatele etapei 8b-2: resurse, energie, limita de încărcare, verificarea alertelor
+
+`server/src/sensors.rs` citește senzorii cu aceeași comandă root ca `build_root_monitor_command`, generată din Python: CPU, GPU Adreno, `dumpsys cpuinfo`, baterie (`sensors_battery.sh`, extrasă din `device_power.py`), zone termice, `dumpsys thermalservice`. Câmpurile și rotunjirile sunt aceleași ca în `collect_resource_usage`, `collect_battery_health`, `collect_thermal_status` și `collect_power_snapshot`. Numărul de nuclee vine din `sysconf(_SC_NPROCESSORS_ONLN)`, ca `os.cpu_count()` (8 pe A70), nu din `available_parallelism`, care vede doar cele 6 permise procesului.
+
+Rute noi în `status_admin.rs`, pentru administrator:
+- `GET /api/system/resources` (procese, memorie, stocare, rețea, GPU, procesele Android, servicii);
+- `GET /api/system/power` (baterie, temperaturi, `policy`, `guardian`);
+- `POST /api/system/power/charge-limit`, ca `apply_charge_limit` și `save_thermal_policy`. Pe A70 kernelul nu expune o limită (ACC face asta), deci ruta răspunde 409, ca Python;
+- `POST /api/system/alerts/check`: evaluare imediată cu agentul Rust (`agent::check_now`, aceleași condiții ca `build_alert_conditions`) și evenimentele complete (`id`, `event_type`, câmpurile condiției).
+
+**Verificare:**
+- `tests/compare_sensors.py` pornește un server Rust separat pe datele reale (doar citiri) și îl compară cu Python. Compară structura completă a răspunsurilor și câmpurile stabile: nuclee, memorie și stocare totale, GPU, servicii, procesele cunoscute, baterie (tehnologie, sănătate, capacități, limită, ACC), senzori, protecție, guardian. Rezultat: identic în două rulări consecutive;
+- comparația completă rămâne identică (504);
+- pe A70: limita de încărcare dă 409 la ambele servere, iar verificarea alertelor are aceleași chei și aceleași alerte active.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa8b2-*`.
+
+## Rezultatele etapei 8c: adăugarea descărcărilor și modelul AI
+
+**Mutat în Rust:**
+- `POST /api/downloads`: link HTTP/HTTPS spre aria2 (`aria2.addUri`, cu aceleași opțiuni) și link magnet spre Transmission (`torrent_add`), cu aceeași validare a linkului, a destinației și a proprietarului ca Python.
+- `POST /api/downloads/torrent`: încărcarea unui fișier `.torrent` (corp multipart citit pe disc, maxim 10 MB, trimis la Transmission ca `metainfo`).
+- `POST /api/ai/model`: schimbarea modelului rapid/calitate, cu oprirea modelului vechi și revenirea la el dacă cel nou nu pornește.
+- Chatul AI pornește acum singur modelul oprit, ca Python (înainte trecea la Python în cazul ăsta).
+- `cloud-server ai start|stop|status|idle-check|switch MOD` înlocuiește `python -m app.ai_runtime`. Scriptul de servicii îl folosește prin funcția `ai_runtime`, iar Python rămâne rezervă doar dacă binarul Rust lipsește.
+
+**Pornirea și oprirea Transmission** erau deja în Rust din 8b-1.
+
+**Rămâne la Python (rezervă):** cererile cu formă neobișnuită (multipart ciudat, URL cu caractere non-ASCII sau paranteze, câmpuri de tip listă sau obiect) și schimbarea modelului când lipsește dosarul `ai/`.
+
+**Verificare:**
+- comparația iese identică, 534 de scenarii (30 noi). Serverele aria2, Transmission și llama sunt false în test, iar apelurile RPC trimise de cele două servere sunt comparate între ele;
+- testele Rust (35) și Python (162) trec;
+- pe A70, cererile fără login primesc 401, iar `cloud-server ai status` dă aceeași stare ca Python. N-a fost pornită nicio descărcare reală și niciun model.
+
+## Rezultatele etapei 8d: înregistrările Monitor
+
+**Mutat în Rust (`server/src/recordings.rs`):**
+- `GET /api/monitor/recordings`: lista, cu ștergerea înregistrărilor mai vechi decât perioada de păstrare;
+- `POST /api/monitor/recordings`: încărcarea de pe telefon, cu sesiune de administrator sau cu tokenul `Bearer` al dispozitivului. Corpul se scrie pe disc, la fel ca la fișiere, și sunt acceptate și părțile multipart cu `Content-Length` (OkHttp pe Android);
+- `POST /api/monitor/recordings/control`: setările de înregistrare (mod, păstrare, cameră), cu armarea sursei;
+- `POST /api/monitor/recordings/<id>/speech/reanalyze`;
+- analiza vorbirii în fundal: aceeași comandă FFmpeg `silencedetect` și aceleași reguli ca `speech_activity.py`, câte o analiză odată;
+- redarea `?browser=1`: conversia audio în WebM/Opus cu FFmpeg, păstrată în `monitor-browser-audio/`.
+
+**Rămâne la Python (rezervă):** utilizator fără drept de administrator, sesiune a unui utilizator șters sau dezactivat, cereri multipart neobișnuite, marcaje de timp care nu sunt cifre simple.
+
+**Verificare:**
+- comparația iese identică, 587 de scenarii (53 noi), inclusiv o conversie audio reală cu FFmpeg, verificată separat pentru fiecare server;
+- testele Rust (36) și Python (162) trec;
+- pe A70, încărcarea fără token și cea cu token greșit primesc 401. Cele 461 de înregistrări existente au rămas neatinse.
+
+## Rezultatele etapei 8e: verificarea paginilor web
+
+**Mutat în Rust:**
+- `POST /api/watchers` și `PUT /api/watchers/<id>`: crearea și editarea, cu aceeași validare a adresei ca `validate_public_url` (schemă, autentificare, localhost, port, DNS și regulile `ipaddress.is_global` din Python 3.14);
+- `POST /api/watchers/<id>/check` și verificările programate făcute de agent (`watchers::run_due`): aceleași stări, alerte și calcule de hash ca `check_web_watcher`;
+- `html_text.rs`: port al `html.parser` din Python 3.14 (tag-uri, comentarii, `script`/`style` ca text brut, `title`/`textarea` cu entități, `plaintext`), plus `html.unescape` și `\s+`. Tabelele (entități HTML5, casefold, spații Unicode) sunt generate din Python de `tests/generate_html_tables.py`;
+- `watch_fetch.rs`: descărcarea cu `curl`, fără redirecționări automate. Fiecare redirecționare e validată ca în `SafeRedirectHandler` (aceleași mesaje, limita de 10 redirecționări, fiecare adresă de maximum 4 ori), iar conexiunea merge doar la adresele publice deja verificate (`--resolve`).
+
+**Rămâne la Python (rezervă):** adresele cu caractere non-ASCII, IPv6 între paranteze, zonă `%` sau etichete DNS goale. Pentru ele agentul pornește `python -m app.web_watchers check-due`.
+
+**Verificare:**
+- `tests/compare_html_text.py`: textul vizibil e identic cu Python în 4025 de cazuri din 4025 (cazuri scrise de mână, 4000 de fragmente aleatoare și 5 pagini reale, inclusiv o pagină Wikipedia de aproape 1 MB);
+- comparația iese identică, 630 de scenarii (43 noi), inclusiv verificări reale ale example.com (conținut prezent și absent) și o redirecționare reală http://python.org → https://www.python.org;
+- testele Rust (38) și Python (162) trec;
+- pe A70 nu există nicio urmărire salvată, deci trecerea la Rust nu poate produce alerte false.
+
+## Rezultatele etapei 8f: backup și migrare
+
+**Mutat în Rust:**
+- `backup.rs`, ca app/backup.py:
+  - crearea: instantaneu SQLite prin API-ul de backup, manifest, cheia mesajelor, fișierele încărcate și păstrarea ultimelor N backup-uri;
+  - verificarea: SHA-256, căile din arhivă, `PRAGMA integrity_check`, tabela de utilizatori, cheia de 32 de octeți;
+  - restaurarea: backup de siguranță înainte, același zăvor `runtime/backup-restore.lock` ca Python și refacerea stării anterioare dacă restaurarea eșuează.
+- `migrate.rs`, ca scripts/cloud-migrate.py: exportul portabil (backup, configurație și, la cerere, modele, media și înregistrări), verificarea după manifest și importul, cu arhivă de siguranță înainte.
+- Rutele `POST /api/admin/backups/<nume>/verify|restore`, `POST /api/admin/migrations`, `POST /api/admin/migrations/imports` (arhive de până la 8 GB) și `POST /api/admin/migrations/<nume>/restore`.
+- Comenzile `cloud-server backup create|list|verify|restore` și `cloud-server migrate export|verify|import`. Scriptul de servicii folosește `cloud-server backup create` pentru backup-ul zilnic, cu Python ca rezervă dacă binarul lipsește.
+- `migration-restart` repornește acum și serverul Rust, ca să recitească cheia sesiunilor venită din migrare.
+
+**Rămâne la Python (rezervă):** arhivele corupte după primul membru (în Python ajung la 500), manifestele cu NaN/Infinity și numele non-ASCII.
+
+**Verificare:**
+- `tests/compare_backup.py`, în directoare HOME temporare:
+  - crearea (structura arhivei, manifestul, baza, permisiunile, păstrarea);
+  - verificarea încrucișată (backup Python verificat de Rust și invers), plus 20 de arhive stricate;
+  - restaurarea încrucișată, cu starea finală comparată (baza, fișierele, cheia, configurația);
+  - exportul cu și fără conținut opțional, verificarea și 15 arhive de migrare stricate;
+  - importul încrucișat.
+  
+  Totul iese identic cu Python.
+- Comparația web iese identică, 659 de scenarii (29 noi), inclusiv o restaurare reală și un import real în mediul de test.
+- Testele Rust (40) și Python (162) trec.
+- Pe A70, cel mai recent backup real și arhiva de migrare reală dau același rezultat la verificare în Rust și în Python. Nu s-a restaurat nimic pe datele reale.

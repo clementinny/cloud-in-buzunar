@@ -1178,6 +1178,18 @@ pub(crate) fn read_at(file: &mut std::fs::File, at: u64, length: usize) -> Optio
 
 /// Structura corpului multipart, fără să-l încarce în memorie.
 pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Option<Upload> {
+    let (mut fields, (filename, start, end)) = parse_form(path, boundary, length, &["path"], "file")?;
+    Some(Upload { folder: fields.remove("path").unwrap_or_default(), filename, start, end })
+}
+
+/// Formularul multipart: câmpurile text permise (fiecare cel mult o dată) și un fișier `file`.
+pub(crate) fn parse_form(
+    path: &Path,
+    boundary: &[u8],
+    length: u64,
+    text_fields: &[&str],
+    file_field: &str,
+) -> Option<(std::collections::HashMap<String, String>, (String, u64, u64))> {
     use std::io::Read;
     let mut needle = b"--".to_vec();
     needle.extend_from_slice(boundary);
@@ -1213,7 +1225,7 @@ pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Opti
     if tail != 0 && (tail != 2 || read_at(&mut file, last + k + 2, 2)? != b"\r\n") {
         return None;
     }
-    let (mut folder, mut upload) = (None, None);
+    let (mut fields, mut upload) = (std::collections::HashMap::new(), None);
     for pair in positions.windows(2) {
         let (start, next) = (pair[0] + k, pair[1]);
         if read_at(&mut file, start, 2)? != b"\r\n" || read_at(&mut file, next.checked_sub(2)?, 2)? != b"\r\n" {
@@ -1223,7 +1235,7 @@ pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Opti
         let block = read_at(&mut file, part, (next - 2).checked_sub(part)?.min(8192) as usize)?;
         let end = memchr::memmem::find(&block, b"\r\n\r\n")?;
         let text = std::str::from_utf8(&block[..end]).ok()?;
-        let (mut disposition, mut has_type) = (None, false);
+        let (mut disposition, mut has_type, mut has_length) = (None, false, false);
         for line in text.split("\r\n") {
             if line.is_empty() || line.contains(['\r', '\n']) || line.starts_with([' ', '\t']) {
                 return None;
@@ -1232,6 +1244,8 @@ pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Opti
             match key.trim().to_ascii_lowercase().as_str() {
                 "content-disposition" if disposition.is_none() => disposition = Some(value.trim().to_owned()),
                 "content-type" if !has_type => has_type = true,
+                // OkHttp (Android) trimite lungimea fiecărei părți; werkzeug o ignoră.
+                "content-length" if !has_length && value.trim().bytes().all(|b| b.is_ascii_digit()) => has_length = true,
                 _ => return None,
             }
         }
@@ -1239,18 +1253,17 @@ pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Opti
         let (data_start, data_end) = (part + end as u64 + 4, next - 2);
         let size = data_end.checked_sub(data_start)?;
         match (name.as_str(), filename) {
-            ("path", None) if folder.is_none() && !has_type && size <= 4096 => {
+            (name, None) if text_fields.contains(&name) && !fields.contains_key(name) && !has_type && size <= 4096 => {
                 let value = String::from_utf8(read_at(&mut file, data_start, size as usize)?).ok()?;
-                folder = Some(value);
+                fields.insert(name.to_owned(), value);
             }
-            ("file", Some(filename)) if upload.is_none() && !filename.is_empty() => {
+            (name, Some(filename)) if name == file_field && upload.is_none() && !filename.is_empty() => {
                 upload = Some((filename, data_start, data_end));
             }
             _ => return None,
         }
     }
-    let (filename, start, end) = upload?;
-    Some(Upload { folder: folder.unwrap_or_default(), filename, start, end })
+    Some((fields, upload?))
 }
 
 /// `upload_vault_file` după ce corpul a fost citit; `None`: răspunde Python (nimic scris).

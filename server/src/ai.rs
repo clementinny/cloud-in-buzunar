@@ -34,6 +34,7 @@ enum Route {
     History,
     ClearHistory,
     Chat,
+    Model,
 }
 
 fn parse(method: &Method, path: &str) -> Option<Route> {
@@ -41,6 +42,7 @@ fn parse(method: &Method, path: &str) -> Option<Route> {
         ("GET", "/api/ai/history") => Some(Route::History),
         ("DELETE", "/api/ai/history") => Some(Route::ClearHistory),
         ("POST", "/api/ai/chat") => Some(Route::Chat),
+        ("POST", "/api/ai/model") => Some(Route::Model),
         _ => None,
     }
 }
@@ -61,7 +63,7 @@ fn recent(db: &rusqlite::Connection, user: i64, limit: i64) -> Option<Vec<(Strin
 }
 
 /// `mark_ai_activity()`: `last-activity` scris atomic, cu permisiuni 0600.
-fn mark_activity(data: &Path) -> Option<()> {
+pub(crate) fn mark_activity(data: &Path) -> Option<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let directory = data.join("ai");
     std::fs::create_dir_all(&directory).ok()?;
@@ -150,12 +152,13 @@ async fn chat(files: &Arc<Files>, user: &User, payload: &Map<String, Value>) -> 
         Ok(message) => message,
         Err(text) => return Some(error(StatusCode::BAD_REQUEST, text)),
     };
-    // Modelul trebuie să ruleze deja; altfel Python îl pornește.
-    let commands: Vec<String> = crate::status::llama_pids().into_iter().map(|(_, command)| command).collect();
-    if commands.is_empty() || !crate::agent::ai_healthy().await {
-        return None;
-    }
     let data = files.uploads.parent()?.to_path_buf();
+    // `mark_ai_activity(); start_selected_model()`: modelul oprit e pornit acum (etapa 8c).
+    mark_activity(&data);
+    if let Err(problem) = crate::ai_runtime::start_selected(&data).await {
+        return Some(error(StatusCode::SERVICE_UNAVAILABLE, &format!("Modelul AI nu a putut porni: {problem}")));
+    }
+    let commands: Vec<String> = crate::status::llama_pids().into_iter().map(|(_, command)| command).collect();
     let (db_path, user_id, text, worker_data) = (files.db.clone(), user.id, message.clone(), data.clone());
     let history = blocking(move || {
         mark_activity(&worker_data)?;
@@ -258,6 +261,33 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
             match result {
                 Some(response) => response,
                 None => return Err(req),
+            }
+        }
+        Route::Model => {
+            if user.role != "admin" {
+                return Err(req);
+            }
+            let (parts, body) = crate::auth::buffer(req).await?;
+            let Some(payload) = crate::auth::json_object(&parts.headers, &body) else {
+                return Err(Request::from_parts(parts, Body::from(body)));
+            };
+            let data = match files.uploads.parent() {
+                Some(data) => data.to_path_buf(),
+                None => return Err(Request::from_parts(parts, Body::from(body))),
+            };
+            // Fără dosarul `ai/`, Python dă 500 la scrierea modului (`MODE_FILE.write_text`): răspunde Python.
+            if !data.join("ai").is_dir() {
+                return Err(Request::from_parts(parts, Body::from(body)));
+            }
+            match payload.get("mode") {
+                Some(Value::String(mode)) if MODEL_IDS.iter().any(|(m, _)| m == mode) => {
+                    match crate::ai_runtime::switch(&data, mode).await {
+                        Ok(status) => Json(status).into_response(),
+                        Err(problem) => error(StatusCode::SERVICE_UNAVAILABLE, &problem),
+                    }
+                }
+                Some(Value::Array(_) | Value::Object(_)) => return Err(Request::from_parts(parts, Body::from(body))),
+                _ => error(StatusCode::BAD_REQUEST, "Mode must be rapid or quality"),
             }
         }
         Route::Chat => {

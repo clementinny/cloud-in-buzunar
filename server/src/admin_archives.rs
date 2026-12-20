@@ -1,9 +1,6 @@
-//! Backup și migrare, partea de citire (etapa 7d): lista backup-urilor (cu manifestul din
-//! fiecare arhivă), lista migrărilor și descărcarea arhivei de migrare și a checksumului,
-//! ca app/backup.py și app/migration_admin.py.
-//!
-//! Verificarea, restaurarea, exportul și importul rulează scripturi, înlocuiesc baza de date
-//! și repornesc Gunicorn, deci rămân în Python.
+//! Backup și migrare, ca app/backup_admin.py și app/migration_admin.py: listele și descărcările
+//! (etapa 7d), verificarea și restaurarea backup-urilor, exportul, importul și restaurarea
+//! migrărilor (etapa 8f, cu backup.rs și migrate.rs).
 
 use crate::files::{Files, blocking, disposition_as, error, find_user, float_mtime, open, refresh, send_file, wanted};
 use crate::status::python_iso;
@@ -14,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::Utc;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -26,9 +23,37 @@ enum Route {
     Migrations,
     Download(String),
     Checksum(String),
+    Verify(String),
+    Restore(String),
+    Export,
+    Import,
+    MigrationRestore(String),
 }
 
 fn parse(method: &Method, path: &str) -> Option<Route> {
+    if *method == Method::POST {
+        if path == "/api/admin/migrations" {
+            return Some(Route::Export);
+        }
+        if path == "/api/admin/migrations/imports" {
+            return Some(Route::Import);
+        }
+        let (prefix, rest) = if let Some(rest) = path.strip_prefix("/api/admin/backups/") {
+            ("backups", rest)
+        } else {
+            ("migrations", path.strip_prefix("/api/admin/migrations/")?)
+        };
+        let (name, action) = rest.split_once('/')?;
+        if name.is_empty() || name.contains('%') {
+            return None;
+        }
+        return match (prefix, action) {
+            ("backups", "verify") => Some(Route::Verify(name.to_owned())),
+            ("backups", "restore") => Some(Route::Restore(name.to_owned())),
+            ("migrations", "restore") => Some(Route::MigrationRestore(name.to_owned())),
+            _ => None,
+        };
+    }
     if *method != Method::GET {
         return None;
     }
@@ -252,6 +277,11 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         return Err(req);
     };
     let response = match route {
+        Route::Verify(_) | Route::Restore(_) | Route::Export | Route::Import | Route::MigrationRestore(_) => {
+            let mut response = write_route(&files, &data, route, req).await?;
+            refresh(&files, &session, now, &mut response);
+            return Ok(response);
+        }
         Route::Backups => blocking(move || backups(&data)).await,
         Route::Migrations => blocking(move || migrations(&data)).await,
         Route::Download(name) => download(&data, &name, false, req.headers()).await,
@@ -264,6 +294,363 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     Ok(response)
 }
 
+// ------------------------------------------------------------------ etapa 8f
+
+/// `MIGRATION_LOCK`: o singură operație de migrare odată (ca în fiecare proces Gunicorn).
+static MIGRATION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn busy() -> Response {
+    error(StatusCode::CONFLICT, "O operație de migrare este deja în desfășurare.")
+}
+
+/// `request.get_json(silent=True)`: `None` dacă tipul nu e JSON sau corpul nu se poate citi.
+fn silent_json(headers: &axum::http::HeaderMap, body: &[u8]) -> Option<Value> {
+    let mime = headers.get(header::CONTENT_TYPE)?.to_str().ok()?.split(';').next()?.trim().to_ascii_lowercase();
+    if mime != "application/json" && !(mime.starts_with("application/") && mime.ends_with("+json")) {
+        return None;
+    }
+    serde_json::from_slice(body).ok()
+}
+
+fn schedule_gunicorn_reload() {
+    let project = std::env::current_dir().unwrap_or_default();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let _ = tokio::task::spawn_blocking(move || crate::backup::reload_gunicorn(&project)).await;
+    });
+}
+
+fn service_script() -> std::path::PathBuf {
+    std::env::current_dir().unwrap_or_default().join("scripts").join("cloud-services.sh")
+}
+
+/// `run_service_command(command)`.
+async fn service(command: &str) -> bool {
+    let run = tokio::process::Command::new(service_script()).arg(command).stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true).status();
+    matches!(tokio::time::timeout(std::time::Duration::from_secs(30), run).await, Ok(Ok(status)) if status.success())
+}
+
+/// `schedule_migration_restart()`: proces separat, care supraviețuiește repornirii serverului.
+fn schedule_migration_restart(data: &Path) {
+    use std::os::unix::process::CommandExt;
+    let log = data.join("logs").join("migration-admin.log");
+    let _ = std::fs::create_dir_all(data.join("logs"));
+    let Ok(output) = std::fs::OpenOptions::new().create(true).append(true).open(&log) else {
+        return;
+    };
+    let Ok(errors) = output.try_clone() else {
+        return;
+    };
+    let mut command = std::process::Command::new(service_script());
+    command.arg("migration-restart").stdin(std::process::Stdio::null()).stdout(output).stderr(errors);
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    if let Ok(mut child) = command.spawn() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
+fn backup_failure(failure: crate::backup::Failure) -> Option<Response> {
+    use crate::backup::Failure;
+    Some(match failure {
+        Failure::NotFound(m) => error(StatusCode::NOT_FOUND, &m),
+        Failure::Invalid(m) => error(StatusCode::BAD_REQUEST, &m),
+        Failure::InProgress(m) => error(StatusCode::CONFLICT, &m),
+        Failure::Restore(m) => error(StatusCode::INTERNAL_SERVER_ERROR, &m),
+        Failure::Python => return None,
+    })
+}
+
+/// `parse_export_options(payload)`.
+fn export_options(payload: Option<Value>) -> Result<crate::migrate::Include, &'static str> {
+    let map = match payload {
+        None => Map::new(),
+        Some(Value::Object(map)) => map,
+        Some(_) => return Err("Corpul cererii trebuie să fie JSON."),
+    };
+    if map.keys().any(|k| !matches!(k.as_str(), "models" | "media" | "recordings")) {
+        return Err("Cererea conține opțiuni necunoscute.");
+    }
+    let flag = |name: &str| match map.get(name) {
+        None => Ok(false),
+        Some(Value::Bool(flag)) => Ok(*flag),
+        Some(_) => Err("Opțiunile migrării trebuie să fie adevărat sau fals."),
+    };
+    Ok(crate::migrate::include(flag("models")?, flag("media")?, flag("recordings")?))
+}
+
+/// Partea de scriere; `Err(req)`: răspunde Python (nimic scris).
+async fn write_route(files: &Arc<Files>, data: &Path, route: Route, req: Request) -> Result<Response, Request> {
+    if let Route::Import = route {
+        return import(files, data, req).await;
+    }
+    let (parts, body) = crate::auth::buffer(req).await?;
+    let back = |parts: axum::http::request::Parts, body: axum::body::Bytes| Err(Request::from_parts(parts, axum::body::Body::from(body)));
+    let payload = silent_json(&parts.headers, &body);
+    let data = data.to_path_buf();
+    match route {
+        Route::Verify(name) => {
+            let outcome = blocking(move || Some(crate::backup::verify(&data, &name))).await;
+            match outcome {
+                Some(Ok(result)) => Ok(Json(json!({"status": "verified", "backup": result})).into_response()),
+                Some(Err(failure)) => match backup_failure(failure) {
+                    Some(response) => Ok(response),
+                    None => back(parts, body),
+                },
+                None => back(parts, body),
+            }
+        }
+        Route::Restore(name) => {
+            let Some(Value::Object(payload)) = payload else {
+                return Ok(error(StatusCode::BAD_REQUEST, "Expected JSON body"));
+            };
+            if payload.get("confirmation") != Some(&Value::String(name.clone())) {
+                return Ok(error(StatusCode::BAD_REQUEST, "Confirmarea nu corespunde numelui backupului."));
+            }
+            let outcome = blocking(move || Some(crate::backup::restore(&data, &name, crate::backup::DEFAULT_KEEP))).await;
+            match outcome {
+                Some(Ok(result)) => {
+                    schedule_gunicorn_reload();
+                    let mut body = json!({"status": "restored", "restart_scheduled": true});
+                    if let (Some(target), Value::Object(extra)) = (body.as_object_mut(), result) {
+                        target.extend(extra);
+                    }
+                    Ok(Json(body).into_response())
+                }
+                Some(Err(failure)) => match backup_failure(failure) {
+                    Some(response) => Ok(response),
+                    None => back(parts, body),
+                },
+                None => back(parts, body),
+            }
+        }
+        Route::Export => {
+            let wanted = match export_options(payload) {
+                Ok(wanted) => wanted,
+                Err(message) => return Ok(error(StatusCode::BAD_REQUEST, message)),
+            };
+            let Ok(_guard) = MIGRATION_LOCK.try_lock() else {
+                return Ok(busy());
+            };
+            let worker = data.clone();
+            let outcome = blocking(move || {
+                let output = crate::migrate::default_export_path(&worker, "cloud-in-buzunar-migration");
+                Some(crate::migrate::create_export(&worker, &output, &wanted, false, false))
+            })
+            .await;
+            match outcome {
+                Some(Ok(result)) => {
+                    let name = std::path::Path::new(result["archive"].as_str().unwrap_or("")).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let record = resolve_migration(&data, &name).ok().and_then(|archive| migration_record(&archive));
+                    match record {
+                        Some(record) => Ok((StatusCode::CREATED, Json(json!({"status": "created", "migration": record}))).into_response()),
+                        None => Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Exportul a eșuat: Arhiva de migrare nu există.")),
+                    }
+                }
+                Some(Err(crate::migrate::Problem::Message(message))) => {
+                    Ok(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Exportul a eșuat: {message}")))
+                }
+                _ => Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Exportul a eșuat: Arhiva nu poate fi deschisă în siguranță.")),
+            }
+        }
+        Route::MigrationRestore(name) => {
+            let Some(Value::Object(payload)) = payload else {
+                return Ok(error(StatusCode::BAD_REQUEST, "Corpul cererii trebuie să fie JSON."));
+            };
+            if payload.get("confirmation") != Some(&Value::String(name.clone())) {
+                return Ok(error(StatusCode::BAD_REQUEST, "Confirmarea nu corespunde numelui exact al arhivei."));
+            }
+            let archive = match resolve_migration(&data, &name) {
+                Ok(archive) => archive,
+                Err(response) => return Ok(response),
+            };
+            let Ok(_guard) = MIGRATION_LOCK.try_lock() else {
+                return Ok(busy());
+            };
+            let watchdog_stopped = service("watchdog-stop").await;
+            let worker = data.clone();
+            let outcome = blocking(move || {
+                let result = crate::migrate::restore_export(&worker, &archive, Some(&name), false);
+                if result.is_ok() {
+                    if let Err(problem) = crate::db_init::initialize(&worker) {
+                        return Some(Err(crate::migrate::Problem::Message(problem)));
+                    }
+                    schedule_migration_restart(&worker);
+                }
+                Some(result)
+            })
+            .await;
+            match outcome {
+                Some(Ok(result)) => {
+                    let safety = std::path::Path::new(result["safety_archive"].as_str().unwrap_or("")).file_name().map(|n| n.to_string_lossy().into_owned());
+                    Ok(Json(json!({
+                        "status": "restored",
+                        "restart_scheduled": true,
+                        "safety_archive": safety,
+                        "application_safety_backup": result["application_safety_backup"],
+                        "restored_backup": result["restored_backup"],
+                    }))
+                    .into_response())
+                }
+                failed => {
+                    if watchdog_stopped {
+                        service("watchdog-start").await;
+                    }
+                    let message = match failed {
+                        Some(Err(crate::migrate::Problem::Message(message))) => message,
+                        _ => "Arhiva nu poate fi deschisă în siguranță.".into(),
+                    };
+                    Ok(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Restaurarea a eșuat: {message}")))
+                }
+            }
+        }
+        _ => back(parts, body),
+    }
+}
+
+/// `POST /api/admin/migrations/imports`: încărcarea, verificarea și instalarea unei arhive.
+async fn import(files: &Arc<Files>, data: &Path, req: Request) -> Result<Response, Request> {
+    let headers = req.headers();
+    let Some(boundary) = crate::files::multipart_boundary(headers) else {
+        return Err(req);
+    };
+    const LIMIT: u64 = 8 * 1024 * 1024 * 1024 + 2 * 1024 * 1024;
+    let length = match headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()) {
+        Some(length) if length <= LIMIT && !headers.contains_key(header::TRANSFER_ENCODING) => length,
+        _ => return Err(req),
+    };
+    let runtime = data.join("runtime");
+    if std::fs::create_dir_all(&runtime).is_err() {
+        return Err(req);
+    }
+    let spooled = crate::files::Spooled(runtime.join(format!("rust-migration-{}", crate::backup::random_hex(8))));
+    let (parts, body) = req.into_parts();
+    match crate::files::spool(body, &spooled.0, length).await {
+        Some(true) => {}
+        Some(false) => return Ok(error(StatusCode::BAD_REQUEST, "Bad Request")),
+        None => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
+    }
+    let _ = files;
+    let guard = MIGRATION_LOCK.try_lock();
+    let reply = match guard {
+        Err(_) => Some(busy()),
+        Ok(_guard) => {
+            let (worker, path) = (data.to_path_buf(), spooled.0.clone());
+            blocking(move || import_reply(&worker, &path, &boundary, length)).await
+        }
+    };
+    match reply {
+        Some(response) => Ok(response),
+        None => {
+            let Ok(handle) = tokio::fs::File::open(&spooled.0).await else {
+                return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"));
+            };
+            drop(spooled);
+            let body = axum::body::Body::from_stream(tokio_util::io::ReaderStream::with_capacity(handle, 256 * 1024));
+            Err(Request::from_parts(parts, body))
+        }
+    }
+}
+
+fn import_reply(data: &Path, spooled: &Path, boundary: &[u8], length: u64) -> Option<Response> {
+    use std::io::{Read, Seek, SeekFrom};
+    let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
+    let (fields, (filename, start, end)) = crate::files::parse_form(spooled, boundary, length, &["sha256"], "archive")?;
+    if filename.contains('/') || !migration_name(&filename) {
+        return bad("Selectează o arhivă CloudInBuzunar cu numele original.");
+    }
+    let name = filename;
+    let mut expected = None;
+    let given = fields.get("sha256").map(String::as_str).unwrap_or("");
+    if !given.is_empty() {
+        let pieces: Vec<&str> = given.split(crate::html_text::is_space).filter(|p| !p.is_empty()).collect();
+        if !(1..=2).contains(&pieces.len()) {
+            return bad("Checksumul SHA-256 are un format invalid.");
+        }
+        if pieces.len() == 2 && pieces[1].trim_start_matches('*') != name {
+            return bad("Checksumul aparține altei arhive.");
+        }
+        let checksum = crate::html_text::lower(pieces[0]);
+        if checksum.len() != 64 || !checksum.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return bad("Checksumul SHA-256 trebuie să aibă 64 de caractere hexazecimale.");
+        }
+        expected = Some(checksum);
+    }
+    let size = end - start;
+    if size > 8 * 1024 * 1024 * 1024 {
+        return bad("Arhiva depășește limita de 8 GB.");
+    }
+    if size == 0 {
+        return bad("Arhiva încărcată este goală.");
+    }
+    let directory = crate::migrate::migrations_dir(data);
+    std::fs::create_dir_all(&directory).ok()?;
+    let _ = std::fs::set_permissions(&directory, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let temporary = directory.join(format!(".{name}.upload-{}", crate::backup::random_hex(16)));
+    struct Remove(std::path::PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let cleanup = Remove(temporary.clone());
+    {
+        let mut input = std::fs::File::open(spooled).ok()?;
+        input.seek(SeekFrom::Start(start)).ok()?;
+        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary).ok()?;
+        std::io::copy(&mut input.take(size), &mut output).ok()?;
+    }
+    let checksum = crate::backup::sha256_file(&temporary).ok()?;
+    if expected.as_ref().is_some_and(|e| *e != checksum) {
+        return bad("Checksumul SHA-256 nu corespunde arhivei încărcate.");
+    }
+    let manifest = match crate::migrate::verify_archive(&temporary, None) {
+        Ok(manifest) => manifest,
+        Err(crate::migrate::Problem::Message(message)) => return bad(&format!("Verificarea arhivei a eșuat: {message}")),
+        Err(crate::migrate::Problem::Python) => return None,
+    };
+    // `install_verified_archive`.
+    let destination = directory.join(&name);
+    if let Ok(meta) = std::fs::symlink_metadata(&destination) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return bad("Destinația arhivei nu este sigură.");
+        }
+        if crate::backup::sha256_file(&destination).ok()? != checksum {
+            return Some(error(StatusCode::CONFLICT, "Există deja o arhivă diferită cu același nume."));
+        }
+    } else {
+        std::fs::rename(&temporary, &destination).ok()?;
+        let _ = std::fs::set_permissions(&destination, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+    }
+    drop(cleanup);
+    let checksum_path = std::path::PathBuf::from(format!("{}.sha256", destination.display()));
+    std::fs::write(&checksum_path, format!("{checksum}  {name}\n")).ok()?;
+    let _ = std::fs::set_permissions(&checksum_path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+    let record = migration_record(&destination)?;
+    Some(
+        (
+            StatusCode::CREATED,
+            Json(json!({
+                "status": "verified",
+                "migration": record,
+                "manifest": {
+                    "created_at": manifest.get("created_at").cloned().unwrap_or(Value::Null),
+                    "file_count": manifest.get("files").and_then(Value::as_array).map_or(0, Vec::len),
+                    "optional_content": manifest.get("optional_content").cloned().unwrap_or(json!({})),
+                },
+            })),
+        )
+            .into_response(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,7 +661,10 @@ mod tests {
         assert!(!migration_name("cloud-in-buzunar-migration-2026091T155030Z.tar.gz"));
         assert!(!migration_name("cloud-in-buzunar-migration-20260912T155030Z.tar"));
         assert!(matches!(parse(&Method::GET, "/api/admin/migrations/x/download"), Some(Route::Download(_))));
-        assert!(matches!(parse(&Method::POST, "/api/admin/migrations"), None));
-        assert!(matches!(parse(&Method::POST, "/api/admin/backups/x/verify"), None));
+        assert!(matches!(parse(&Method::POST, "/api/admin/migrations"), Some(Route::Export)));
+        assert!(matches!(parse(&Method::POST, "/api/admin/backups/x/verify"), Some(Route::Verify(_))));
+        assert!(matches!(parse(&Method::POST, "/api/admin/backups/x/restore"), Some(Route::Restore(_))));
+        assert!(matches!(parse(&Method::POST, "/api/admin/migrations/imports"), Some(Route::Import)));
+        assert!(matches!(parse(&Method::POST, "/api/admin/migrations/x/restore"), Some(Route::MigrationRestore(_))));
     }
 }

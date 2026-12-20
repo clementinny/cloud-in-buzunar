@@ -885,13 +885,18 @@ fn insert_event(
     c: &Condition,
     event_type: &str,
     created_at: &str,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<i64> {
     db.execute(
         "INSERT INTO system_alert_events (alert_key, category, severity, title, message, \
          event_type, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![c.key, c.category, c.severity, c.title, c.message, event_type, created_at],
     )?;
-    Ok(())
+    Ok(db.last_insert_rowid())
+}
+
+fn event_json(id: i64, event_type: &str, c: &Condition) -> Value {
+    json!({"id": id, "event_type": event_type, "alert_key": c.key, "category": c.category,
+           "severity": c.severity, "title": c.title, "message": c.message})
 }
 
 /// Port fidel al `sync_system_alert_conditions` din app/database.py.
@@ -901,6 +906,7 @@ fn sync_conditions(
     conditions: &[Condition],
     cooldown_minutes: i64,
     now: DateTime<Utc>,
+    mut details: Option<&mut Vec<Value>>,
 ) -> rusqlite::Result<Vec<(String, String)>> {
     let now_iso = iso(now);
     let cooldown = Span::minutes(cooldown_minutes.max(5));
@@ -945,7 +951,10 @@ fn sync_conditions(
             params![c.key, c.category, c.severity, c.title, c.message, first_seen, now_iso, alerted],
         )?;
         if let Some(event) = event {
-            insert_event(&tx, c, event, &now_iso)?;
+            let id = insert_event(&tx, c, event, &now_iso)?;
+            if let Some(list) = details.as_deref_mut() {
+                list.push(event_json(id, event, c));
+            }
             events.push((c.key.clone(), event.to_owned()));
         }
     }
@@ -965,7 +974,10 @@ fn sync_conditions(
              WHERE alert_key = ?2",
             params![now_iso, key],
         )?;
-        insert_event(&tx, &resolved, "resolved", &now_iso)?;
+        let id = insert_event(&tx, &resolved, "resolved", &now_iso)?;
+        if let Some(list) = details.as_deref_mut() {
+            list.push(event_json(id, "resolved", &resolved));
+        }
         events.push((key.clone(), "resolved".to_owned()));
     }
     tx.commit()?;
@@ -1551,7 +1563,7 @@ impl Agent {
             }
             let settings = load_settings(&db).map_err(|e| e.to_string())?;
             let conditions = build_conditions(&input, &settings);
-            let events = sync_conditions(&mut db, &conditions, settings.cooldown_minutes, now)
+            let events = sync_conditions(&mut db, &conditions, settings.cooldown_minutes, now, None)
                 .map_err(|e| e.to_string())?;
             db.execute(
                 "DELETE FROM system_alert_events WHERE created_at < ?1",
@@ -1591,6 +1603,16 @@ impl Agent {
             log(&format!("nivel {level}; acțiuni {actions:?}; erori {errors:?}"));
         }
 
+        // Rotirea jurnalelor, o dată pe oră (primul ciclu după pornire inclus).
+        if self.cycles % 60 == 1 {
+            let directory = self.data.join("logs");
+            if let Ok(rotated) = tokio::task::spawn_blocking(move || crate::logs::rotate(&directory)).await {
+                if !rotated.is_empty() {
+                    log(&format!("jurnale rotite: {rotated:?}"));
+                }
+            }
+        }
+
         // Verificările web, o dată la 5 minute ca în watchdog: Python pornește doar dacă o
         // urmărire e scadentă (înainte pornea la fiecare 5 minute, chiar fără urmăriri).
         if self.cycles % 5 == 1 {
@@ -1602,7 +1624,8 @@ impl Agent {
         }
     }
 
-    /// `python -m app.web_watchers check-due --limit 3`, cu același zăvor ca scriptul de servicii.
+    /// Verificarea urmăririlor scadente (etapa 8e: în Rust; `python -m app.web_watchers check-due`
+    /// doar pentru adresele pe care Rust nu le reproduce exact), cu același zăvor ca scriptul.
     fn start_web_watchers(&self) {
         let lock = self.runtime("web-watchers.lock");
         let stale = std::fs::metadata(&lock)
@@ -1617,7 +1640,17 @@ impl Agent {
         let python = self.project.join(".venv").join("bin").join("python");
         let project = self.project.clone();
         let log_path = self.data.join("logs").join("web-watchers.log");
+        let database = self.data.join("cloud-in-buzunar.sqlite3");
         tokio::spawn(async move {
+            let (checked, failed, needs_python) = crate::watchers::run_due(&database).await;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+                use std::io::Write as _;
+                let _ = writeln!(file, "Web watchers checked: {checked}, failed: {failed}");
+            }
+            if !needs_python {
+                let _ = std::fs::remove_dir(&lock);
+                return;
+            }
             let finished = async {
                 let output = std::fs::OpenOptions::new().create(true).append(true).open(&log_path).ok()?;
                 let errors = output.try_clone().ok()?;
@@ -1653,6 +1686,48 @@ pub async fn run(data: PathBuf, project: PathBuf) {
         ticker.tick().await;
         agent.cycle().await;
     }
+}
+
+/// `run_reliability_check()` pentru `POST /api/system/alerts/check`: o evaluare imediată, cu
+/// evenimentele complete și alertele active, ca în app/reliability_alerts.py.
+pub async fn check_now(data: PathBuf, project: PathBuf) -> Option<Value> {
+    let mut agent = Agent::new(data, project);
+    let now = Utc::now();
+    let snapshot = agent.collect(true).await;
+    let processes = scan_processes();
+    let services = agent.services(&processes, false).await;
+    let network = agent.network(&snapshot, now, true);
+    let storage_percent = storage_used_percent(&agent.data);
+    let database = agent.data.join("cloud-in-buzunar.sqlite3");
+    let input = AlertInput { services, battery: snapshot.battery.clone(), thermal: snapshot.thermal.clone(), storage_percent, network };
+    blocking(move || {
+        let mut db = open_database(&database).map_err(|e| e.to_string())?;
+        let settings = load_settings(&db).map_err(|e| e.to_string())?;
+        let conditions = build_conditions(&input, &settings);
+        let mut details = Vec::new();
+        sync_conditions(&mut db, &conditions, settings.cooldown_minutes, now, Some(&mut details)).map_err(|e| e.to_string())?;
+        db.execute("DELETE FROM system_alert_events WHERE created_at < ?1", [iso(Utc::now() - Span::days(30))])
+            .map_err(|e| e.to_string())?;
+        let mut statement = db
+            .prepare(
+                "SELECT alert_key, category, severity, title, message, first_seen_at, last_seen_at, last_alerted_at \
+                 FROM system_alert_states WHERE is_active = 1 ORDER BY first_seen_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let active = statement
+            .query_map([], |r| {
+                Ok(json!({"alert_key": r.get::<_, String>(0)?, "category": r.get::<_, String>(1)?,
+                          "severity": r.get::<_, String>(2)?, "title": r.get::<_, String>(3)?,
+                          "message": r.get::<_, String>(4)?, "first_seen_at": r.get::<_, Option<String>>(5)?,
+                          "last_seen_at": r.get::<_, Option<String>>(6)?, "last_alerted_at": r.get::<_, Option<String>>(7)?}))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?;
+        Ok(json!({"checked_at": crate::files::isoformat(now), "active_alerts": active, "events": details}))
+    })
+    .await
+    .ok()
 }
 
 /// `cloud-server agent-snapshot`: o citire fără scrieri, pentru comparația cu Python.
@@ -1918,10 +1993,10 @@ mod tests {
         let hot = [condition("thermal:high", "thermal", "warning", "Temperatură ridicată", "x")];
         let at = |minutes| start + Span::minutes(minutes);
         let kinds = |events: Vec<(String, String)>| events.into_iter().map(|e| e.1).collect::<Vec<_>>();
-        assert_eq!(kinds(sync_conditions(&mut db, &hot, 30, at(0)).unwrap()), ["triggered"]);
-        assert!(sync_conditions(&mut db, &hot, 30, at(1)).unwrap().is_empty());
-        assert_eq!(kinds(sync_conditions(&mut db, &hot, 30, at(30)).unwrap()), ["repeated"]);
-        assert_eq!(kinds(sync_conditions(&mut db, &[], 30, at(31)).unwrap()), ["resolved"]);
+        assert_eq!(kinds(sync_conditions(&mut db, &hot, 30, at(0), None).unwrap()), ["triggered"]);
+        assert!(sync_conditions(&mut db, &hot, 30, at(1), None).unwrap().is_empty());
+        assert_eq!(kinds(sync_conditions(&mut db, &hot, 30, at(30), None).unwrap()), ["repeated"]);
+        assert_eq!(kinds(sync_conditions(&mut db, &[], 30, at(31), None).unwrap()), ["resolved"]);
         let (title, severity, active): (String, String, i64) = db
             .query_row(
                 "SELECT e.title, e.severity, s.is_active FROM system_alert_events e \

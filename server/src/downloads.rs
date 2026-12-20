@@ -199,7 +199,7 @@ fn py_float(value: Option<&Value>, default: f64) -> Option<f64> {
 }
 
 /// `round(x, 1)` din Python: zecimala corect rotunjită a valorii binare exacte.
-fn round1(value: f64) -> f64 {
+pub(crate) fn round1(value: f64) -> f64 {
     format!("{value:.1}").parse().unwrap_or(value)
 }
 
@@ -403,6 +403,8 @@ async fn list(data: &Path) -> Option<Response> {
 
 enum Route {
     List,
+    Create,
+    TorrentFile,
     Aria2(String, &'static str),
     Torrent(String, &'static str),
 }
@@ -410,6 +412,12 @@ enum Route {
 fn parse(method: &Method, path: &str) -> Option<Route> {
     if *method == Method::GET {
         return (path == "/api/downloads").then_some(Route::List);
+    }
+    if *method == Method::POST && path == "/api/downloads" {
+        return Some(Route::Create);
+    }
+    if *method == Method::POST && path == "/api/downloads/torrent" {
+        return Some(Route::TorrentFile);
     }
     let rest = path.strip_prefix("/api/downloads/")?;
     if rest.contains('%') {
@@ -503,12 +511,262 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         Route::List => list(&data).await,
         Route::Aria2(gid, action) => aria2_action(&data, &gid, action).await,
         Route::Torrent(hash, action) => torrent_action(&hash, action).await,
+        Route::Create => {
+            let (parts, body) = crate::auth::buffer(req).await?;
+            let payload = crate::auth::json_object(&parts.headers, &body);
+            let reply = match payload {
+                Some(payload) => create(&files, &data, user_id, &payload).await,
+                None => None,
+            };
+            return match reply {
+                Some(mut reply) => {
+                    refresh(&files, &session, now, &mut reply);
+                    Ok(reply)
+                }
+                None => Err(Request::from_parts(parts, axum::body::Body::from(body))),
+            };
+        }
+        Route::TorrentFile => return torrent_file(files, session, now, req, data, user_id).await,
     };
     let Some(mut response) = response else {
         return Err(req);
     };
     refresh(&files, &session, now, &mut response);
     Ok(response)
+}
+
+// ------------------------------------------- adăugarea descărcărilor (etapa 8c)
+
+/// `validate_download_url`; `None`: forme pe care `urlsplit` le tratează altfel (spații interne,
+/// caractere de control sau non-ASCII, paranteze IPv6), deci răspunde Python.
+fn validate_url(value: Option<&Value>) -> Option<Result<String, &'static str>> {
+    let Some(Value::String(text)) = value else {
+        return Some(Err("URL must be text"));
+    };
+    if text.chars().any(|c| ('\u{1c}'..='\u{1f}').contains(&c)) {
+        return None;
+    }
+    let url = text.trim();
+    if url.is_empty() {
+        return Some(Err("URL cannot be empty"));
+    }
+    if url.chars().count() > 4096 {
+        return Some(Err("URL is too long"));
+    }
+    if !url.bytes().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    let scheme = url.find(':').filter(|&i| {
+        i > 0 && url.as_bytes()[0].is_ascii_alphabetic() && url[..i].bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
+    });
+    let invalid = Some(Err("Only HTTP, HTTPS and magnet links are accepted"));
+    let Some(index) = scheme else {
+        return invalid;
+    };
+    match url[..index].to_ascii_lowercase().as_str() {
+        "magnet" => Some(if url.starts_with("magnet:?xt=") { Ok(url.to_owned()) } else { Err("Invalid magnet link") }),
+        "http" | "https" => {
+            let Some(rest) = url[index + 1..].strip_prefix("//") else {
+                return invalid;
+            };
+            let netloc = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if netloc.contains(['[', ']']) {
+                return None;
+            }
+            if netloc.is_empty() { invalid } else { Some(Ok(url.to_owned())) }
+        }
+        _ => invalid,
+    }
+}
+
+/// `resolve_download_directory`: dosarul de fișiere sau media al proprietarului (creat la nevoie).
+fn download_directory(data: &Path, owner: i64, destination: Option<&Value>) -> Result<std::path::PathBuf, &'static str> {
+    let folder = match destination {
+        Some(Value::String(d)) if d == "files" => "uploads",
+        Some(Value::String(d)) if d == "media" => "media",
+        _ => return Err("Destination must be files or media"),
+    };
+    let directory = data.join(folder).join(owner.to_string());
+    std::fs::create_dir_all(&directory).map_err(|_| "Destination must be files or media")?;
+    std::fs::canonicalize(&directory).map_err(|_| "Destination must be files or media")
+}
+
+fn owner_json(user: &User) -> Value {
+    json!({"id": user.id, "username": user.username})
+}
+
+/// `create_download`.
+async fn create(files: &Files, data: &Path, user_id: i64, payload: &serde_json::Map<String, Value>) -> Option<Response> {
+    let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
+    let url = match validate_url(payload.get("url"))? {
+        Ok(url) => url,
+        Err(message) => return bad(message),
+    };
+    let owner_id = match payload.get("owner_id") {
+        None | Some(Value::Null) => user_id,
+        Some(Value::Number(n)) if n.is_i64() => n.as_i64()?,
+        Some(Value::Number(n)) if n.is_u64() => return None,
+        _ => return bad("Invalid owner ID"),
+    };
+    let db = files.db.clone();
+    let Some(owner) = blocking(move || find_user(&open(&db, false).ok()?, owner_id)).await? else {
+        return bad("User not found");
+    };
+    let directory = match download_directory(data, owner.id, payload.get("destination")) {
+        Ok(directory) => directory,
+        Err(message) => return bad(message),
+    };
+    let directory = directory.to_str()?.to_owned();
+    // Un link magnet valid începe mereu cu `magnet:?xt=` (verificat mai sus).
+    let (engine, gid) = if url.starts_with("magnet:") {
+        let params = json!({"filename": url, "download_dir": directory, "paused": false});
+        match transmission("torrent_add", params).await {
+            Ok(result) => match added_torrent(&result) {
+                Ok(gid) => ("transmission", gid),
+                Err(response) => return Some(response),
+            },
+            Err(message) => return Some(error(StatusCode::SERVICE_UNAVAILABLE, &message)),
+        }
+    } else {
+        let options = json!({"dir": directory, "continue": "true", "max-connection-per-server": "4", "split": "4",
+                             "min-split-size": "10M"});
+        match aria2(data, "addUri", vec![json!([url]), options]).await {
+            Ok(gid) => ("aria2", gid.unwrap_or(Value::Null)),
+            Err(message) => return Some(error(StatusCode::SERVICE_UNAVAILABLE, &message)),
+        }
+    };
+    Some(
+        (
+            StatusCode::CREATED,
+            Json(json!({"engine": engine, "gid": gid, "owner": owner_json(&owner),
+                        "destination": payload.get("destination").cloned().unwrap_or(Value::Null)})),
+        )
+            .into_response(),
+    )
+}
+
+/// `get_transmission_torrent(result)["hash_string"]`.
+fn added_torrent(result: &Value) -> Result<Value, Response> {
+    let torrent = [result.get("torrent_added"), result.get("torrent_duplicate")]
+        .into_iter()
+        .flatten()
+        .find(|v| truthy(v))
+        .ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Transmission did not return the torrent"))?;
+    torrent
+        .get("hash_string")
+        .cloned()
+        .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))
+}
+
+fn base64_standard(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() { ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+const TORRENT_LIMIT: u64 = 10 * 1024 * 1024;
+
+/// `create_torrent_download`: formularul se scrie întâi pe disc; o formă neobișnuită se retrimite
+/// la Python din fișierul temporar.
+async fn torrent_file(
+    files: Arc<Files>,
+    session: crate::web::Session,
+    now: chrono::DateTime<Utc>,
+    req: Request,
+    data: std::path::PathBuf,
+    user_id: i64,
+) -> Result<Response, Request> {
+    let headers = req.headers();
+    let Some(boundary) = crate::files::multipart_boundary(headers) else {
+        return Err(req);
+    };
+    let length = match headers.get(axum::http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()) {
+        Some(length) if length <= crate::files::UPLOAD_LIMIT && !headers.contains_key(axum::http::header::TRANSFER_ENCODING) => length,
+        _ => return Err(req),
+    };
+    let runtime = data.join("runtime");
+    let mut random = [0u8; 8];
+    if std::fs::create_dir_all(&runtime).is_err()
+        || std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random)).is_err()
+    {
+        return Err(req);
+    }
+    let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let spooled = crate::files::Spooled(runtime.join(format!("rust-torrent-{name}")));
+    let (parts, body) = req.into_parts();
+    match crate::files::spool(body, &spooled.0, length).await {
+        Some(true) => {}
+        Some(false) => return Ok(error(StatusCode::BAD_REQUEST, "Bad Request")),
+        None => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
+    }
+    let reply = torrent_reply(&files, &data, user_id, &spooled.0, &boundary, length).await;
+    match reply {
+        Some(mut response) => {
+            let _ = user_id;
+            crate::files::refresh(&files, &session, now, &mut response);
+            Ok(response)
+        }
+        None => {
+            let Ok(handle) = tokio::fs::File::open(&spooled.0).await else {
+                return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"));
+            };
+            drop(spooled);
+            let body = axum::body::Body::from_stream(tokio_util::io::ReaderStream::with_capacity(handle, 256 * 1024));
+            Err(Request::from_parts(parts, body))
+        }
+    }
+}
+
+async fn torrent_reply(files: &Files, data: &Path, _user: i64, spooled: &Path, boundary: &[u8], length: u64) -> Option<Response> {
+    let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
+    let (fields, (filename, start, end)) = crate::files::parse_form(spooled, boundary, length, &["owner_id", "destination"], "file")?;
+    if !filename.to_lowercase().ends_with(".torrent") {
+        return bad("Trebuie selectat un fișier cu extensia .torrent");
+    }
+    let owner_text = fields.get("owner_id")?;
+    if owner_text.is_empty() || owner_text.len() > 15 || !owner_text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let owner_id: i64 = owner_text.parse().ok()?;
+    let db = files.db.clone();
+    let Some(owner) = blocking(move || find_user(&open(&db, false).ok()?, owner_id)).await? else {
+        return bad("User not found");
+    };
+    let destination = fields.get("destination").map(|d| json!(d));
+    let directory = match download_directory(data, owner.id, destination.as_ref()) {
+        Ok(directory) => directory,
+        Err(message) => return bad(message),
+    };
+    let size = end - start;
+    if size == 0 {
+        return bad("Torrent file is empty");
+    }
+    if size > TORRENT_LIMIT {
+        return Some(error(StatusCode::PAYLOAD_TOO_LARGE, "Fișierul torrent depășește limita de 10 MB."));
+    }
+    let contents = crate::files::read_at(&mut std::fs::File::open(spooled).ok()?, start, size as usize)?;
+    let params = json!({"metainfo": base64_standard(&contents), "download_dir": directory.to_str()?, "paused": false});
+    let gid = match transmission("torrent_add", params).await {
+        Ok(result) => match added_torrent(&result) {
+            Ok(gid) => gid,
+            Err(response) => return Some(response),
+        },
+        Err(message) => return Some(error(StatusCode::SERVICE_UNAVAILABLE, &message)),
+    };
+    Some(
+        (
+            StatusCode::CREATED,
+            Json(json!({"engine": "transmission", "gid": gid, "torrent": filename, "owner": owner_json(&owner),
+                        "destination": destination.unwrap_or(Value::Null)})),
+        )
+            .into_response(),
+    )
 }
 
 #[cfg(test)]
@@ -531,6 +789,12 @@ mod tests {
         assert!(matches!(parse(&Method::POST, "/api/downloads/transmission/abc/pause"), Some(Route::Torrent(_, "pause"))));
         assert!(matches!(parse(&Method::POST, "/api/downloads/0123456789abcdef/resume"), Some(Route::Aria2(_, "resume"))));
         assert!(matches!(parse(&Method::POST, "/api/downloads/transmission/service"), None));
-        assert!(matches!(parse(&Method::POST, "/api/downloads"), None));
+        assert!(matches!(parse(&Method::POST, "/api/downloads"), Some(Route::Create)));
+        assert!(matches!(parse(&Method::POST, "/api/downloads/torrent"), Some(Route::TorrentFile)));
+        assert_eq!(validate_url(Some(&json!(" https://ex.com/a "))), Some(Ok("https://ex.com/a".into())));
+        assert_eq!(validate_url(Some(&json!("magnet:xt=1"))), Some(Err("Invalid magnet link")));
+        assert_eq!(validate_url(Some(&json!("https:///a"))), Some(Err("Only HTTP, HTTPS and magnet links are accepted")));
+        assert_eq!(validate_url(Some(&json!("http://ex.com/a b"))), None);
+        assert_eq!(base64_standard(b"fail"), "ZmFpbA==");
     }
 }

@@ -2,9 +2,8 @@
 //! asocierea dispozitivelor și înregistrările (redare și ștergere).
 //!
 //! Aceleași reguli ca app/monitor.py și funcțiile din app/database.py. Rutele dispozitivului
-//! (token `Bearer`) sunt în device.rs. Rămân în Python: lista înregistrărilor (programează
-//! analiza vorbirii), încărcarea lor, reanaliza, setările de înregistrare și redarea `browser=1`
-//! (conversie FFmpeg). Orice caz neobișnuit merge la Python înainte de orice scriere.
+//! (token `Bearer`) sunt în device.rs, iar lista, încărcarea, setările și analiza vorbirii în
+//! recordings.rs. Orice caz neobișnuit merge la Python înainte de orice scriere.
 
 use crate::files::{
     Files, User, Wanted, blocking, error, find_user, id, isoformat, open, query_param, refresh, send_file, sha256_hex,
@@ -369,10 +368,8 @@ fn recordings_dir(files: &Files) -> Option<PathBuf> {
 }
 
 async fn play(files: &Arc<Files>, recording: i64, query: Option<&str>, headers: &HeaderMap) -> Option<Response> {
-    // `browser=1` cere conversia FFmpeg pentru audio, care rămâne în Python.
-    if query_param(query, "browser")?.is_some() {
-        return None;
-    }
+    // `request.args.get("browser") == "1"`: audio convertit pentru browser (etapa 8d).
+    let browser = query_param(query, "browser")?.as_deref() == Some("1");
     let wanted: Wanted = wanted(headers)?;
     let db = files.db.clone();
     let row = blocking(move || {
@@ -394,6 +391,18 @@ async fn play(files: &Arc<Files>, recording: i64, query: Option<&str>, headers: 
     let path = recordings_dir(files)?.join(&file_name);
     if !tokio::fs::metadata(&path).await.is_ok_and(|meta| meta.is_file()) {
         return Some(error(StatusCode::NOT_FOUND, "Recording file not found"));
+    }
+    if browser && mode == "audio" {
+        let data = files.uploads.parent()?;
+        let playback = match crate::recordings::browser_audio(data, recording, &container, &path).await {
+            Ok(playback) => playback,
+            Err(problem) => return Some(error(StatusCode::SERVICE_UNAVAILABLE, problem)),
+        };
+        let name = playback.file_name()?.to_str()?.to_owned();
+        let inline = crate::files::disposition_as("inline", &name);
+        let mut response = send_file(&playback, playback.to_str()?, "audio/webm", Some(&inline), &wanted).await?;
+        response.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, no-store"));
+        return Some(response);
     }
     let mime = format!("{mode}/{container}");
     if !mime.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-') {
