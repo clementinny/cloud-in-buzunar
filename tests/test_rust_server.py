@@ -96,15 +96,21 @@ class ServerTests(unittest.TestCase):
 
     def test_pages_and_health(self):
         self.assertEqual(self.request("GET", "/api/health")[1]["runtime"], "rust")
-        for path in ["/", "/monitor", "/monitor/source", "/media", "/downloads", "/ai", "/watchers"]:
+        cookie = self.login()
+        for path in ["/", "/monitor", "/monitor/source", "/media", "/downloads", "/ai", "/watchers", "/status", "/messages"]:
+            # Fără sesiune: doar formularul neutru de login, fără fișiere statice.
             status, html, _ = self.request("GET", path)
+            self.assertEqual(status, 200)
+            self.assertIn(b"<title>Autentificare</title>", html)
+            self.assertNotIn(b"/static/", html)
+        for path in ["/", "/monitor", "/monitor/source", "/media", "/downloads", "/ai", "/watchers"]:
+            status, html, _ = self.request("GET", path, headers=cookie)
             self.assertEqual(status, 200)
             self.assertNotIn(b"{{", html)
             self.assertIn(b"/static/", html)
-        self.assertEqual(self.request("GET", "/static/js/monitor.js?v=14")[0], 200)
-        self.assertNotEqual(self.request("GET", "/static/%2e%2e/database.py")[0], 200)
-        self.assertNotEqual(self.request("GET", "/status")[0], 200)
-        self.assertNotEqual(self.request("GET", "/messages")[0], 200)
+        self.assertEqual(self.request("GET", "/static/js/monitor.js?v=14")[0], 404)
+        self.assertEqual(self.request("GET", "/static/js/monitor.js?v=14", headers=cookie)[0], 200)
+        self.assertNotEqual(self.request("GET", "/static/%2e%2e/database.py", headers=cookie)[0], 200)
         self.assertEqual(self.request("GET", "/api/auth/me")[0], 401)
 
     def test_session_and_stream(self):
