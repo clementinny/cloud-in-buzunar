@@ -689,6 +689,25 @@ backup_is_recent() {
 }
 
 
+# Backup-ul e creat de serverul Rust (etapa 8f); Python rămâne rezervă dacă binarul lipsește.
+backup_create() {
+    if [ -x "$RUST_BIN" ]; then
+        "$RUST_BIN" backup create --keep "$BACKUP_KEEP"
+    else
+        "$PYTHON" -m app.backup create --keep "$BACKUP_KEEP"
+    fi
+}
+
+restart_rust() {
+    local pid
+    pid="$(cat "$RUST_PID_FILE" 2>/dev/null)"
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
+        sleep 2
+    fi
+    start_rust
+}
+
 start_backup_if_due() {
     [ "$BACKUP_ENABLED" = true ] || return 0
     backup_is_recent && return 0
@@ -704,8 +723,7 @@ start_backup_if_due() {
         cd "$PROJECT_DIR" || exit 1
         log_message INFO "Pornește copia de siguranță programată."
 
-        if "$PYTHON" -m app.backup create --keep "$BACKUP_KEEP" \
-            >> "$BACKUP_LOG" 2>&1; then
+        if backup_create >> "$BACKUP_LOG" 2>&1; then
             log_message INFO "Copia de siguranță programată s-a terminat."
             if [ "$START_VAULTWARDEN" = true ] && [ -x "$VAULTWARDEN_MANAGER" ]; then
                 if "$VAULTWARDEN_MANAGER" backup >> "$BACKUP_LOG" 2>&1; then
@@ -1087,6 +1105,8 @@ case "${1:-}" in
     migration-restart)
         sleep 2
         restart_web
+        # Cheia sesiunilor și configurația pot veni din migrare: serverul Rust le recitește.
+        rust_enabled && restart_rust
         start_watchdog
         ;;
     status)

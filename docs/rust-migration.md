@@ -612,3 +612,30 @@ Rute noi în `status_admin.rs`, pentru administrator:
 - comparația iese identică, 630 de scenarii (43 noi), inclusiv verificări reale ale example.com (conținut prezent și absent) și o redirecționare reală http://python.org → https://www.python.org;
 - testele Rust (38) și Python (162) trec;
 - pe A70 nu există nicio urmărire salvată, deci trecerea la Rust nu poate produce alerte false.
+
+## Rezultatele etapei 8f: backup și migrare
+
+**Mutat în Rust:**
+- `backup.rs`, ca app/backup.py:
+  - crearea: instantaneu SQLite prin API-ul de backup, manifest, cheia mesajelor, fișierele încărcate și păstrarea ultimelor N backup-uri;
+  - verificarea: SHA-256, căile din arhivă, `PRAGMA integrity_check`, tabela de utilizatori, cheia de 32 de octeți;
+  - restaurarea: backup de siguranță înainte, același zăvor `runtime/backup-restore.lock` ca Python și refacerea stării anterioare dacă restaurarea eșuează.
+- `migrate.rs`, ca scripts/cloud-migrate.py: exportul portabil (backup, configurație și, la cerere, modele, media și înregistrări), verificarea după manifest și importul, cu arhivă de siguranță înainte.
+- Rutele `POST /api/admin/backups/<nume>/verify|restore`, `POST /api/admin/migrations`, `POST /api/admin/migrations/imports` (arhive de până la 8 GB) și `POST /api/admin/migrations/<nume>/restore`.
+- Comenzile `cloud-server backup create|list|verify|restore` și `cloud-server migrate export|verify|import`. Scriptul de servicii folosește `cloud-server backup create` pentru backup-ul zilnic, cu Python ca rezervă dacă binarul lipsește.
+- `migration-restart` repornește acum și serverul Rust, ca să recitească cheia sesiunilor venită din migrare.
+
+**Rămâne la Python (rezervă):** arhivele corupte după primul membru (în Python ajung la 500), manifestele cu NaN/Infinity și numele non-ASCII.
+
+**Verificare:**
+- `tests/compare_backup.py`, în directoare HOME temporare:
+  - crearea (structura arhivei, manifestul, baza, permisiunile, păstrarea);
+  - verificarea încrucișată (backup Python verificat de Rust și invers), plus 20 de arhive stricate;
+  - restaurarea încrucișată, cu starea finală comparată (baza, fișierele, cheia, configurația);
+  - exportul cu și fără conținut opțional, verificarea și 15 arhive de migrare stricate;
+  - importul încrucișat.
+  
+  Totul iese identic cu Python.
+- Comparația web iese identică, 659 de scenarii (29 noi), inclusiv o restaurare reală și un import real în mediul de test.
+- Testele Rust (40) și Python (162) trec.
+- Pe A70, cel mai recent backup real și arhiva de migrare reală dau același rezultat la verificare în Rust și în Python. Nu s-a restaurat nimic pe datele reale.

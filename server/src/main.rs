@@ -3,6 +3,7 @@ mod agent;
 mod ai;
 mod ai_runtime;
 mod auth;
+mod backup;
 mod db_init;
 mod device;
 mod downloads;
@@ -12,6 +13,7 @@ mod html_text;
 mod logs;
 mod media;
 mod messages;
+mod migrate;
 mod mime_table;
 mod monitor;
 mod recordings;
@@ -376,6 +378,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let kind = env::args().nth(2).unwrap_or_default();
         print!("{}", html_text::normalize(&raw, &kind));
         return Ok(());
+    }
+    if let Some(tool) = env::args().nth(1).filter(|t| t == "backup" || t == "migrate") {
+        let arguments: Vec<String> = env::args().skip(2).collect();
+        let code = if tool == "backup" { backup::command(&data, &arguments) } else { migrate::command(&data, &arguments) };
+        std::process::exit(code);
     }
     if env::args().nth(1).as_deref() == Some("ai") {
         let arguments: Vec<String> = env::args().skip(2).collect();

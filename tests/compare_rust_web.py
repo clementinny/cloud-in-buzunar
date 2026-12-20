@@ -1129,6 +1129,62 @@ def main():
         (migrations_dir / f"{second}.sha256").unlink()
         compare("migrare fără checksum", f"/api/admin/migrations/{second}/checksum", A)
 
+        # Backup și migrare, scrieri (etapa 8f). Arhivele reale sunt create de Python în HOME-ul de test.
+        tool_env = {**os.environ, "HOME": home}
+        subprocess.run([sys.executable, "-m", "app.backup", "create", "--keep", "20"], cwd=PROJECT, env=tool_env,
+                       check=True, capture_output=True)
+        real_backup = max(backups_dir.glob("cloud-in-buzunar-2*.tar.gz"), key=lambda p: p.stat().st_mtime).name
+        for label, name, cookie in (("backup verificare", real_backup, A),
+                                    ("backup verificare checksum invalid", "cloud-in-buzunar-20261201T013000000000Z.tar.gz", A),
+                                    ("backup verificare fără checksum", "cloud-in-buzunar-20261202T013000000000Z.tar.gz", A),
+                                    ("backup verificare nume invalid", "x.tar.gz", A),
+                                    ("backup verificare lipsă", "cloud-in-buzunar-20200101T000000000000Z.tar.gz", A),
+                                    ("backup verificare membru", real_backup, M)):
+            mutate(label, "POST", f"/api/admin/backups/{name}/verify", None, cookie)
+        for label, name, body, content_type in (
+                ("backup restaurare fără JSON", real_backup, "x", "text/plain"),
+                ("backup restaurare confirmare greșită", real_backup, {"confirmation": "altceva"}, "application/json"),
+                ("backup restaurare lipsă", "cloud-in-buzunar-20200101T000000000000Z.tar.gz",
+                 {"confirmation": "cloud-in-buzunar-20200101T000000000000Z.tar.gz"}, "application/json"),
+                ("backup restaurare nume invalid", "x.tar.gz", {"confirmation": "x.tar.gz"}, "application/json"),
+                ("backup restaurare", real_backup, {"confirmation": real_backup}, "application/json")):
+            mutate(label, "POST", f"/api/admin/backups/{name}/restore", body, A, content_type=content_type,
+                   ignore=("safety_backup", "restored_at"))
+        for label, body in (("migrare export listă", [1]), ("migrare export opțiune necunoscută", {"tot": True}),
+                            ("migrare export opțiune text", {"media": "da"})):
+            mutate(label, "POST", "/api/admin/migrations", body, A)
+        mutate("migrare export membru", "POST", "/api/admin/migrations", {}, M)
+        portable = Path(home) / "portabil.tar.gz"
+        subprocess.run([sys.executable, "scripts/cloud-migrate.py", "export", "--output", str(portable)], cwd=PROJECT,
+                       env=tool_env, check=True, capture_output=True)
+        portable_name = "cloud-in-buzunar-migration-20261215T000000Z.tar.gz"
+        portable_sha = hashlib.sha256(portable.read_bytes()).hexdigest()
+
+        def upload_form(filename=portable_name, data=None, sha=None):
+            fields = [] if sha is None else [("sha256", None, sha.encode(), None)]
+            return multipart(fields + [("archive", filename, portable.read_bytes() if data is None else data,
+                                        "application/gzip")])
+
+        for label, form in (("migrare import nume greșit", upload_form("arhiva.tar.gz")),
+                            ("migrare import checksum format", upload_form(sha="a b c")),
+                            ("migrare import checksum altă arhivă", upload_form(sha=f"{portable_sha}  alta.tar.gz")),
+                            ("migrare import checksum scurt", upload_form(sha="abc")),
+                            ("migrare import checksum diferit", upload_form(sha="0" * 64)),
+                            ("migrare import goală", upload_form(data=b"")),
+                            ("migrare import nu e arhivă", upload_form(data=b"nu e gzip" * 10)),
+                            ("migrare import", upload_form(sha=f"{portable_sha.upper()} *{portable_name}")),
+                            ("migrare import din nou", upload_form()),
+                            ("migrare import alt conținut", upload_form(data=(backups_dir / real_backup).read_bytes()))):
+            body, kind = form
+            mutate(label, "POST", "/api/admin/migrations/imports", body, A, content_type=kind)
+        for label, name, body, content_type in (
+                ("migrare restaurare fără JSON", portable_name, "x", "text/plain"),
+                ("migrare restaurare confirmare greșită", portable_name, {"confirmation": "alt"}, "application/json"),
+                ("migrare restaurare nume invalid", "x.tar.gz", {"confirmation": "x.tar.gz"}, "application/json"),
+                ("migrare restaurare lipsă", "cloud-in-buzunar-migration-20200101T000000Z.tar.gz",
+                 {"confirmation": "cloud-in-buzunar-migration-20200101T000000Z.tar.gz"}, "application/json")):
+            mutate(label, "POST", f"/api/admin/migrations/{name}/restore", body, A, content_type=content_type)
+
         # AI (etapa 7c), cu llama-server fals.
         def ai_rows(*rows):
             now = datetime.now(timezone.utc).isoformat()
