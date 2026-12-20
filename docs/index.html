@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CloudInBuzunar · A personal cloud on an old phone, rebuilt in Rust</title>
+<meta name="description" content="A self-hosted personal cloud running 24/7 on an Android phone. Its 15,000-line Python backend was rewritten in Rust while it stayed online, verified by 659 side-by-side tests.">
+<meta property="og:title" content="CloudInBuzunar · A personal cloud on an old phone, rebuilt in Rust">
+<meta property="og:description" content="Self-hosted files, media, messaging, local AI and home monitoring on a 2019 phone. Live-migrated from Python to Rust: ~9x less CPU, ~7x less memory.">
+<meta property="og:image" content="social-preview.jpg">
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #172033; --line: #24304a;
+    --text: #e8edf7; --muted: #98a4bd; --rust: #f0763a; --rust-2: #ffb07a;
+    --green: #3ddc84; --blue: #6aa8ff; --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+  a { color: var(--rust-2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  nav { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(10px);
+    background: rgba(11, 15, 23, .8); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  nav .brand { font-weight: 700; letter-spacing: .2px; color: var(--text); }
+  nav .brand span { color: var(--rust); }
+  nav .links a { color: var(--muted); margin-left: 22px; font-size: 15px; }
+  nav .links a:hover { color: var(--text); text-decoration: none; }
+
+  header.hero { padding: 96px 0 72px; position: relative; overflow: hidden; }
+  header.hero::before { content: ""; position: absolute; inset: -40% -10% auto auto; width: 720px; height: 720px;
+    background: radial-gradient(closest-side, rgba(240,118,58,.28), transparent 70%); pointer-events: none; }
+  .eyebrow { display: inline-block; font-size: 13px; letter-spacing: 1.4px; text-transform: uppercase;
+    color: var(--rust-2); border: 1px solid rgba(240,118,58,.4); border-radius: 999px; padding: 4px 12px; }
+  h1 { font-size: clamp(36px, 5.4vw, 62px); line-height: 1.05; margin: 22px 0 18px; letter-spacing: -1px; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, var(--rust), var(--rust-2));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { font-size: clamp(18px, 2vw, 21px); color: var(--muted); max-width: 760px; }
+  .cta { margin-top: 34px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 20px; border-radius: 12px;
+    font-weight: 600; border: 1px solid var(--line); color: var(--text); background: var(--panel); }
+  .btn.primary { background: linear-gradient(90deg, var(--rust), #e0592a); border-color: transparent; color: #fff; }
+  .btn:hover { text-decoration: none; filter: brightness(1.08); }
+
+  section { padding: 72px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(26px, 3.2vw, 36px); margin: 0 0 10px; letter-spacing: -.5px; }
+  .sub { color: var(--muted); margin: 0 0 36px; max-width: 760px; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 56px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  .stat b { display: block; font-size: 34px; line-height: 1.1; color: var(--text); }
+  .stat span { color: var(--muted); font-size: 14px; }
+
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+  .card h3 { margin: 10px 0 8px; font-size: 19px; }
+  .card p { margin: 0; color: var(--muted); }
+  .icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+    background: rgba(240,118,58,.12); color: var(--rust-2); }
+  .icon svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+
+  .bars { display: grid; gap: 22px; }
+  .bar-row { display: grid; grid-template-columns: 240px 1fr 110px; gap: 16px; align-items: center; }
+  .bar-row .label { color: var(--text); font-weight: 600; }
+  .bar-row .label small { display: block; color: var(--muted); font-weight: 400; }
+  .track { display: grid; gap: 6px; }
+  .bar { height: 14px; border-radius: 8px; }
+  .bar.py { background: #5b6987; }
+  .bar.rs { background: linear-gradient(90deg, var(--rust), var(--rust-2)); }
+  .gain { color: var(--green); font-weight: 700; text-align: right; }
+  .legend { display: flex; gap: 18px; color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  .timeline { position: relative; margin-left: 10px; }
+  .timeline::before { content: ""; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px; background: var(--line); }
+  .step { position: relative; padding: 0 0 22px 36px; }
+  .step::before { content: ""; position: absolute; left: 0; top: 6px; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--bg); border: 3px solid var(--rust); }
+  .step.todo::before { border-color: var(--muted); }
+  .step b { display: block; }
+  .step span { color: var(--muted); }
+
+  .arch { display: grid; grid-template-columns: 1fr auto 1fr auto 1.25fr; align-items: center; gap: 14px; }
+  .node { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 16px; text-align: center; }
+  .node b { display: block; }
+  .node small { color: var(--muted); }
+  .node.rust { border-color: var(--rust); box-shadow: 0 0 0 4px rgba(240,118,58,.12); }
+  .arrow { color: var(--muted); font-size: 22px; }
+  .arch-side { display: grid; gap: 10px; }
+
+  .highlights { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  .hl { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--rust); border-radius: 12px; padding: 18px 20px; }
+  .hl b { display: block; margin-bottom: 4px; }
+  .hl span { color: var(--muted); }
+
+  .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .gallery figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .gallery img { width: 100%; display: block; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+  .gallery figcaption { padding: 10px 14px; color: var(--muted); font-size: 14px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 7px 14px; font-size: 14px; }
+  .chip.hot { border-color: rgba(240,118,58,.6); color: var(--rust-2); }
+
+  footer { padding: 48px 0 64px; border-top: 1px solid var(--line); color: var(--muted); }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .grid3, .highlights, .gallery { grid-template-columns: 1fr; }
+    .bar-row { grid-template-columns: 1fr; }
+    .gain { text-align: left; }
+    .arch { grid-template-columns: 1fr; }
+    .arrow { transform: rotate(90deg); justify-self: center; }
+    nav .links { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#">Cloud<span>In</span>Buzunar</a>
+    <div class="links">
+      <a href="#why">Why</a>
+      <a href="#rust">Rust rewrite</a>
+      <a href="#how">How</a>
+      <a href="#inside">Inside</a>
+      <a href="https://github.com/clementinny/cloud-in-buzunar">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow">Self-hosted · Systems programming · Live migration</span>
+    <h1>A personal cloud that fits in your pocket,<br><em>rebuilt in Rust while it stayed online.</em></h1>
+    <p class="lead">CloudInBuzunar turns an old Android phone into a 24/7 server for files, media,
+      private messaging, downloads, local AI and home monitoring. Its 15,000-line Python backend
+      was then rewritten in Rust, one feature at a time, with no downtime and every step checked
+      against the original.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/clementinny/cloud-in-buzunar">View the code on GitHub</a>
+      <a class="btn" href="https://github.com/clementinny/cloud-in-buzunar/blob/main/docs/CASE_STUDY.md">Read the case study</a>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>~9x</b><span>less CPU for background work</span></div>
+      <div class="stat"><b>~7x</b><span>less memory (50 MB → 7 MB)</span></div>
+      <div class="stat"><b>659</b><span>Rust-vs-Python scenarios, all identical</span></div>
+      <div class="stat"><b>20k+</b><span>lines of Rust, 0 forced logouts</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="why">
+  <div class="wrap">
+    <h2>Why it exists</h2>
+    <p class="sub">Most people's photos, files and conversations live on someone else's servers. This project keeps them at home, on hardware that would otherwise be thrown away.</p>
+    <div class="grid3">
+      <div class="card">
+        <div class="icon"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+        <h3>Privacy by default</h3>
+        <p>Data never leaves the house. Remote access goes through a private VPN, and visitors without an account see only a login page.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></div>
+        <h3>A second life for old hardware</h3>
+        <p>A 2019 mid-range phone with a battery, a CPU and storage is a capable, silent, low-power server. It just needs efficient software.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg></div>
+        <h3>One box, many services</h3>
+        <p>Files and sharing, a media library, BitTorrent and HTTP downloads, encrypted messaging, a local AI assistant, live home monitoring and network-wide ad blocking.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="rust">
+  <div class="wrap">
+    <h2>The Rust rewrite, in numbers</h2>
+    <p class="sub">On a phone, CPU time becomes heat, throttling and battery wear. Every figure below was measured on the Galaxy A70 itself.</p>
+    <div class="legend"><span><i style="background:#5b6987"></i>Python / Flask</span><span><i style="background:var(--rust)"></i>Rust</span></div>
+    <div class="bars">
+      <div class="bar-row">
+        <div class="label">Background CPU<small>seconds per minute</small></div>
+        <div class="track"><div class="bar py" style="width:100%"></div><div class="bar rs" style="width:11%"></div></div>
+        <div class="gain">9 s → 1 s</div>
+      </div>
+      <div class="bar-row">
+        <div class="label">Web server memory<small>resident, MB</small></div>
+        <div class="track"><div class="bar py" style="width:100%"></div><div class="bar rs" style="width:14%"></div></div>
+        <div class="gain">50 → 7 MB</div>
+      </div>
+      <div class="bar-row">
+        <div class="label">Status page<small>response time, ms</small></div>
+        <div class="track"><div class="bar py" style="width:100%"></div><div class="bar rs" style="width:17%"></div></div>
+        <div class="gain">23 → 4 ms</div>
+      </div>
+      <div class="bar-row">
+        <div class="label">AI status API<small>response time, ms</small></div>
+        <div class="track"><div class="bar py" style="width:100%"></div><div class="bar rs" style="width:20%"></div></div>
+        <div class="gain">81 → 16 ms</div>
+      </div>
+      <div class="bar-row">
+        <div class="label">Root sensor reads<small>CPU seconds per minute</small></div>
+        <div class="track"><div class="bar py" style="width:100%"></div><div class="bar rs" style="width:4%"></div></div>
+        <div class="gain">5 → 0.19 s</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How you replace a backend that people are using</h2>
+    <p class="sub">No big-bang rewrite. The Rust server went in front of the Python one and took over one area at a time. The original implementation served as the oracle.</p>
+    <div class="highlights">
+      <div class="hl"><b>Strangler-fig migration</b><span>Rust answers what it implements and forwards everything else to Flask, before writing anything, so no request is ever half-processed.</span></div>
+      <div class="hl"><b>Differential testing</b><span>Both servers run on identical data and every status, header, body, cookie, database row and file is compared. 659 scenarios, all identical.</span></div>
+      <div class="hl"><b>Nobody noticed the switch</b><span>Rust validates Flask's signed sessions, verifies werkzeug scrypt hashes and decrypts the existing AES-CTR + HMAC messages.</span></div>
+      <div class="hl"><b>Exact where it matters</b><span>Python 3.14's HTML parser ported to Rust, with its Unicode tables generated from Python: 4,025 of 4,025 cases identical.</span></div>
+      <div class="hl"><b>Bugs found on the way</b><span>A proxy bug let five wrong passwords lock the admin out for everyone. Comparing the two implementations exposed it.</span></div>
+      <div class="hl"><b>Recovery first</b><span>Cross-compatible backups, a safety backup before every restore and automatic rollback, tested on 35 corrupted archives.</span></div>
+    </div>
+
+    <h2 style="margin-top:64px">Nine stages, each shipped on its own</h2>
+    <p class="sub">Every stage was deployed separately, with a binary backup and a full comparison run.</p>
+    <div class="timeline">
+      <div class="step"><b>0 · Baseline</b><span>Measured CPU and memory on the phone, set up rollback points and the fallback path.</span></div>
+      <div class="step"><b>1 · Background agent</b><span>Sensors, alerts and thermal protection in one Rust loop with a persistent root shell.</span></div>
+      <div class="step"><b>2–3 · Sessions and authentication</b><span>Flask-compatible cookies, scrypt passwords, login and registration, rate limiting.</span></div>
+      <div class="step"><b>4 · Files and sharing</b><span>Vaults, multipart uploads parsed on disk, range requests, expiring public links.</span></div>
+      <div class="step"><b>5 · Home monitor</b><span>WebRTC signalling, device pairing, recordings and playback.</span></div>
+      <div class="step"><b>6–7 · Media, downloads, messaging, AI</b><span>aria2 and Transmission, encrypted messages, web watchers, llama.cpp.</span></div>
+      <div class="step"><b>8a–8f · Everything else</b><span>Database setup, status page, speech detection, an HTML parser port, backup and migration.</span></div>
+      <div class="step todo"><b>8g · Retire Python</b><span>In progress: Rust answers every request on its own, then Gunicorn and the virtualenv go away.</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="inside">
+  <div class="wrap">
+    <h2>What's inside</h2>
+    <p class="sub">One phone, a reverse proxy, a Rust server and the services it orchestrates.</p>
+    <div class="arch">
+      <div class="node"><b>Browser · Android app</b><small>LAN or Tailscale VPN</small></div>
+      <div class="arrow">→</div>
+      <div class="node"><b>Caddy</b><small>HTTPS reverse proxy</small></div>
+      <div class="arrow">→</div>
+      <div class="arch-side">
+        <div class="node rust"><b>Rust server · Axum + Tokio</b><small>web API, sessions, files, media, monitor, backups</small></div>
+        <div class="node rust"><b>Rust agent</b><small>sensors, alerts, thermal guard, web watchers</small></div>
+        <div class="node"><b>SQLite · aria2 · Transmission · llama.cpp · FFmpeg</b><small>data and services on the phone</small></div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:64px">A look at the interface</h2>
+    <p class="sub">A responsive web dashboard, plus a native Android companion for the camera source and independent outage alerts.</p>
+    <div class="gallery">
+      <figure><img src="screenshots/01-dashboard.png" alt="Main dashboard" loading="lazy"><figcaption>Dashboard</figcaption></figure>
+      <figure><img src="screenshots/03-system-status.png" alt="Resource monitoring" loading="lazy"><figcaption>Live resource monitoring</figcaption></figure>
+      <figure><img src="screenshots/05-status-history.png" alt="Thermal history" loading="lazy"><figcaption>Thermal and battery history</figcaption></figure>
+      <figure><img src="screenshots/02-file-vault.png" alt="File vault" loading="lazy"><figcaption>Personal file vault</figcaption></figure>
+      <figure><img src="screenshots/08-live-monitor.png" alt="Live monitor" loading="lazy"><figcaption>Live home monitor</figcaption></figure>
+      <figure><img src="screenshots/13-local-ai.png" alt="Local AI chat" loading="lazy"><figcaption>Local AI assistant</figcaption></figure>
+    </div>
+
+    <h2 style="margin-top:64px">Technologies</h2>
+    <p class="sub">Chosen for a small, always-on device.</p>
+    <div class="chips">
+      <span class="chip hot">Rust</span><span class="chip hot">Axum</span><span class="chip hot">Tokio</span><span class="chip hot">Hyper</span>
+      <span class="chip">SQLite</span><span class="chip">Python / Flask (legacy)</span><span class="chip">JavaScript</span><span class="chip">WebRTC</span>
+      <span class="chip">Android (Java)</span><span class="chip">Termux</span><span class="chip">Linux</span><span class="chip">Caddy</span>
+      <span class="chip">Tailscale</span><span class="chip">AdGuard Home</span><span class="chip">llama.cpp</span><span class="chip">FFmpeg</span>
+      <span class="chip">GitHub Actions</span><span class="chip">Differential testing</span>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>CloudInBuzunar, a personal engineering project.</span>
+    <span><a href="https://github.com/clementinny/cloud-in-buzunar">Source code</a> · <a href="https://github.com/clementinny/cloud-in-buzunar/blob/main/docs/CASE_STUDY.md">Case study</a></span>
+  </div>
+</footer>
+
+</body>
+</html>
