@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7b).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7c).
 
 ## Reguli
 
@@ -21,7 +21,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decem
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
 | 6 | Media cu upload reluabil, aria2, Transmission | gata (6a media, 6b descărcări); adăugarea descărcărilor și pornirea/oprirea Transmission rămân în Python |
-| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | 7a mesaje și 7b verificări web gata; urmează AI, backup și migrare |
+| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | 7a mesaje, 7b verificări web, 7c AI gata; urmează backup și migrare |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
 
 Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust are acum `main.rs`, `device.rs` și `agent.rs` (agentul periodic, cu teste).
@@ -421,3 +421,40 @@ Un mesaj care nu poate fi decriptat anulează tranzacția și trimite cererea la
 - pe A70, lista e identică cu Python, iar ștergerea unei urmăriri inexistente dă 404.
 
 **Puncte de revenire:** `backups/manual/cloud-server.pre-etapa7b-*` și `cloud-services.sh.pre-etapa7b-*`.
+
+## Rezultatele etapei 7c: AI
+
+`server/src/ai.rs` servește:
+- `GET /api/ai/history` (ultimele 100 de mesaje) și `DELETE /api/ai/history`;
+- `POST /api/ai/chat`, doar când llama-server rulează deja și `/health` răspunde `ok`.
+
+Altfel, cererea merge la Python înainte de orice scriere, iar Python pornește modelul (`start_selected_model`). Pornirea, schimbarea (`POST /api/ai/model`) și oprirea la inactivitate rămân în Python. `/api/ai/status` era deja în Rust din etapa 2b.
+
+**Chatul** urmează `ai_chat`:
+- validează mesajul (text, gol, peste 2000 de caractere);
+- scrie `ai/last-activity` atomic, cu permisiuni 0600, și salvează mesajul utilizatorului;
+- trimite modelului instrucțiunea de sistem (`server/src/ai_system_message.txt`, extrasă exact din `app/ai.py`) și ultimele 10 mesaje, cu aceiași parametri (`temperature` 0.2, `top_p` 0.8, `top_k` 20, `repeat_penalty` 1.05, `max_tokens` 256);
+- salvează răspunsul și întoarce `usage`.
+
+Erorile au aceleași mesaje: „AI service returned HTTP N”, „AI service is unavailable”, `'choices'`, „list index out of range”.
+
+Rust așteaptă modelul până la 300 s fără să țină ocupat unul dintre cele 4 fire Gunicorn. Înainte, două sau trei conversații lungi puteau bloca restul serverului Python.
+
+Portul llama (`CLOUD_RUST_LLAMA_PORT`, implicit 8081) poate fi schimbat doar pentru teste. Detectarea procesului (`llama_pids`) și verificarea `/health` folosesc același port.
+
+**Diferență cunoscută:** dacă modelul întoarce un răspuns gol, Python dă o eroare 500 cu pagină HTML, iar Rust dă 500 cu JSON. În ambele cazuri mesajul utilizatorului rămâne salvat.
+
+**Verificare:** testul de comparație pornește un llama-server fals (un proces cu numele potrivit în linia de comandă, plus `/health` și `/v1/chat/completions` în `FakeRpc`). Python e îndreptat spre el prin `ai_runtime.get_server_pids` și URL-uri. Pentru fiecare scenariu se compară răspunsul, tabela `ai_messages`, fișierul `last-activity` și cererea trimisă modelului (model, mesaje, parametri).
+
+Sunt 15 scenarii noi (435 în total, toate identice):
+- istoric gol, istoric și istoricul membrului, ștergere;
+- chat cu diacritice și emoji, chat cu istoric lung (doar ultimele 10 mesaje trimise);
+- mesaj gol, prea lung, număr;
+- eroare HTTP, fără `choices`, listă goală;
+- membru, fără sesiune, stare.
+
+Cu Flask oprit, istoricul și chatul răspund prin Rust.
+
+Pe A70, istoricul celor 3 utilizatori și starea AI sunt identice cu Python. Chatul nu a fost încercat live: modelul era oprit, iar cererea l-ar fi pornit.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa7c-*`.

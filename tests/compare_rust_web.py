@@ -108,8 +108,25 @@ class FakeRpc(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_GET(self):
+        if self.path == "/health":
+            return self.reply(200, {"status": "ok"})
+        return self.reply(404, {})
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if self.path == "/v1/chat/completions":
+            FakeRpc.calls.append(("llama", body["model"], body["messages"], body["max_tokens"]))
+            last = body["messages"][-1]["content"]
+            if last == "eroare http":
+                return self.reply(500, {"error": "fail"})
+            if last == "fără choices":
+                return self.reply(200, {"object": "chat.completion"})
+            if last == "listă goală":
+                return self.reply(200, {"choices": []})
+            return self.reply(200, {"choices": [{"message": {"role": "assistant", "content": f"  Răspuns la: {last} "}}],
+                                    "usage": {"prompt_tokens": len(body["messages"]), "completion_tokens": 7},
+                                    "timings": {"predicted_per_second": 12.5}})
         if self.path == "/jsonrpc":
             method, params = body["method"], body["params"][1:]
             FakeRpc.calls.append(("aria2", method, params))
@@ -190,10 +207,16 @@ def main():
     fake_rpc = ThreadingHTTPServer(("127.0.0.1", 0), FakeRpc)
     threading.Thread(target=fake_rpc.serve_forever, daemon=True).start()
     rpc_port = fake_rpc.server_address[1]
+    # Un „llama-server” fals: doar numele din linia de comandă, ca Rust și Python să-l considere pornit.
+    fake_llama = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(100000)", "llama-server",
+                                   "--port", str(rpc_port), "qwen2.5-1.5b-instruct-q4_k_m.gguf"])
     python = subprocess.Popen(
         [sys.executable, "-c",
          f"import app.downloads as d; d.ARIA2_RPC_URL = 'http://127.0.0.1:{rpc_port}/jsonrpc'; "
          f"d.TRANSMISSION_RPC_URL = 'http://127.0.0.1:{rpc_port}/transmission/rpc'; "
+         f"import app.ai_runtime as r; r.LLAMA_HEALTH_URL = 'http://127.0.0.1:{rpc_port}/health'; "
+         f"r.get_server_pids = lambda: [{fake_llama.pid}]; "
+         f"import app.ai as ai; ai.LLAMA_CHAT_URL = 'http://127.0.0.1:{rpc_port}/v1/chat/completions'; "
          f"from app.main import app; app.run(host='127.0.0.1', port={python_port}, threaded=True)"],
         cwd=PROJECT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -202,7 +225,7 @@ def main():
         env={**env, "CLOUD_DATA_DIR": str(db_path.parent), "CLOUD_RUST_PORT": str(rust_port),
              "CLOUD_API_PORT": str(python_port), "CLOUD_RUST_AGENT": "false",
              "CLOUD_RUST_TEST_BATTERY": battery_seed, "CLOUD_RUST_ARIA2_PORT": str(rpc_port),
-             "CLOUD_RUST_TRANSMISSION_PORT": str(rpc_port)},
+             "CLOUD_RUST_TRANSMISSION_PORT": str(rpc_port), "CLOUD_RUST_LLAMA_PORT": str(rpc_port)},
     )
     failures = []
     try:
@@ -324,6 +347,8 @@ def main():
                 "devices": connection.execute("SELECT id, user_id, device_name FROM monitor_devices ORDER BY id").fetchall(),
                 "recordings": connection.execute("SELECT id, file_name FROM monitor_recordings ORDER BY id").fetchall(),
                 "media": media_tree(),
+                "ai": connection.execute("SELECT user_id, role, content FROM ai_messages ORDER BY id").fetchall(),
+                "ai_activity": (db_path.parent / "ai" / "last-activity").exists(),
                 "watchers": connection.execute(
                     "SELECT id, enabled, next_check_at IS NOT NULL FROM web_watchers ORDER BY id").fetchall(),
                 "messages": [(row[0], row[1], row[2], decrypt_or_error(row[3]), row[4] is not None) for row in connection.execute(
@@ -756,6 +781,68 @@ def main():
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
 
+        # AI (etapa 7c), cu llama-server fals.
+        def ai_rows(*rows):
+            now = datetime.now(timezone.utc).isoformat()
+            return "".join(f"INSERT INTO ai_messages (user_id, role, content, created_at) VALUES ({user}, '{role}', '{text}', '{now}');"
+                           for user, role, text in rows)
+
+        history_setup = ai_rows((admin, "user", "Ține minte: culoarea mea e verde"), (admin, "assistant", "Am reținut."),
+                                (member, "user", "mesaj al membrului"))
+        many = ai_rows(*[(admin, "user" if i % 2 == 0 else "assistant", f"mesaj {i}") for i in range(14)])
+
+        def ai_case(label, method, path, body=None, cookie=A, setup=None):
+            results = []
+            for port in (python_port, rust_port):
+                FakeRpc.calls.clear()
+                snapshot_ai = sqlite3.connect(":memory:")
+                sqlite3.connect(db_path).backup(snapshot_ai)
+                activity = db_path.parent / "ai" / "last-activity"
+                activity.unlink(missing_ok=True)
+                if setup:
+                    connection = sqlite3.connect(db_path)
+                    connection.executescript(setup)
+                    connection.close()
+                reply = request(port, path, cookie, method, body)
+                results.append((reply, dump(), list(FakeRpc.calls)))
+                restore(snapshot_ai)
+                activity.unlink(missing_ok=True)
+            (p, p_db, p_calls), (r, r_db, r_calls) = results
+            problems = [f"{field}: {p[i]!r} != {r[i]!r}" for i, field in ((0, "cod"), (1, "tip"), (2, "Vary")) if p[i] != r[i]]
+            if (p[1] or "").startswith("application/json") and json.loads(p[5]) != json.loads(r[5]):
+                problems.append(f"corp: {p[5][:300]!r} != {r[5][:300]!r}")
+            for item in (p_db, r_db):
+                item.pop("hashes"), item.pop("tokens")
+            if p_db != r_db:
+                problems.append(f"baza de date: {[k for k in p_db if p_db[k] != r_db[k]]}")
+            if p_calls != r_calls:
+                problems.append(f"apeluri llama: {p_calls} != {r_calls}")
+            if bool(p[4]) != bool(r[4]):
+                problems.append(f"Set-Cookie: {p[4]!r} != {r[4]!r}")
+            print(f"{'identic' if not problems else 'DIFERIT':8} {p[0]} {label}")
+            for problem in problems:
+                print("         ", problem)
+                failures.append((label, path, problem))
+
+        chat = "/api/ai/chat"
+        for label, method, path, body, cookie, setup in (
+                ("AI istoric gol", "GET", "/api/ai/history", None, A, None),
+                ("AI istoric", "GET", "/api/ai/history", None, A, history_setup),
+                ("AI istoric membru", "GET", "/api/ai/history", None, M, history_setup),
+                ("AI ștergere istoric", "DELETE", "/api/ai/history", None, A, history_setup),
+                ("AI chat", "POST", chat, {"message": "  Salut, Ședință 😀 "}, A, history_setup),
+                ("AI chat istoric lung", "POST", chat, {"message": "ultimul"}, A, many),
+                ("AI chat gol", "POST", chat, {"message": "   "}, A, None),
+                ("AI chat prea lung", "POST", chat, {"message": "ă" * 2001}, A, None),
+                ("AI chat număr", "POST", chat, {"message": 5}, A, None),
+                ("AI chat eroare HTTP", "POST", chat, {"message": "eroare http"}, A, None),
+                ("AI chat fără choices", "POST", chat, {"message": "fără choices"}, A, None),
+                ("AI chat listă goală", "POST", chat, {"message": "listă goală"}, A, None),
+                ("AI chat membru", "POST", chat, {"message": "întrebare"}, M, None),
+                ("AI chat fără sesiune", "POST", chat, {"message": "x"}, None, None),
+                ("AI stare", "GET", "/api/ai/status", None, A, None)):
+            ai_case(label, method, path, body, cookie, setup)
+
         # Verificări web (etapa 7b): urmăriri inserate direct (crearea validează adresa prin DNS, în Python).
         def watcher_row(wid, name, enabled, created):
             return ("INSERT INTO web_watchers (id, name, url, mode, needle, interval_minutes, enabled, last_status,"
@@ -1074,6 +1161,8 @@ def main():
             print(f"DIFERIT  fără Flask încărcare: {status} != 201")
         for label, method, path, body, expected in (
                 ("descărcări", "GET", "/api/downloads", None, 200),
+                ("AI istoric", "GET", "/api/ai/history", None, 200),
+                ("AI chat", "POST", "/api/ai/chat", {"message": "fără Flask"}, 200),
                 ("contacte", "GET", "/api/messages/contacts", None, 200),
                 ("trimitere mesaj", "POST", f"/api/messages/conversations/{member}", {"content": "fără Flask"}, 201),
                 ("redare înregistrare", "GET", "/api/monitor/recordings/1", None, 200),
@@ -1100,6 +1189,7 @@ def main():
                 print(f"DIFERIT  fără Flask {label}: {status} != {expected}")
         print("Fără Flask: verificat")
     finally:
+        fake_llama.kill()
         for process in (python, rust):
             if process.poll() is None:
                 process.terminate()

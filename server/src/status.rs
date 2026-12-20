@@ -108,7 +108,8 @@ fn read(path: &Path) -> Option<String> {
 
 // ------------------------------------------------------------------ AI
 
-fn llama_pids() -> Vec<(u32, String)> {
+pub(crate) fn llama_pids() -> Vec<(u32, String)> {
+    let port = format!("--port {}", crate::ai::llama_port());
     let own = std::process::id();
     let mut found = Vec::new();
     let Ok(entries) = std::fs::read_dir("/proc") else {
@@ -127,7 +128,7 @@ fn llama_pids() -> Vec<(u32, String)> {
         // `pgrep -f 'llama-server.*--port 8081'`: comanda completă, cu spații între argumente.
         let command = String::from_utf8_lossy(&bytes).replace('\0', " ");
         if let Some(position) = command.find("llama-server") {
-            if command[position..].contains("--port 8081") {
+            if command[position..].contains(&port) {
                 found.push((pid, command));
             }
         }

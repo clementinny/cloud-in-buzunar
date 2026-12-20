@@ -1088,7 +1088,7 @@ pub(crate) async fn port_open(port: u16) -> bool {
 
 pub(crate) async fn ai_healthy() -> bool {
     let check = async {
-        let mut stream = TcpStream::connect(("127.0.0.1", 8081)).await.ok()?;
+        let mut stream = TcpStream::connect(("127.0.0.1", crate::ai::llama_port())).await.ok()?;
         stream
             .write_all(b"GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
             .await

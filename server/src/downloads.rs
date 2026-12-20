@@ -34,7 +34,7 @@ struct Reply {
     body: Vec<u8>,
 }
 
-fn decode_chunked(mut data: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn decode_chunked(mut data: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     loop {
         let line_end = data.windows(2).position(|w| w == b"\r\n")?;
@@ -164,7 +164,7 @@ async fn transmission(method: &str, params: Value) -> Result<Value, String> {
     Err("Transmission session could not be established".into())
 }
 
-fn truthy(value: &Value) -> bool {
+pub(crate) fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(b) => *b,
