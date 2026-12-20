@@ -1,3 +1,4 @@
+mod admin_archives;
 mod agent;
 mod ai;
 mod auth;
@@ -151,6 +152,13 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     // Etapa 4a: listări, descărcări și linkuri publice; `Err` întoarce cererea pentru Python.
     if let Some(files) = &s.files {
         match files::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
+    // Etapa 7d: backup și migrare, partea de citire (liste, descărcări).
+    if let Some(files) = &s.files {
+        match admin_archives::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }

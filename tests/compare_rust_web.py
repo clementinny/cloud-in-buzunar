@@ -781,6 +781,66 @@ def main():
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
 
+        # Backup și migrare (etapa 7d): arhive de test construite cu tarfile.
+        import io
+        import tarfile
+
+        def make_archive(path, members, mtime):
+            with tarfile.open(path, "w:gz") as archive:
+                for name, data in members:
+                    info = tarfile.TarInfo(name)
+                    if data is None:
+                        info.type = tarfile.DIRTYPE
+                        archive.addfile(info)
+                    else:
+                        info.size = len(data)
+                        archive.addfile(info, io.BytesIO(data))
+            os.utime(path, (mtime, mtime))
+
+        backups_dir = db_path.parent / "backups"
+        backups_dir.mkdir(exist_ok=True)
+        manifest_good = json.dumps({"created_at": "2026-12-01T01:30:00+00:00", "uploads_included": True,
+                           "message_encryption_key_included": 1}).encode()
+        make_archive(backups_dir / "cloud-in-buzunar-20261201T013000000000Z.tar.gz",
+                     [("database.sqlite3", b"x" * 5000), ("manifest.json", manifest_good)], 1_765_000_000)
+        make_archive(backups_dir / "cloud-in-buzunar-20261202T013000000000Z.tar.gz",
+                     [("manifest.json", b'{"created_at": "vechi"}'), ("manifest.json", b'{"uploads_included": 0}')], 1_765_100_000)
+        make_archive(backups_dir / "cloud-in-buzunar-20261203T013000000000Z.tar.gz", [("manifest.json", b"nu e json")], 1_765_200_000)
+        make_archive(backups_dir / "cloud-in-buzunar-20261204T013000000000Z.tar.gz", [("altceva.txt", b"x")], 1_765_300_000)
+        make_archive(backups_dir / "cloud-in-buzunar-20261205T013000000000Z.tar.gz", [("manifest.json", None)], 1_765_400_000)
+        (backups_dir / "cloud-in-buzunar-20261201T013000000000Z.tar.gz.sha256").write_text("abc  x\n")
+        (backups_dir / "before-ai-memory.sqlite3").write_bytes(b"x")
+        migrations_dir = Path(home) / "cloud-in-buzunar-migrations"
+        migrations_dir.mkdir(exist_ok=True)
+        first, second = "cloud-in-buzunar-migration-20260912T155030Z.tar.gz", "cloud-in-buzunar-migration-20261001T101010Z.tar.gz"
+        make_archive(migrations_dir / first, [("manifest.json", b"{}"), ("date.bin", bytes(range(256)) * 50)], 1_760_000_000)
+        make_archive(migrations_dir / second, [("manifest.json", b"{}")], 1_761_000_000)
+        digest = hashlib.sha256((migrations_dir / first).read_bytes()).hexdigest().upper()
+        (migrations_dir / f"{first}.sha256").write_text(f"{digest}  {first}\n")
+        (migrations_dir / f"{second}.sha256").write_text(f"{digest}  alt-nume.tar.gz\n")
+        (migrations_dir / "cloud-in-buzunar-migration-20261101T000000Z.tar.gz").symlink_to(migrations_dir / first)
+        (migrations_dir / "cloud-in-buzunar-migration-gresit.tar.gz").write_bytes(b"x")
+        corrupt = backups_dir / "cloud-in-buzunar-20261206T013000000000Z.tar.gz"
+        corrupt.write_bytes(b"\x1f\x8b corupt")
+        compare("backup arhivă coruptă (Python dă 500)", "/api/admin/backups", A)
+        corrupt.unlink()
+        for label, path, cookie, extra in (
+                ("backup listă", "/api/admin/backups", A, None),
+                ("backup membru", "/api/admin/backups", M, None),
+                ("migrări listă", "/api/admin/migrations", A, None),
+                ("migrare descărcare", f"/api/admin/migrations/{first}/download", A, None),
+                ("migrare Range", f"/api/admin/migrations/{first}/download", A, {"Range": "bytes=10-109"}),
+                ("migrare checksum", f"/api/admin/migrations/{first}/checksum", A, None),
+                ("migrare checksum alt nume", f"/api/admin/migrations/{second}/checksum", A, None),
+                ("migrare legătură", "/api/admin/migrations/cloud-in-buzunar-migration-20261101T000000Z.tar.gz/download", A, None),
+                ("migrare nume invalid", "/api/admin/migrations/x.tar.gz/download", A, None),
+                ("migrare lipsă", "/api/admin/migrations/cloud-in-buzunar-migration-20200101T000000Z.tar.gz/download", A, None),
+                ("migrare checksum lipsă", "/api/admin/migrations/cloud-in-buzunar-migration-20200101T000000Z.tar.gz/checksum", A, None),
+                ("migrare membru", f"/api/admin/migrations/{first}/download", M, None)):
+            compare(label, path, cookie, extra)
+        (migrations_dir / f"{second}.sha256").unlink()
+        compare("migrare fără checksum", f"/api/admin/migrations/{second}/checksum", A)
+
         # AI (etapa 7c), cu llama-server fals.
         def ai_rows(*rows):
             now = datetime.now(timezone.utc).isoformat()
@@ -1162,6 +1222,8 @@ def main():
         for label, method, path, body, expected in (
                 ("descărcări", "GET", "/api/downloads", None, 200),
                 ("AI istoric", "GET", "/api/ai/history", None, 200),
+                ("backup listă", "GET", "/api/admin/backups", None, 200),
+                ("migrare descărcare", "GET", "/api/admin/migrations/cloud-in-buzunar-migration-20260912T155030Z.tar.gz/download", None, 200),
                 ("AI chat", "POST", "/api/ai/chat", {"message": "fără Flask"}, 200),
                 ("contacte", "GET", "/api/messages/contacts", None, 200),
                 ("trimitere mesaj", "POST", f"/api/messages/conversations/{member}", {"content": "fără Flask"}, 201),

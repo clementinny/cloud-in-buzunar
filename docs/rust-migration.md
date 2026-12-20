@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7c).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7d).
 
 ## Reguli
 
@@ -21,7 +21,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decem
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
 | 6 | Media cu upload reluabil, aria2, Transmission | gata (6a media, 6b descărcări); adăugarea descărcărilor și pornirea/oprirea Transmission rămân în Python |
-| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | 7a mesaje, 7b verificări web, 7c AI gata; urmează backup și migrare |
+| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | gata (7a mesaje, 7b verificări web, 7c AI, 7d backup și migrare, partea de citire) |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
 
 Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust are acum `main.rs`, `device.rs` și `agent.rs` (agentul periodic, cu teste).
@@ -458,3 +458,24 @@ Cu Flask oprit, istoricul și chatul răspund prin Rust.
 Pe A70, istoricul celor 3 utilizatori și starea AI sunt identice cu Python. Chatul nu a fost încercat live: modelul era oprit, iar cererea l-ar fi pornit.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa7c-*`.
+
+## Rezultatele etapei 7d: backup și migrare (citire)
+
+`server/src/admin_archives.rs` servește, pentru administrator:
+- `GET /api/admin/backups`: lista backup-urilor din `backups/`, cu `manifest.json` citit din fiecare arhivă `.tar.gz` (`flate2` + `tar`). Ca `tarfile.getmember`, contează ultimul membru cu acest nume;
+- `GET /api/admin/migrations`: lista arhivelor din `~/cloud-in-buzunar-migrations`, cu checksumul din `.sha256`;
+- `GET /api/admin/migrations/<nume>/download` și `/checksum`: descărcare în flux, cu `Range` și aceleași antete ca `send_file`, plus `Cache-Control: no-store`. O arhivă de până la 8 GB nu mai ține ocupat un fir Gunicorn.
+
+**Rămân în Python:** verificarea și restaurarea backup-urilor, exportul, importul și restaurarea migrărilor. Acestea rulează `scripts/cloud-migrate.py`, înlocuiesc baza de date, opresc watchdog-ul și repornesc Gunicorn.
+
+**Eroare veche în Python, păstrată ca atare:** dacă în `backups/` există o arhivă gzip coruptă, `get_backup_records` ridică `EOFError`, pe care codul nu o prinde, și toată lista dă 500. Rust trimite la Python orice arhivă care nu poate fi citită, ca rezultatul să fie identic. Arhivele valide, inclusiv cele cu manifest lipsă, director sau JSON invalid (marcate `manifest_invalid`), sunt servite de Rust. Corectarea erorii (`manifest_invalid` și pentru arhive corupte) poate fi făcută la etapa 8.
+
+**Verificare:** 14 scenarii noi (449 în total, toate identice):
+- backup: listă (manifest valid, manifest dublat, JSON invalid, manifest lipsă, manifest-director, checksum), membru, arhivă coruptă;
+- migrări: listă (checksum valid, checksum pentru alt nume, legătură simbolică, nume invalid), descărcare, `Range`, checksum, checksum lipsă, legătură, nume invalid, arhivă lipsă, membru.
+
+Cu Flask oprit, lista backup-urilor și descărcarea migrării răspund prin Rust.
+
+Pe A70, cu arhivele reale (3 backup-uri de ~24 MB și o migrare), listele, descărcarea și checksumul sunt identice cu Python.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa7d-*`.
