@@ -14,6 +14,10 @@ HOST_NAME=""
 ADDITIONAL_HOSTS=()
 HTTPS_PORT=8443
 UPSTREAM="127.0.0.1:8080"
+RUST_SERVER=false
+if grep -qs '^RUST_SERVER=true$' "$PROXY_CONFIG"; then
+    RUST_SERVER=true
+fi
 TLS_MODE="internal"
 CERT_FILE=""
 KEY_FILE=""
@@ -33,6 +37,8 @@ Opțiuni:
   --additional-host NUME  Adresă HTTPS suplimentară; opțiunea poate fi repetată
   --port PORT             Port HTTPS local (implicit: 8443)
   --upstream HOST:PORT    Serverul web intern (implicit: 127.0.0.1:8080)
+  --rust                  Rust pe 127.0.0.1:8082, cu API-ul Python de rezervă
+  --python-only           Folosește direct API-ul Python
   --mode MOD              internal, automatic sau certificate (implicit: internal)
   --cert FIȘIER           Certificat PEM pentru modul certificate
   --key FIȘIER            Cheie privată PEM pentru modul certificate
@@ -88,8 +94,11 @@ while [ "$#" -gt 0 ]; do
         --upstream)
             [ "$#" -ge 2 ] || die "--upstream necesită o valoare."
             UPSTREAM="$2"
+            RUST_SERVER=false
             shift 2
             ;;
+        --rust) RUST_SERVER=true; shift ;;
+        --python-only) RUST_SERVER=false; shift ;;
         --mode)
             [ "$#" -ge 2 ] || die "--mode necesită o valoare."
             TLS_MODE="$2"
@@ -124,6 +133,10 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ -n "$HOST_NAME" ] || die "lipsește --host."
+if [ "$RUST_SERVER" = true ]; then
+    [ "$UPSTREAM" = "127.0.0.1:8080" ] || die "Rust necesită API-ul local pe 8080."
+    [ -x "$PROJECT_DIR/server/target/release/cloud-server" ] || die "Compilează mai întâi serverul Rust."
+fi
 
 validate_host() {
     case "$1" in
@@ -156,6 +169,11 @@ UPSTREAM_PORT="${UPSTREAM##*:}"
 case "$TLS_MODE" in
     internal)
         TLS_DIRECTIVE='    tls internal'
+        # A local IP certificate is needed even when Wi-Fi is down. Clients
+        # connecting to an IP literal may omit SNI, so --connect-to won't work.
+        if [[ " $HOST_NAME ${ADDITIONAL_HOSTS[*]} " != *" 127.0.0.1 "* ]]; then
+            ADDITIONAL_HOSTS+=("127.0.0.1")
+        fi
         ;;
     automatic)
         TLS_DIRECTIVE=''
@@ -200,10 +218,15 @@ trap 'rm -f "$TEMP_CADDYFILE"' EXIT INT TERM
     printf ' {\n'
     [ -n "$TLS_DIRECTIVE" ] && printf '%s\n' "$TLS_DIRECTIVE"
     printf '    encode zstd gzip\n'
-    printf '    reverse_proxy http://%s {\n' "$UPSTREAM"
-    printf '        health_uri /api/health\n'
-    printf '        health_interval 30s\n'
-    printf '        health_timeout 5s\n'
+    if [ "$RUST_SERVER" = true ]; then
+        printf '    reverse_proxy http://127.0.0.1:8082 http://%s {\n' "$UPSTREAM"
+        printf '        lb_policy first\n'
+        printf '        fail_duration 5s\n'
+        printf '        lb_try_duration 2s\n'
+        printf '        lb_try_interval 100ms\n'
+    else
+        printf '    reverse_proxy http://%s {\n' "$UPSTREAM"
+    fi
     printf '    }\n'
     printf '    header {\n'
     printf '        X-Content-Type-Options "nosniff"\n'
@@ -232,6 +255,7 @@ chmod 600 "$CADDYFILE"
     printf 'HTTPS_PORT=%q\n' "$HTTPS_PORT"
     printf 'HTTPS_MODE=%q\n' "$TLS_MODE"
     printf 'HTTPS_UPSTREAM=%q\n' "$UPSTREAM"
+    printf 'RUST_SERVER=%q\n' "$RUST_SERVER"
 } > "$PROXY_CONFIG"
 chmod 600 "$PROXY_CONFIG"
 
@@ -259,5 +283,8 @@ if [ "$TLS_MODE" = internal ]; then
 fi
 
 if [ "$START_AFTER" = true ]; then
+    if [ "$RUST_SERVER" = true ]; then
+        bash "$PROJECT_DIR/scripts/cloud-services.sh" rust-start
+    fi
     exec bash "$PROJECT_DIR/scripts/cloud-https.sh" restart
 fi

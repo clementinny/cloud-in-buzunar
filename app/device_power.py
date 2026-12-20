@@ -14,8 +14,8 @@ charge_counter charge_full charge_full_design energy_full \
 energy_full_design cycle_count technology; do
     path="$base/$name"
     if [ -r "$path" ]; then
-        value=$(cat "$path" 2>/dev/null)
-        [ -n "$value" ] && printf '%s=%s\n' "$name" "$value"
+        value=; read -r value 2>/dev/null < "$path"
+        [ -n "$value" ] && echo "$name=$value"
     fi
 done
 for item in \
@@ -24,8 +24,8 @@ for item in \
     driver=${item%%:*}
     path=${item#*:}
     if [ -r "$path" ]; then
-        value=$(cat "$path" 2>/dev/null)
-        [ -n "$value" ] && printf 'limit_%s=%s\n' "$driver" "$value"
+        value=; read -r value 2>/dev/null < "$path"
+        [ -n "$value" ] && echo "limit_$driver=$value"
     fi
 done
 power_source_seen=false
@@ -38,35 +38,54 @@ for item in \
     path=${item#*:}
     if [ -r "$path" ]; then
         power_source_seen=true
-        value=$(cat "$path" 2>/dev/null)
+        value=; read -r value 2>/dev/null < "$path"
         if [ "$value" = 1 ]; then
-            printf 'plugged=%s\n' "$source_name"
+            echo "plugged=$source_name"
             power_source_online=true
             break
         fi
     fi
 done
 if [ "$power_source_seen" = true ] && [ "$power_source_online" = false ]; then
-    printf '%s\n' 'plugged=UNPLUGGED'
+    echo 'plugged=UNPLUGGED'
+fi
+for item in usb ac wireless; do
+    if [ "$(cat /sys/class/power_supply/$item/present 2>/dev/null)" = 1 ]; then
+        echo 'charger_present=1'
+        break
+    fi
+done
+acc_config=/data/adb/vr25/acc-data/config.txt
+if [ -r "$acc_config" ] && pgrep -f '[a]ccd' >/dev/null 2>&1; then
+    while read -r line; do
+        case "$line" in
+            'capacity=('*)
+                line=${line#"capacity=("}
+                echo "acc_capacity=${line%%")"*}"
+                break
+                ;;
+        esac
+    done < "$acc_config"
 fi
 """.strip()
 BATTERY_ROOT_COMMAND = BATTERY_ROOT_COMMAND_BODY + "\nexit 0"
 THERMAL_ROOT_COMMAND_BODY = """
 for zone in /sys/class/thermal/thermal_zone*; do
     [ -d "$zone" ] || continue
-    type=$(cat "$zone/type" 2>/dev/null)
-    temp=$(cat "$zone/temp" 2>/dev/null)
+    type=; temp=
+    read -r type 2>/dev/null < "$zone/type"
+    read -r temp 2>/dev/null < "$zone/temp"
     [ -n "$type" ] && [ -n "$temp" ] \
-        && printf 'sensor|%s|%s\n' "$type" "$temp"
+        && echo "sensor|$type|$temp"
 done
 """.strip()
 THERMAL_ROOT_COMMAND = THERMAL_ROOT_COMMAND_BODY + "\nexit 0"
 POWER_ROOT_COMMAND = f"""
-printf '%s\n' '__CLOUD_BATTERY__'
+echo '__CLOUD_BATTERY__'
 {BATTERY_ROOT_COMMAND_BODY}
-printf '%s\n' '__CLOUD_THERMAL__'
+echo '__CLOUD_THERMAL__'
 {THERMAL_ROOT_COMMAND_BODY}
-printf '%s\n' '__CLOUD_THERMAL_SERVICE__'
+echo '__CLOUD_THERMAL_SERVICE__'
 dumpsys thermalservice 2>/dev/null || true
 exit 0
 """.strip()
@@ -322,8 +341,24 @@ def collect_battery_health(root_output=None, root_available=None):
         }
         break
 
+    # ACC oprește încărcarea prin kernel: `online` devine 0, dar încărcătorul
+    # rămâne prezent fizic (`present`), cu pragurile de pauză/reluare din ACC.
+    acc_capacity = None
+    raw_acc = values.get("acc_capacity", "").split()
+
+    if len(raw_acc) >= 4:
+        try:
+            acc_capacity = {
+                "resume_percent": int(raw_acc[2]),
+                "pause_percent": int(raw_acc[3]),
+            }
+        except ValueError:
+            acc_capacity = None
+
     return {
         "available": bool(values or termux),
+        "charger_present": values.get("charger_present") == "1",
+        "acc_capacity": acc_capacity,
         "root_available": root_available,
         "percentage": int(percentage) if percentage is not None else None,
         "temperature_c": temperature,

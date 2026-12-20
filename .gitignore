@@ -1,4 +1,5 @@
 .venv/
+server/target/
 __pycache__/
 *.pyc
 .env

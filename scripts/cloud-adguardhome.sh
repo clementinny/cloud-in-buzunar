@@ -86,6 +86,11 @@ ensure_dns_redirect() {
         || die "Comanda su lipsește; redirecționarea DNS necesită root."
 
     local root_script
+    local own_uid
+    own_uid="$(id -u)"
+    # PREROUTING: clienții LAN. OUTPUT pe lo: cererile chiar ale telefonului
+    # către propria adresă (Android, Tailscale MagicDNS). UID-ul AdGuard este
+    # exclus ca să nu existe buclă.
     root_script="
 set -e
 for firewall in iptables ip6tables; do
@@ -93,6 +98,9 @@ for firewall in iptables ip6tables; do
     for protocol in udp tcp; do
         if ! \"\$firewall\" -t nat -C PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; then
             \"\$firewall\" -t nat -I PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT
+        fi
+        if ! \"\$firewall\" -t nat -C OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; then
+            \"\$firewall\" -t nat -A OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT
         fi
     done
 done
@@ -106,12 +114,17 @@ remove_dns_redirect() {
     command -v su >/dev/null 2>&1 || return 0
 
     local root_script
+    local own_uid
+    own_uid="$(id -u)"
     root_script="
 for firewall in iptables ip6tables; do
     command -v \"\$firewall\" >/dev/null 2>&1 || continue
     for protocol in udp tcp; do
         while \"\$firewall\" -t nat -C PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; do
             \"\$firewall\" -t nat -D PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT || break
+        done
+        while \"\$firewall\" -t nat -C OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; do
+            \"\$firewall\" -t nat -D OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT || break
         done
     done
 done
@@ -336,6 +349,8 @@ status_service() {
 firewall_status() {
     load_config
     local root_script
+    local own_uid
+    own_uid="$(id -u)"
     root_script="
 missing=false
 for firewall in iptables ip6tables; do
@@ -351,6 +366,12 @@ for firewall in iptables ip6tables; do
             echo \"Redirecționare DNS \$family \$protocol 53 -> $ADGUARD_DNS_PORT: activă\"
         else
             echo \"Redirecționare DNS \$family \$protocol 53 -> $ADGUARD_DNS_PORT: lipsește\"
+            missing=true
+        fi
+        if \"\$firewall\" -t nat -C OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; then
+            echo \"Redirecționare DNS locală \$family \$protocol 53 -> $ADGUARD_DNS_PORT: activă\"
+        else
+            echo \"Redirecționare DNS locală \$family \$protocol 53 -> $ADGUARD_DNS_PORT: lipsește\"
             missing=true
         fi
     done

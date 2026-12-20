@@ -74,6 +74,23 @@ class WatchdogScriptTests(unittest.TestCase):
         self.assertIn('if [ "$START_AI" != true ]', self.script)
         self.assertIn("-m app.ai_runtime idle-check", self.script)
 
+    def test_idle_check_skips_python_without_llama_server(self):
+        idle_check = self.script.split("run_ai_idle_check() {", 1)[1].split("}", 1)[0]
+        self.assertIn(
+            "process_matches 'llama-server.*--port 8081' || return 0",
+            idle_check,
+        )
+
+    def test_python_thermal_check_is_fallback_for_rust_agent(self):
+        self.assertIn(
+            "rust_agent_is_fresh || run_thermal_guardian_check",
+            self.script,
+        )
+        fresh = self.script.split("rust_agent_is_fresh() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('[ "$RUST_AGENT" = true ] && rust_enabled || return 1', fresh)
+        self.assertIn("RUST_AGENT_STALE_SECONDS:-150", fresh)
+        self.assertIn('CLOUD_RUST_AGENT="$RUST_AGENT"', self.script)
+
 
 if __name__ == "__main__":
     unittest.main()

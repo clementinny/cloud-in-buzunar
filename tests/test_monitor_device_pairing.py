@@ -27,6 +27,9 @@ class MonitorDevicePairingTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        from app.monitor import SPEECH_ANALYSIS_QUEUE
+
+        SPEECH_ANALYSIS_QUEUE.join()
         cls.temporary_home.cleanup()
 
     def test_single_use_pairing_code_authorizes_native_source(self):
@@ -114,7 +117,7 @@ class MonitorDevicePairingTest(unittest.TestCase):
             "/api/monitor/recordings/control",
             json={
                 "mode": "audio",
-                "retention_hours": 48,
+                "retention_hours": 120,
                 "camera_facing": "environment",
             },
         )
@@ -123,6 +126,7 @@ class MonitorDevicePairingTest(unittest.TestCase):
             recording_response.get_json()["desired_mode"],
             "audio",
         )
+        self.assertEqual(recording_response.get_json()["retention_hours"], 120)
 
         recording_poll = device_client.post(
             "/api/monitor/source/poll",
@@ -308,6 +312,56 @@ class MonitorDevicePairingTest(unittest.TestCase):
         finally:
             source_path.unlink(missing_ok=True)
             cached_path.unlink(missing_ok=True)
+
+    def test_speaker_requires_a_paired_source_and_stops_cleanly(self):
+        admin = self.app.test_client()
+        self.assertEqual(admin.post("/api/auth/login", json={
+            "username": "monitor-admin",
+            "password": "correct-horse-battery",
+        }).status_code, 200)
+        device = self.app.test_client()
+        control = {"state": "live", "speaker_only": True}
+        self.assertEqual(device.post("/api/monitor/control", json=control).status_code, 401)
+        code = admin.post("/api/monitor/devices/pairing-code").get_json()["code"]
+        token = device.post("/api/monitor/devices/pair", json={
+            "code": code,
+            "device_name": "A70",
+        }).get_json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        source_id = "speaker-source-test-device"
+        arm = {"source_id": source_id, "camera_facing": "environment"}
+        self.assertEqual(device.post(
+            "/api/monitor/source/arm", headers=headers, json=arm,
+        ).status_code, 201)
+        self.assertEqual(admin.post("/api/monitor/control", json=control).status_code, 409)
+        self.assertEqual(device.post(
+            "/api/monitor/source/arm", headers=headers,
+            json={**arm, "speaker_supported": True},
+        ).status_code, 201)
+        self.assertEqual(admin.post("/api/monitor/control", json=control).status_code, 200)
+        status = admin.get("/api/monitor/status").get_json()
+        self.assertTrue(status["speaker_only"])
+        self.assertTrue(status["speaker_supported"])
+        self.assertEqual(admin.post(
+            "/api/monitor/control", json={"state": "live"},
+        ).status_code, 409)
+        poll = device.post("/api/monitor/source/poll", headers=headers, json={
+            "source_id": source_id, "actual_state": "armed",
+        }).get_json()
+        self.assertTrue(poll["speaker_only"])
+        session_id = "speaker-live-test-session"
+        self.assertEqual(device.post("/api/monitor/offer", headers=headers, json={
+            "session_id": session_id,
+            "offer": {"type": "offer", "sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\n"},
+        }).status_code, 201)
+        stopped = device.delete(
+            f"/api/monitor/session/{session_id}?speaker_source_id={source_id}",
+            headers=headers,
+        ).get_json()
+        self.assertTrue(stopped["stopped"])
+        status = admin.get("/api/monitor/status").get_json()
+        self.assertFalse(status["speaker_only"])
+        self.assertEqual(status["desired_state"], "armed")
 
 
 if __name__ == "__main__":

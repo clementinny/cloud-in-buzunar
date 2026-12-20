@@ -14,6 +14,10 @@ const connectButton = document.querySelector(
 const stopSourceButton = document.querySelector(
     "#stop-source-button",
 );
+const startSpeakerButton = document.querySelector("#start-speaker-button");
+const speakerMicButton = document.querySelector("#speaker-mic-button");
+const speakerFileButton = document.querySelector("#speaker-file-button");
+const speakerFileInput = document.querySelector("#speaker-file-input");
 const remoteVideo = document.querySelector("#remote-video");
 const placeholder = document.querySelector(
     "#monitor-placeholder",
@@ -54,6 +58,8 @@ let connectedSessionId = null;
 let refreshTimer = null;
 let viewerHeartbeatTimer = null;
 let connectWhenReady = false;
+let speakerSender = null;
+let outgoingAudio = null;
 let cameraSelectionInitialized = false;
 let recordingSelectionInitialized = false;
 let recordingsTimer = null;
@@ -64,9 +70,11 @@ let browserRecordingStartedAt = null;
 let browserRecordingMode = "off";
 let browserRecordingTimer = null;
 let browserRecordingStopPromise = null;
+let renderedRecordingsKey = null;
 const recordingObjectUrls = new Set();
 
 const browserRecordingSegmentMilliseconds = 10 * 60 * 1000;
+const browserRecordingVideoBitrate = 900_000;
 
 
 async function readJsonResponse(response) {
@@ -261,7 +269,7 @@ function renderRecordingControls(data) {
         recordingSelectionInitialized = true;
     }
 
-    if (data.active && settings.desired_mode !== "off") {
+    if (data.active && !data.speaker_only && settings.desired_mode !== "off") {
         recordingStatus.textContent = settings.desired_mode === "audio"
             ? "LIVE · sunetul transmis este arhivat în browser"
             : "LIVE · transmisia video și audio este arhivată în browser";
@@ -473,7 +481,11 @@ async function loadRecordings({skipWhilePlaying = false} = {}) {
     const label = data.count === 1 ? "înregistrare" : "înregistrări";
     recordingCount.textContent = `${data.count} ${label}`;
     recordingStorage.textContent = `${formatBytes(data.size_bytes)} ocupați`;
-    renderRecordings(data.recordings);
+    const recordingsKey = JSON.stringify(data.recordings);
+    if (recordingsKey !== renderedRecordingsKey) {
+        renderRecordings(data.recordings);
+        renderedRecordingsKey = recordingsKey;
+    }
 }
 
 
@@ -563,7 +575,7 @@ function maybeStartBrowserRecording() {
     const mimeType = browserRecordingMimeType(recordingArchiveMode);
     const options = recordingArchiveMode === "video"
         ? {
-            videoBitsPerSecond: 600000,
+            videoBitsPerSecond: browserRecordingVideoBitrate,
             audioBitsPerSecond: 24000,
         }
         : {audioBitsPerSecond: 24000};
@@ -704,6 +716,105 @@ function waitForIceGatheringComplete(connection) {
 }
 
 
+function updateSpeakerControls() {
+    const ready = speakerSender && peerConnection?.connectionState === "connected";
+    speakerMicButton.hidden = !ready;
+    speakerFileButton.hidden = !ready;
+    speakerMicButton.disabled = !ready || outgoingAudio?.kind === "file";
+    speakerFileButton.disabled = !ready || Boolean(outgoingAudio);
+    speakerMicButton.textContent = outgoingAudio?.kind === "mic"
+        ? "Oprește microfonul meu"
+        : "Pornește microfonul meu";
+}
+
+
+function stopOutgoingAudio() {
+    const audio = outgoingAudio;
+    if (!audio) {
+        return;
+    }
+
+    outgoingAudio = null;
+    audio.track?.stop();
+    audio.context?.close().catch(() => {});
+    updateSpeakerControls();
+}
+
+
+async function sendSpeakerAudio(kind, file = null) {
+    if (!speakerSender || peerConnection?.connectionState !== "connected") {
+        return;
+    }
+    if (outgoingAudio) {
+        if (kind === "mic" && outgoingAudio.kind === "mic") {
+            stopOutgoingAudio();
+        }
+        return;
+    }
+
+    const sender = speakerSender;
+    const audio = {kind};
+    outgoingAudio = audio;
+    updateSpeakerControls();
+    try {
+        if (kind === "mic") {
+            if (!navigator.mediaDevices?.getUserMedia) {
+                throw new Error("Deschide pagina prin HTTPS pentru a folosi microfonul.");
+            }
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: {echoCancellation: true, noiseSuppression: true},
+            });
+            audio.track = stream.getAudioTracks()[0];
+            if (!audio.track) {
+                throw new Error("Microfonul nu a furnizat o pistă audio.");
+            }
+            audio.track.addEventListener("ended", () => {
+                if (outgoingAudio === audio) {
+                    stopOutgoingAudio();
+                }
+            });
+        } else {
+            if (!file || file.size > 10 * 1024 * 1024) {
+                throw new Error("Alege un fișier audio de cel mult 10 MB.");
+            }
+            audio.context = new AudioContext();
+            await audio.context.resume();
+            const decoded = await audio.context.decodeAudioData(await file.arrayBuffer());
+            if (decoded.duration > 60) {
+                throw new Error("Alege un sunet de cel mult 60 de secunde.");
+            }
+            const destination = audio.context.createMediaStreamDestination();
+            destination.channelCount = 1;
+            audio.track = destination.stream.getAudioTracks()[0];
+            audio.bufferSource = audio.context.createBufferSource();
+            audio.bufferSource.buffer = decoded;
+            audio.bufferSource.connect(destination);
+            audio.bufferSource.onended = () => {
+                window.setTimeout(() => {
+                    if (outgoingAudio === audio) {
+                        stopOutgoingAudio();
+                    }
+                }, 300);
+            };
+        }
+
+        if (outgoingAudio !== audio || speakerSender !== sender) {
+            audio.track.stop();
+            return;
+        }
+        await sender.replaceTrack(audio.track);
+        if (outgoingAudio === audio) {
+            audio.bufferSource?.start();
+        }
+    } catch (error) {
+        if (outgoingAudio === audio) {
+            stopOutgoingAudio();
+            showError(error.message);
+        }
+    }
+}
+
+
 function closeViewerConnection(message = null) {
     stopBrowserRecordingSegment().catch((error) => {
         showError(error.message);
@@ -713,6 +824,10 @@ function closeViewerConnection(message = null) {
         window.clearInterval(viewerHeartbeatTimer);
         viewerHeartbeatTimer = null;
     }
+
+    stopOutgoingAudio();
+    speakerSender = null;
+    updateSpeakerControls();
 
     if (peerConnection) {
         peerConnection.close();
@@ -766,10 +881,12 @@ function updateConnectionState() {
     }
 
     const state = peerConnection.connectionState;
+    updateSpeakerControls();
 
     if (state === "connected") {
         connectionStatus.textContent =
-            "Conectat direct la camera telefonului.";
+            speakerSender ? "Difuzor A70 conectat." :
+                "Conectat direct la camera telefonului.";
         liveBadge.hidden = false;
         maybeStartBrowserRecording();
         return;
@@ -781,9 +898,15 @@ function updateConnectionState() {
     }
 
     if (["failed", "disconnected", "closed"].includes(state)) {
+        const stoppingSpeaker = Boolean(speakerSender);
         closeViewerConnection(
             "Conexiunea cu sursa s-a încheiat.",
         );
+        if (stoppingSpeaker) {
+            availableSession = null;
+            connectButton.disabled = true;
+            setRemoteCaptureState("armed").catch(() => {});
+        }
     }
 }
 
@@ -807,10 +930,17 @@ async function connectToSource() {
 
     connection.addEventListener(
         "connectionstatechange",
-        updateConnectionState,
+        () => {
+            if (peerConnection === connection) {
+                updateConnectionState();
+            }
+        },
     );
 
     connection.addEventListener("track", (event) => {
+        if (peerConnection !== connection || requestedSession.speaker_only) {
+            return;
+        }
         const currentStream = (
             remoteVideo.srcObject
             ?? new MediaStream()
@@ -836,10 +966,27 @@ async function connectToSource() {
         await connection.setRemoteDescription(
             requestedSession.offer,
         );
+        if (peerConnection !== connection) {
+            return;
+        }
+
+        if (requestedSession.speaker_only) {
+            const audio = connection.getTransceivers().find(
+                (transceiver) => transceiver.receiver.track.kind === "audio",
+            );
+            if (!audio) {
+                throw new Error("Aplicația A70 nu a oferit o conexiune audio.");
+            }
+            audio.direction = "sendonly";
+            speakerSender = audio.sender;
+        }
 
         const answer = await connection.createAnswer();
         await connection.setLocalDescription(answer);
         await waitForIceGatheringComplete(connection);
+        if (peerConnection !== connection) {
+            return;
+        }
 
         const response = await fetch("/api/monitor/answer", {
             method: "POST",
@@ -853,6 +1000,9 @@ async function connectToSource() {
         });
 
         await readJsonResponse(response);
+        if (peerConnection !== connection) {
+            return;
+        }
         connectWhenReady = false;
         connectionStatus.textContent =
             "Răspuns trimis. Se așteaptă fluxul...";
@@ -863,6 +1013,9 @@ async function connectToSource() {
             });
         }, 3000);
     } catch (error) {
+        if (peerConnection !== connection) {
+            return;
+        }
         closeViewerConnection(
             "Conexiunea nu a putut fi stabilită.",
         );
@@ -876,6 +1029,11 @@ async function loadMonitorStatus() {
     const data = await readJsonResponse(response);
 
     sourceIsArmed = data.armed;
+    startSpeakerButton.disabled = !data.armed
+        || !data.speaker_supported || data.desired_state !== "armed"
+        || data.source_state !== "armed" || connectWhenReady;
+    stopSourceButton.textContent = data.speaker_only
+        ? "Oprește difuzorul" : "Oprește camera și microfonul";
     renderRecordingControls(data);
 
     if (!data.armed) {
@@ -921,7 +1079,8 @@ async function loadMonitorStatus() {
         && !data.active
     ) {
         monitorStatus.textContent =
-            `Sursă armată de ${ownerName} · camera pornește...`;
+            data.speaker_only ? "Difuzorul pornește..." :
+                `Sursă armată de ${ownerName} · camera pornește...`;
         startRemoteButton.disabled = true;
         stopSourceButton.disabled = false;
         cameraFacingSelect.disabled = true;
@@ -933,6 +1092,7 @@ async function loadMonitorStatus() {
         cameraFacingSelect.disabled = false;
         connectButton.disabled = true;
         availableSession = null;
+        connectWhenReady = false;
 
         if (peerConnection) {
             closeViewerConnection(
@@ -960,7 +1120,15 @@ async function loadMonitorStatus() {
 
     availableSession = data;
     monitorStatus.textContent =
-        `Camera este activă · pornită de ${ownerName}`;
+        data.speaker_only ? "Difuzorul A70 este activ" :
+            `Camera este activă · pornită de ${ownerName}`;
+    if (data.speaker_only && !speakerSender) {
+        placeholder.textContent = "Apasă Reconectează pentru a folosi difuzorul.";
+    } else {
+        placeholder.textContent = speakerSender
+            ? "Pornește microfonul sau alege un fișier audio."
+            : "Nu există momentan o transmisie activă.";
+    }
     startRemoteButton.disabled = true;
     stopSourceButton.disabled = false;
     cameraFacingSelect.disabled = true;
@@ -972,8 +1140,8 @@ async function loadMonitorStatus() {
 }
 
 
-async function setRemoteCaptureState(state, cameraFacing = null) {
-    const payload = {state};
+async function setRemoteCaptureState(state, cameraFacing = null, speakerOnly = false) {
+    const payload = {state, speaker_only: speakerOnly};
 
     if (cameraFacing) {
         payload.camera_facing = cameraFacing;
@@ -1024,7 +1192,7 @@ async function stopRemoteCapture({confirmAction = true} = {}) {
     }
 
     if (
-        confirmAction
+        confirmAction && !availableSession?.speaker_only && !speakerSender
         && !window.confirm(
             "Oprești camera și microfonul de pe telefon? "
             + "Pagina va rămâne armată.",
@@ -1034,6 +1202,8 @@ async function stopRemoteCapture({confirmAction = true} = {}) {
     }
 
     clearError();
+    const stoppingSpeaker = availableSession?.speaker_only || speakerSender;
+    stopOutgoingAudio();
     connectWhenReady = false;
     stopSourceButton.disabled = true;
 
@@ -1042,7 +1212,8 @@ async function stopRemoteCapture({confirmAction = true} = {}) {
         await stopBrowserRecordingSegment();
         availableSession = null;
         closeViewerConnection(
-            "Camera și microfonul au fost oprite. Sursa rămâne armată.",
+            stoppingSpeaker ? "Difuzorul a fost oprit." :
+                "Camera și microfonul au fost oprite. Sursa rămâne armată.",
         );
         await loadMonitorStatus();
     } catch (error) {
@@ -1068,6 +1239,32 @@ refreshButton.addEventListener("click", async () => {
 
 startRemoteButton.addEventListener("click", () => {
     startRemoteCapture();
+});
+
+startSpeakerButton.addEventListener("click", async () => {
+    clearError();
+    connectWhenReady = true;
+    startSpeakerButton.disabled = true;
+    startRemoteButton.disabled = true;
+    connectionStatus.textContent = "Se pregătește difuzorul A70...";
+    try {
+        await setRemoteCaptureState("live", null, true);
+        await loadMonitorStatus();
+    } catch (error) {
+        connectWhenReady = false;
+        showError(error.message);
+        await loadMonitorStatus().catch(() => {});
+    }
+});
+
+speakerMicButton.addEventListener("click", () => sendSpeakerAudio("mic"));
+speakerFileButton.addEventListener("click", () => speakerFileInput.click());
+speakerFileInput.addEventListener("change", () => {
+    const file = speakerFileInput.files[0];
+    speakerFileInput.value = "";
+    if (file) {
+        sendSpeakerAudio("file", file);
+    }
 });
 
 
@@ -1171,6 +1368,7 @@ async function initializeMonitorPage() {
 
 
 window.addEventListener("pagehide", () => {
+    stopOutgoingAudio();
     if (refreshTimer) {
         window.clearInterval(refreshTimer);
     }
@@ -1190,7 +1388,7 @@ window.addEventListener("pagehide", () => {
 
     stopBrowserRecordingSegment().catch(() => {});
 
-    if (sourceIsArmed && (availableSession || connectedSessionId)) {
+    if (sourceIsArmed && (connectedSessionId || connectWhenReady)) {
         fetch("/api/monitor/control", {
             method: "POST",
             headers: {

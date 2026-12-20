@@ -132,6 +132,29 @@ class ReliabilityAlertTest(unittest.TestCase):
         )
         self.assertNotIn("service:transmission", keys)
 
+    def test_acc_charging_pause_is_not_a_charger_alert(self):
+        settings = self.database.get_system_alert_settings()
+        battery = {
+            "percentage": 76,
+            "plugged": "UNPLUGGED",
+            "status": "Discharging",
+            "charger_present": True,
+            "acc_capacity": {"resume_percent": 60, "pause_percent": 80},
+        }
+
+        def charger_keys(percentage):
+            power = {"battery": {**battery, "percentage": percentage}, "thermal": {}}
+            return {
+                condition["alert_key"]
+                for condition in self.alerts.build_alert_conditions(
+                    {"services": []}, {}, power, settings
+                )
+                if condition["category"] == "charger"
+            }
+
+        self.assertEqual(charger_keys(76), set())
+        self.assertEqual(charger_keys(56), {"charger:not-charging"})
+
     def test_deduplication_cooldown_and_resolution(self):
         condition = self.alerts.alert_condition(
             "storage:full",

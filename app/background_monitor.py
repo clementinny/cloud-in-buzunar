@@ -34,20 +34,20 @@ def build_root_monitor_command(sample_seconds, include_android_processes=False):
         else ":"
     )
     return f"""
-printf '%s\n' '__CLOUD_CPU_FIRST__'
+echo '__CLOUD_CPU_FIRST__'
 head -n 1 /proc/stat 2>/dev/null || true
 sleep {delay}
-printf '%s\n' '__CLOUD_CPU_SECOND__'
+echo '__CLOUD_CPU_SECOND__'
 head -n 1 /proc/stat 2>/dev/null || true
-printf '%s\n' '__CLOUD_GPU__'
+echo '__CLOUD_GPU__'
 {ROOT_GPU_COMMAND_BODY}
-printf '%s\n' '__CLOUD_ANDROID_CPU__'
+echo '__CLOUD_ANDROID_CPU__'
 {android_command}
-printf '%s\n' '__CLOUD_BATTERY__'
+echo '__CLOUD_BATTERY__'
 {BATTERY_ROOT_COMMAND_BODY}
-printf '%s\n' '__CLOUD_THERMAL__'
+echo '__CLOUD_THERMAL__'
 {THERMAL_ROOT_COMMAND_BODY}
-printf '%s\n' '__CLOUD_THERMAL_SERVICE__'
+echo '__CLOUD_THERMAL_SERVICE__'
 dumpsys thermalservice 2>/dev/null || true
 exit 0
 """.strip()

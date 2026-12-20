@@ -11,9 +11,12 @@ RUNTIME_DIR="$DATA_DIR/runtime"
 CONFIG_FILE="$DATA_DIR/autostart.conf"
 PYTHON="$PROJECT_DIR/.venv/bin/python"
 GUNICORN="$PROJECT_DIR/.venv/bin/gunicorn"
+RUST_BIN="$PROJECT_DIR/server/target/release/cloud-server"
+RUST_PID_FILE="$RUNTIME_DIR/cloud-server.pid"
 WATCHDOG_PID_FILE="$RUNTIME_DIR/cloud-watchdog.pid"
 WATCHDOG_HEARTBEAT_FILE="$RUNTIME_DIR/cloud-watchdog-heartbeat"
 WATCHDOG_SAMPLE_FILE="$RUNTIME_DIR/cloud-watchdog-last-sample"
+RUST_AGENT_HEARTBEAT_FILE="$RUNTIME_DIR/rust-agent.heartbeat"
 SERVICE_LOG="$LOG_DIR/cloud-services.log"
 WATCHDOG_LOG="$LOG_DIR/cloud-watchdog.log"
 BACKUP_LOG="$LOG_DIR/backup.log"
@@ -38,6 +41,8 @@ BACKUP_KEEP=3
 BACKUP_INTERVAL_HOURS=24
 WATCHDOG_INTERVAL_SECONDS=60
 THERMAL_CHECK_TIMEOUT_SECONDS=45
+RUST_AGENT=true
+RUST_AGENT_STALE_SECONDS=150
 
 mkdir -p "$LOG_DIR" "$RUNTIME_DIR"
 
@@ -104,11 +109,59 @@ port_responds() {
 
 web_is_healthy() {
     command_exists curl && curl \
+        --noproxy '*' \
         --silent \
         --fail \
         --max-time 5 \
         --output /dev/null \
         "http://127.0.0.1:8080/api/health"
+}
+
+rust_enabled() {
+    [ "$START_WEB" = true ] && grep -qs '^RUST_SERVER=true$' "$DATA_DIR/caddy/proxy.conf"
+}
+
+rust_is_healthy() {
+    curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8082/api/live 2>/dev/null \
+        | grep -q '"runtime":"rust"'
+}
+
+rust_pid() {
+    local pid executable
+    pid="$(cat "$RUST_PID_FILE" 2>/dev/null)" || return 1
+    [[ "$pid" =~ ^[1-9][0-9]+$ ]] || return 1
+    IFS= read -r -d '' executable < "/proc/$pid/cmdline" || return 1
+    [ "$executable" = "$RUST_BIN" ] || return 1
+    printf '%s\n' "$pid"
+}
+
+start_rust() {
+    local pid attempt
+    rust_is_healthy && return 0
+    if [ ! -x "$RUST_BIN" ]; then
+        log_message ERROR "Lipsește serverul Rust. API-ul Python rămâne disponibil."
+        return 1
+    fi
+    cd "$PROJECT_DIR" || return 1
+    if pid="$(rust_pid)"; then
+        kill "$pid" || return 1
+        sleep 1
+    fi
+    nohup env CLOUD_DATA_DIR="$DATA_DIR" CLOUD_RUST_PORT=8082 CLOUD_API_PORT=8080 \
+        CLOUD_RUST_AGENT="$RUST_AGENT" \
+        "$RUST_BIN" </dev/null >> "$LOG_DIR/cloud-server.log" 2>&1 &
+    pid=$!
+    printf '%s\n' "$pid" > "$RUST_PID_FILE"
+    for attempt in 1 2 3 4 5; do
+        kill -0 "$pid" 2>/dev/null || break
+        if rust_is_healthy; then
+            log_message INFO "Serverul Rust a pornit."
+            return 0
+        fi
+        sleep 1
+    done
+    log_message ERROR "Verifică $LOG_DIR/cloud-server.log."
+    return 1
 }
 
 
@@ -171,8 +224,23 @@ run_thermal_guardian_check() {
 }
 
 
+# Agentul din serverul Rust face verificarea termică, istoricul și alertele.
+# Python rămâne rezerva: rulează doar dacă agentul nu a raportat recent.
+rust_agent_is_fresh() {
+    local stamp now
+
+    [ "$RUST_AGENT" = true ] && rust_enabled || return 1
+    stamp="$(cat "$RUST_AGENT_HEARTBEAT_FILE" 2>/dev/null)" || return 1
+    [[ "$stamp" =~ ^[0-9]+$ ]] || return 1
+    now="$(date +%s)"
+    [ $((now - stamp)) -le "${RUST_AGENT_STALE_SECONDS:-150}" ]
+}
+
+
 run_ai_idle_check() {
     [ -x "$PYTHON" ] || return 1
+    # Fără llama-server nu este nimic de oprit; evită pornirea Python la fiecare minut.
+    process_matches 'llama-server.*--port 8081' || return 0
     cd "$PROJECT_DIR" || return 1
     "$PYTHON" -m app.ai_runtime idle-check >> "$AI_IDLE_LOG" 2>&1
 }
@@ -243,9 +311,11 @@ start_web() {
 
     cd "$PROJECT_DIR" || return 1
 
+    local bind="0.0.0.0:8080"
+    if rust_enabled; then bind="127.0.0.1:8080"; fi
     nohup "$GUNICORN" \
         --chdir "$PROJECT_DIR" \
-        --bind 0.0.0.0:8080 \
+        --bind "$bind" \
         --workers 1 \
         --threads 4 \
         --timeout 900 \
@@ -532,6 +602,7 @@ stop_adguardhome() {
 start_all() {
     start_sshd || true
     start_web || true
+    if rust_enabled; then start_rust || true; fi
     start_aria2 || true
     start_transmission || true
     start_ai || true
@@ -767,6 +838,7 @@ run_watchdog() {
     trap 'exit 0' INT TERM
 
     local web_failures=0
+    local rust_failures=0
     local aria_failures=0
     local transmission_failures=0
     local ai_failures=0
@@ -803,7 +875,7 @@ run_watchdog() {
             else
                 web_failures=$((web_failures + 1))
 
-                if [ "$web_failures" -ge 3 ]; then
+                if [ "$web_failures" -ge 3 ] || ! process_matches "$PROJECT_DIR/.venv/bin/gunicorn.*app.main:app"; then
                     log_message WARN \
                         "Serverul web nu răspunde; se repornește."
                     restart_web || true
@@ -812,7 +884,19 @@ run_watchdog() {
             fi
         fi
 
-        run_thermal_guardian_check
+        if rust_enabled; then
+            if rust_is_healthy; then
+                rust_failures=0
+            else
+                rust_failures=$((rust_failures + 1))
+                if [ "$rust_failures" -ge 2 ] || ! rust_pid >/dev/null; then
+                    start_rust || true
+                    rust_failures=0
+                fi
+            fi
+        fi
+
+        rust_agent_is_fresh || run_thermal_guardian_check
 
         if [ "$START_AI" != true ]; then
             run_ai_idle_check || true
@@ -865,12 +949,12 @@ run_watchdog() {
         fi
 
         if [ "$START_HTTPS" = true ]; then
-            if https_is_healthy; then
+            if ! web_is_healthy || https_is_healthy; then
                 https_failures=0
             else
                 https_failures=$((https_failures + 1))
 
-                if [ "$https_failures" -ge 3 ]; then
+                if [ "$https_failures" -ge 3 ] || ! process_matches 'caddy run .*Caddyfile'; then
                     log_message WARN "Proxy-ul HTTPS nu răspunde; se repornește."
                     restart_https || true
                     https_failures=0
@@ -912,7 +996,8 @@ run_watchdog() {
         fi
 
         if [ $((current_time - last_web_watcher_check)) -ge 300 ]; then
-            start_web_watchers_if_due
+            # Agentul Rust pornește verificarea doar când o urmărire e scadentă.
+            rust_agent_is_fresh || start_web_watchers_if_due
             last_web_watcher_check="$current_time"
         fi
 
@@ -924,6 +1009,9 @@ run_watchdog() {
 
 print_service_status() {
     printf 'CloudInBuzunar\n'
+    if rust_enabled; then
+        printf '  Rust:         %s\n' "$(rust_is_healthy && echo online || echo offline)"
+    fi
     printf '  Web:          %s\n' \
         "$(web_is_healthy && echo online || echo offline)"
     printf '  SSH:          %s\n' \
@@ -1017,6 +1105,12 @@ case "${1:-}" in
     ai-stop)
         stop_ai
         ;;
+    rust-start)
+        start_rust
+        ;;
+    web-restart)
+        restart_web
+        ;;
     https-start)
         start_https
         ;;
@@ -1043,7 +1137,7 @@ case "${1:-}" in
         ;;
     *)
         printf '%s\n' \
-            "Utilizare: $0 {start|boot|watchdog|watchdog-start|watchdog-stop|watchdog-restart|watchdog-sample|migration-restart|status|check|aria2-start|aria2-stop|transmission-start|transmission-stop|ai-start|ai-stop|https-start|https-stop|vaultwarden-start|vaultwarden-stop|vaultwarden-restart|adguardhome-start|adguardhome-stop|adguardhome-restart}"
+            "Utilizare: $0 {start|boot|watchdog|watchdog-start|watchdog-stop|watchdog-restart|watchdog-sample|migration-restart|status|check|aria2-start|aria2-stop|transmission-start|transmission-stop|ai-start|ai-stop|rust-start|web-restart|https-start|https-stop|vaultwarden-start|vaultwarden-stop|vaultwarden-restart|adguardhome-start|adguardhome-stop|adguardhome-restart}"
         exit 1
         ;;
 esac

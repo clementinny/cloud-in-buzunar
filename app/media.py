@@ -328,8 +328,8 @@ def serialize_media_file(path, user_root):
 @media_blueprint.post("/api/media/uploads")
 @require_media_login
 def initialize_large_media_upload():
+    user = get_requested_media_user()
     cleanup_stale_uploads(user)
-    user = get_session_user()
     payload = request.get_json(silent=True)
 
     if not isinstance(payload, dict):
@@ -600,7 +600,7 @@ def upload_media_chunk(upload_id):
 )
 @require_media_login
 def complete_media_upload(upload_id):
-    user = get_session_user()
+    user = get_requested_media_user()
 
     try:
         metadata, part_path, metadata_path = (
@@ -668,7 +668,7 @@ def media_page():
 @media_blueprint.get("/api/media")
 @require_media_login
 def list_media():
-    user = get_session_user()
+    user = get_requested_media_user()
     user_root = get_user_media_dir(user).resolve()
 
     files = []
@@ -702,7 +702,7 @@ def list_media():
 @media_blueprint.post("/api/media")
 @require_media_login
 def upload_media():
-    user = get_session_user()
+    user = get_requested_media_user()
 
     if (
         request.content_length is not None
@@ -778,7 +778,7 @@ def upload_media():
 )
 @require_media_login
 def stream_media(relative_path):
-    user = get_session_user()
+    user = get_requested_media_user()
 
     try:
         target = resolve_media_path(
@@ -820,7 +820,7 @@ def stream_media(relative_path):
 )
 @require_media_login
 def delete_media(relative_path):
-    user = get_session_user()
+    user = get_requested_media_user()
 
     try:
         target = resolve_media_path(

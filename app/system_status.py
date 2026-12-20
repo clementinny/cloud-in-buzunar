@@ -175,6 +175,17 @@ def read_system_uptime():
 
 
 def collect_web_service():
+    description = "Aplicația Flask/Gunicorn răspunde."
+    try:
+        proxy = (DATA_DIR / "caddy" / "proxy.conf").read_text().splitlines()
+        if "RUST_SERVER=true" in proxy:
+            description = "API-ul Python răspunde. Serverul Rust este configurat."
+            with socket.create_connection(("127.0.0.1", 8082), timeout=1) as conn:
+                conn.sendall(b"GET /api/live HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                if b" 200 " in conn.recv(128):
+                    description = "Serverul Rust și API-ul Python răspund."
+    except OSError:
+        pass
     try:
         load_average = os.getloadavg()[0]
         load_value = f"{load_average:.2f}"
@@ -185,7 +196,7 @@ def collect_web_service():
         "web",
         "Server web",
         "healthy",
-        "Aplicația Flask/Gunicorn răspunde.",
+        description,
         [
             metric("PID worker", os.getpid()),
             metric("Uptime dispozitiv", format_duration(read_system_uptime())),

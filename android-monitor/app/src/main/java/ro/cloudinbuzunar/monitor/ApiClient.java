@@ -84,6 +84,7 @@ final class ApiClient {
             new JSONObject()
                 .put("source_id", sourceId)
                 .put("camera_facing", cameraFacing)
+                .put("speaker_supported", true)
         );
     }
 
@@ -255,10 +256,11 @@ final class ApiClient {
         return response.optBoolean("active", false);
     }
 
-    void stopSession(String sessionId) throws Exception {
+    void stopSession(String sessionId, String speakerSourceId) throws Exception {
         authenticatedRequest(
             "DELETE",
-            "/api/monitor/session/" + sessionId,
+            "/api/monitor/session/" + sessionId
+                + (speakerSourceId == null ? "" : "?speaker_source_id=" + speakerSourceId),
             null
         );
     }
