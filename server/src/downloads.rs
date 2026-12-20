@@ -199,7 +199,7 @@ fn py_float(value: Option<&Value>, default: f64) -> Option<f64> {
 }
 
 /// `round(x, 1)` din Python: zecimala corect rotunjită a valorii binare exacte.
-fn round1(value: f64) -> f64 {
+pub(crate) fn round1(value: f64) -> f64 {
     format!("{value:.1}").parse().unwrap_or(value)
 }
 

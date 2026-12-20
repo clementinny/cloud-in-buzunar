@@ -207,6 +207,12 @@ def main():
     fake_rpc = ThreadingHTTPServer(("127.0.0.1", 0), FakeRpc)
     threading.Thread(target=fake_rpc.serve_forever, daemon=True).start()
     rpc_port = fake_rpc.server_address[1]
+    # Scriptul de servicii fals: notează comenzile și eșuează când există fișierul `fail`.
+    fake_services = Path(home) / "servicii-false"
+    fake_services.mkdir()
+    (fake_services / "cloud-services.sh").write_text(
+        f'#!{shutil.which("sh")}\necho "$@" >> "$(dirname "$0")/calls.log"\n[ -f "$(dirname "$0")/fail" ] && exit 1\nexit 0\n')
+    (fake_services / "cloud-services.sh").chmod(0o755)
     # Un „llama-server” fals: doar numele din linia de comandă, ca Rust și Python să-l considere pornit.
     fake_llama = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(100000)", "llama-server",
                                    "--port", str(rpc_port), "qwen2.5-1.5b-instruct-q4_k_m.gguf"])
@@ -217,6 +223,7 @@ def main():
          f"import app.ai_runtime as r; r.LLAMA_HEALTH_URL = 'http://127.0.0.1:{rpc_port}/health'; "
          f"r.get_server_pids = lambda: [{fake_llama.pid}]; "
          f"import app.ai as ai; ai.LLAMA_CHAT_URL = 'http://127.0.0.1:{rpc_port}/v1/chat/completions'; "
+         f"import app.service_control as sc, pathlib; sc.SERVICE_MANAGER = pathlib.Path('{fake_services}/cloud-services.sh'); "
          f"from app.main import app; app.run(host='127.0.0.1', port={python_port}, threaded=True)"],
         cwd=PROJECT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -225,7 +232,8 @@ def main():
         env={**env, "CLOUD_DATA_DIR": str(db_path.parent), "CLOUD_RUST_PORT": str(rust_port),
              "CLOUD_API_PORT": str(python_port), "CLOUD_RUST_AGENT": "false",
              "CLOUD_RUST_TEST_BATTERY": battery_seed, "CLOUD_RUST_ARIA2_PORT": str(rpc_port),
-             "CLOUD_RUST_TRANSMISSION_PORT": str(rpc_port), "CLOUD_RUST_LLAMA_PORT": str(rpc_port)},
+             "CLOUD_RUST_TRANSMISSION_PORT": str(rpc_port), "CLOUD_RUST_LLAMA_PORT": str(rpc_port),
+             "CLOUD_RUST_SERVICE_MANAGER": str(fake_services / "cloud-services.sh")},
     )
     failures = []
     try:
@@ -819,6 +827,97 @@ def main():
                     body += f"Content-Type: {part_type}".encode() + newline
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
+
+        # Pagina de stare, scrieri (etapa 8b-1): setări de alertă, test, servicii, protecție termică.
+        config_file, policy_file = db_path.parent / "autostart.conf", db_path.parent / "thermal-policy.json"
+        calls_file, fail_flag = fake_services / "calls.log", fake_services / "fail"
+
+        def admin_state():
+            connection = sqlite3.connect(db_path)
+            settings = connection.execute("SELECT * FROM system_alert_settings").fetchall()
+            events = connection.execute(
+                "SELECT alert_key, category, severity, title, message, event_type FROM system_alert_events ORDER BY id").fetchall()
+            connection.close()
+            read = lambda path: path.read_text() if path.exists() else None
+            return {"settings": [row[:-1] for row in settings], "events": events, "config": read(config_file),
+                    "policy": read(policy_file), "calls": read(calls_file),
+                    "modes": [oct(p.stat().st_mode & 0o777) for p in (config_file, policy_file) if p.exists()]}
+
+        def admin_case(label, path, body, cookie=A, config=None, policy=None, fail=False, content_type="application/json"):
+            results = []
+            for port in (python_port, rust_port):
+                snapshot_db = sqlite3.connect(":memory:")
+                sqlite3.connect(db_path).backup(snapshot_db)
+                for target, text in ((config_file, config), (policy_file, policy)):
+                    target.unlink(missing_ok=True)
+                    if text is not None:
+                        target.write_text(text)
+                calls_file.unlink(missing_ok=True)
+                fail_flag.unlink(missing_ok=True)
+                if fail:
+                    fail_flag.write_text("x")
+                reply = request(port, path, cookie, "POST", body, content_type)
+                results.append((reply, admin_state()))
+                restore(snapshot_db)
+            for target in (config_file, policy_file, calls_file, fail_flag):
+                target.unlink(missing_ok=True)
+            (p, p_state), (r, r_state) = results
+            problems = [f"{field}: {p[i]!r} != {r[i]!r}" for i, field in ((0, "cod"), (1, "tip"), (2, "Vary")) if p[i] != r[i]]
+            if (p[1] or "").startswith("application/json") and (r[1] or "").startswith("application/json"):
+                pb, rb = json.loads(p[5]), json.loads(r[5])
+                for item in (pb, rb):
+                    if isinstance(item.get("settings"), dict):
+                        item["settings"].pop("updated_at", None)
+                    item.pop("id", None)
+                if pb != rb:
+                    problems.append(f"corp: {p[5][:250]!r} != {r[5][:250]!r}")
+            elif p[5] != r[5]:
+                problems.append("corp diferit")
+            if p_state != r_state:
+                problems.append(f"stare: {[k for k in p_state if p_state[k] != r_state[k]]} {p_state} != {r_state}"[:600])
+            print(f"{'identic' if not problems else 'DIFERIT':8} {p[0]} {label}")
+            for problem in problems:
+                print("         ", problem)
+                failures.append((label, path, problem))
+
+        good_settings = {"enabled": True, "alert_server": True, "alert_charger": False, "alert_battery": True,
+                         "alert_thermal": True, "alert_storage": False, "alert_services": True,
+                         "battery_low_percent": 15, "storage_warning_percent": 90, "thermal_warning_c": 42.5,
+                         "cooldown_minutes": 30}
+        settings_path = "/api/system/alerts/settings"
+        admin_case("alerte setări", settings_path, good_settings)
+        admin_case("alerte setări prag întreg", settings_path, {**good_settings, "thermal_warning_c": 45})
+        admin_case("alerte setări un boolean greșit", settings_path, {**good_settings, "alert_server": "da"})
+        admin_case("alerte setări două booleene greșite", settings_path, {**good_settings, "alert_server": 1, "enabled": 0})
+        admin_case("alerte setări întreg în afara limitei", settings_path, {**good_settings, "cooldown_minutes": 2})
+        admin_case("alerte setări real pentru întreg", settings_path, {**good_settings, "battery_low_percent": 15.0})
+        admin_case("alerte setări prag termic mare", settings_path, {**good_settings, "thermal_warning_c": 61})
+        admin_case("alerte setări câmp lipsă", settings_path, {k: v for k, v in good_settings.items() if k != "enabled"})
+        admin_case("alerte setări câmp în plus", settings_path, {**good_settings, "x": 1})
+        admin_case("alerte setări corp text", settings_path, "x", content_type="text/plain")
+        admin_case("alerte setări membru", settings_path, good_settings, cookie=M)
+        admin_case("alertă de test", "/api/system/alerts/test", {})
+        services = "/api/system/resources/services/"
+        admin_case("serviciu AI pornit", services + "ai", {"enabled": True}, config="A=1\n\n\nSTART_AI = false\nB=2")
+        admin_case("serviciu aria2 oprit", services + "aria2", {"enabled": False})
+        admin_case("serviciu Transmission pornit eșuat", services + "transmission", {"enabled": True},
+                   config="START_TRANSMISSION=false\n", fail=True)
+        admin_case("serviciu Transmission oprit eșuat", services + "transmission", {"enabled": False}, fail=True)
+        admin_case("serviciu necunoscut", services + "caddy", {"enabled": True})
+        admin_case("serviciu stare text", services + "ai", {"enabled": "da"})
+        admin_case("buton Transmission pornit", "/api/downloads/transmission/service", {"enabled": True})
+        admin_case("buton Transmission oprit", "/api/downloads/transmission/service", {"enabled": False},
+                   config="START_AI=true\nSTART_TRANSMISSION=true\n")
+        policy_path = "/api/system/power/policy"
+        admin_case("protecție termică", policy_path, {"warning_temperature_c": 41.25, "stop_ai": False})
+        admin_case("protecție termică peste fișier", policy_path, {"critical_temperature_c": 50},
+                   policy='{"warning_temperature_c": 39, "charge_limit_percent": 80, "extra": 1}')
+        admin_case("protecție boolean greșit", policy_path, {"enabled": "da"})
+        admin_case("protecție prag mare", policy_path, {"critical_temperature_c": 56})
+        admin_case("protecție ordine greșită", policy_path, {"warning_temperature_c": 44})
+        admin_case("protecție câmp necunoscut", policy_path, {"charge_limit_percent": 80})
+        admin_case("protecție prag text", policy_path, {"warning_temperature_c": "41"})
+        admin_case("protecție prag null", policy_path, {"warning_temperature_c": None})
 
         # Backup și migrare (etapa 7d): arhive de test construite cu tarfile.
         import io

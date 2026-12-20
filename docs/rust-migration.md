@@ -530,3 +530,17 @@ La cererea proprietarului, cine nu e logat nu mai vede ce poate serverul:
 Rămân publice linkurile `/s/<token>`, autentificarea și cererile de cont. Comparația are 27 de verificări noi pentru pagini, fișiere statice și `/api/live` (476 în total, toate identice). Pe A70, verificat prin Caddy: `/`, `/status` și `/monitor` arată doar „Autentificare”, `/static/js/app.js` dă 404, iar `/api/health` dă `{"status":"online"}`.
 
 **Aplicația Android 1.0.14 (cod scris, încă neconstruit):** când serverul are o adresă Tailscale (100.64.0.0/10, `*.ts.net`) și Tailscale e oprit, sau o adresă din rețeaua de acasă și telefonul nu e pe Wi-Fi sau VPN, verificările se pun pe pauză. Nu se mai numără eșecuri și nu mai apar alerte „server indisponibil” (`ServerReachability.java`, cu test). APK-ul se construiește când modificarea ajunge în `main`, prin GitHub Actions, sau local.
+
+## Rezultatele etapei 8b-1: scrierile din pagina de stare
+
+`server/src/status_admin.rs` servește, pentru administrator:
+- `POST /api/system/alerts/settings`, cu aceeași validare și aceleași mesaje ca `validate_alert_settings`. Python parcurge câmpurile booleene ca mulțime, în ordine aleatorie: cu mai multe câmpuri booleene greșite deodată, mesajul diferă de la o rulare la alta, deci cazul rămâne la Python;
+- `POST /api/system/alerts/test`;
+- `POST /api/system/resources/services/<ai|aria2|transmission>` și `POST /api/downloads/transmission/service`, ca `set_managed_service_enabled` și `set_transmission_enabled`: scriu `autostart.conf` atomic, cu permisiuni 0600, rulează `scripts/cloud-services.sh <serviciu>-start|stop` cu aceleași limite de timp și revin la setarea veche dacă pornirea eșuează;
+- `POST /api/system/power/policy`, ca `save_thermal_policy`, cu `thermal-policy.json` scris cu cheile în ordinea din `DEFAULT_POLICY`.
+
+Testul de comparație înlocuiește scriptul de servicii cu unul fals (`CLOUD_RUST_SERVICE_MANAGER` pentru Rust, `service_control.SERVICE_MANAGER` pentru Python), care notează comenzile și poate simula eșecul. Serviciile reale nu sunt atinse. Sunt 29 de scenarii noi (504 în total, toate identice). Se compară răspunsul, `autostart.conf`, `thermal-policy.json` (text și permisiuni), comenzile rulate și tabelele alertelor.
+
+**Rămân pentru 8b-2:** `GET /api/system/resources`, `GET /api/system/power`, `POST /api/system/power/charge-limit` și `POST /api/system/alerts/check`, care au nevoie de citirile complete ale senzorilor și proceselor.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa8b1-*`.

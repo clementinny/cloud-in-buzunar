@@ -13,6 +13,7 @@ mod mime_table;
 mod monitor;
 mod schema_sql;
 mod status;
+mod status_admin;
 mod watchers;
 mod web;
 use axum::{
@@ -256,6 +257,13 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     // Etapa 7a: mesaje private (contacte, conversație, trimitere), criptate ca în Python.
     if let Some(files) = &s.files {
         match messages::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
+    // Etapa 8b-1: setări de alertă, alertă de test, servicii pornite/oprite, protecția termică.
+    if let Some(files) = &s.files {
+        match status_admin::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }
