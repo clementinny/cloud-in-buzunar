@@ -544,3 +544,20 @@ Testul de comparație înlocuiește scriptul de servicii cu unul fals (`CLOUD_RU
 **Rămân pentru 8b-2:** `GET /api/system/resources`, `GET /api/system/power`, `POST /api/system/power/charge-limit` și `POST /api/system/alerts/check`, care au nevoie de citirile complete ale senzorilor și proceselor.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa8b1-*`.
+
+## Rezultatele etapei 8b-2: resurse, energie, limita de încărcare, verificarea alertelor
+
+`server/src/sensors.rs` citește senzorii cu aceeași comandă root ca `build_root_monitor_command`, generată din Python: CPU, GPU Adreno, `dumpsys cpuinfo`, baterie (`sensors_battery.sh`, extrasă din `device_power.py`), zone termice, `dumpsys thermalservice`. Câmpurile și rotunjirile sunt aceleași ca în `collect_resource_usage`, `collect_battery_health`, `collect_thermal_status` și `collect_power_snapshot`. Numărul de nuclee vine din `sysconf(_SC_NPROCESSORS_ONLN)`, ca `os.cpu_count()` (8 pe A70), nu din `available_parallelism`, care vede doar cele 6 permise procesului.
+
+Rute noi în `status_admin.rs`, pentru administrator:
+- `GET /api/system/resources` (procese, memorie, stocare, rețea, GPU, procesele Android, servicii);
+- `GET /api/system/power` (baterie, temperaturi, `policy`, `guardian`);
+- `POST /api/system/power/charge-limit`, ca `apply_charge_limit` și `save_thermal_policy`. Pe A70 kernelul nu expune o limită (ACC face asta), deci ruta răspunde 409, ca Python;
+- `POST /api/system/alerts/check`: evaluare imediată cu agentul Rust (`agent::check_now`, aceleași condiții ca `build_alert_conditions`) și evenimentele complete (`id`, `event_type`, câmpurile condiției).
+
+**Verificare:**
+- `tests/compare_sensors.py` pornește un server Rust separat pe datele reale (doar citiri) și îl compară cu Python. Compară structura completă a răspunsurilor și câmpurile stabile: nuclee, memorie și stocare totale, GPU, servicii, procesele cunoscute, baterie (tehnologie, sănătate, capacități, limită, ACC), senzori, protecție, guardian. Rezultat: identic în două rulări consecutive;
+- comparația completă rămâne identică (504);
+- pe A70: limita de încărcare dă 409 la ambele servere, iar verificarea alertelor are aceleași chei și aceleași alerte active.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa8b2-*`.

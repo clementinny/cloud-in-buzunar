@@ -12,6 +12,7 @@ mod messages;
 mod mime_table;
 mod monitor;
 mod schema_sql;
+mod sensors;
 mod status;
 mod status_admin;
 mod watchers;

@@ -26,13 +26,26 @@ enum Route {
     Service(String),
     TransmissionService,
     Policy,
+    Resources,
+    Power,
+    ChargeLimit,
+    AlertCheck,
 }
 
 fn parse(method: &Method, path: &str) -> Option<Route> {
+    if *method == Method::GET {
+        return match path {
+            "/api/system/resources" => Some(Route::Resources),
+            "/api/system/power" => Some(Route::Power),
+            _ => None,
+        };
+    }
     if *method != Method::POST {
         return None;
     }
     match path {
+        "/api/system/power/charge-limit" => Some(Route::ChargeLimit),
+        "/api/system/alerts/check" => Some(Route::AlertCheck),
         "/api/system/alerts/settings" => Some(Route::AlertSettings),
         "/api/system/alerts/test" => Some(Route::AlertTest),
         "/api/system/power/policy" => Some(Route::Policy),
@@ -378,6 +391,18 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
             }
         }
     }
+    if let Some(value) = payload.get("charge_limit_percent") {
+        if !value.is_null() {
+            match value.as_i64() {
+                Some(limit) if value.is_i64() && [80, 85, 100].contains(&limit) => {}
+                Some(_) if value.is_i64() => {
+                    return Some(Err("Limita de încărcare trebuie să fie 80, 85 sau 100%.".into()));
+                }
+                _ => return None,
+            }
+        }
+        policy.insert("charge_limit_percent".into(), value.clone());
+    }
     let (recovery, warning, critical) = (
         threshold(&policy["recovery_temperature_c"])?,
         threshold(&policy["warning_temperature_c"])?,
@@ -389,6 +414,113 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
         ));
     }
     Some(Ok(policy))
+}
+
+/// `atomic_write_json(POLICY_FILE, policy)`; `None`: valori compuse (răspunde Python).
+fn write_policy(data: &Path, policy: &Map<String, Value>) -> Option<std::io::Result<()>> {
+    if policy.values().any(|value| value.is_array() || value.is_object()) {
+        return None;
+    }
+    let lines: Vec<String> = POLICY_KEYS
+        .iter()
+        .map(|key| format!("  {}: {}", serde_json::to_string(key).unwrap_or_default(), policy[*key]))
+        .collect();
+    let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
+    let mut random = [0u8; 6];
+    if std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").ok()?, &mut random).is_err() {
+        return None;
+    }
+    let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let temporary = data.join(format!(".thermal-policy-{suffix}"));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, text.as_bytes()))
+        .and_then(|_| std::fs::rename(&temporary, data.join("thermal-policy.json")));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    Some(written)
+}
+
+/// `get_guardian_status()`.
+fn guardian(data: &Path) -> Value {
+    let state = std::fs::read_to_string(data.join("runtime").join("thermal-guardian.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    let mut suspended: Vec<String> = std::fs::read_dir(data.join("runtime").join("thermal-suspended"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.metadata().is_ok_and(|m| m.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    suspended.sort();
+    json!({
+        "level": state.get("level").cloned().unwrap_or(json!("unknown")),
+        "message": state.get("message").cloned().unwrap_or(json!("Guardianul nu a înregistrat încă nicio verificare.")),
+        "checked_at": state.get("checked_at").cloned().unwrap_or(Value::Null),
+        "suspended_services": suspended,
+        "last_error": state.get("last_error").cloned().unwrap_or(Value::Null),
+    })
+}
+
+async fn resources(files: &Files) -> Option<Response> {
+    let data = files.uploads.parent()?.to_path_buf();
+    let (mut payload, power) = crate::sensors::background(&data, 0.3, true).await;
+    let battery = &power["battery"];
+    let temperature = battery["temperature_c"].clone();
+    payload["temperature"] = json!({"available": !temperature.is_null(), "celsius": temperature, "health": battery["health"]});
+    Some(Json(payload).into_response())
+}
+
+async fn power(files: &Files) -> Option<Response> {
+    let data = files.uploads.parent()?.to_path_buf();
+    let mut payload = crate::sensors::power().await;
+    payload["policy"] = Value::Object(thermal_policy(&data));
+    payload["guardian"] = guardian(&data);
+    Some(Json(payload).into_response())
+}
+
+async fn charge_limit(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
+    if payload.len() != 1 || !payload.contains_key("limit_percent") {
+        return Some(error(StatusCode::BAD_REQUEST, "Limita de încărcare este invalidă."));
+    }
+    let limit = match &payload["limit_percent"] {
+        Value::Number(n) if n.is_i64() => n.as_i64()?,
+        _ => return None,
+    };
+    let data = files.uploads.parent()?.to_path_buf();
+    let snapshot = crate::sensors::power().await;
+    let control = &snapshot["battery"]["charge_control"];
+    if control["supported"] != json!(true) {
+        return Some(error(StatusCode::CONFLICT, "Kernelul nu expune o limită de încărcare compatibilă."));
+    }
+    let driver = control["driver"].as_str()?.to_owned();
+    let applied = match crate::sensors::apply_charge_limit(&driver, limit).await {
+        Ok(applied) => applied,
+        Err(message) => return Some(error(StatusCode::SERVICE_UNAVAILABLE, &message)),
+    };
+    let mut update = Map::new();
+    update.insert("charge_limit_percent".into(), json!(applied));
+    let policy = match validate_policy(&data, &update) {
+        Some(Ok(policy)) => policy,
+        Some(Err(message)) => return Some(error(StatusCode::SERVICE_UNAVAILABLE, &message)),
+        None => return Some(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
+    };
+    match write_policy(&data, &policy) {
+        Some(Ok(())) => {}
+        _ => return Some(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
+    }
+    Some(
+        Json(json!({"limit_percent": applied, "policy": policy,
+                    "message": format!("Limita de încărcare a fost setată la {applied}%.")}))
+        .into_response(),
+    )
 }
 
 fn save_policy(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
@@ -451,9 +583,32 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     if !user.is_some_and(|u| u.active && u.role == "admin") {
         return Err(req);
     }
+    match route {
+        Route::Resources | Route::Power | Route::AlertCheck => {
+            let response = match route {
+                Route::Resources => resources(&files).await,
+                Route::Power => power(&files).await,
+                _ => {
+                    let data = files.uploads.parent().map(Path::to_path_buf);
+                    let project = std::env::current_dir().ok();
+                    match (data, project) {
+                        (Some(data), Some(project)) => crate::agent::check_now(data, project).await.map(|v| Json(v).into_response()),
+                        _ => None,
+                    }
+                }
+            };
+            let Some(mut response) = response else {
+                return Err(req);
+            };
+            refresh(&files, &session, now, &mut response);
+            return Ok(response);
+        }
+        _ => {}
+    }
     let (parts, body) = crate::auth::buffer(req).await?;
     let payload = crate::auth::json_object(&parts.headers, &body);
     let response = match (&route, payload) {
+        (Route::ChargeLimit, Some(payload)) => charge_limit(&files, &payload).await,
         (Route::AlertTest, _) => {
             let worker = files.clone();
             blocking(move || test_alert(&worker)).await
