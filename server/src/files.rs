@@ -1178,6 +1178,17 @@ pub(crate) fn read_at(file: &mut std::fs::File, at: u64, length: usize) -> Optio
 
 /// Structura corpului multipart, fără să-l încarce în memorie.
 pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Option<Upload> {
+    let (mut fields, (filename, start, end)) = parse_form(path, boundary, length, &["path"])?;
+    Some(Upload { folder: fields.remove("path").unwrap_or_default(), filename, start, end })
+}
+
+/// Formularul multipart: câmpurile text permise (fiecare cel mult o dată) și un fișier `file`.
+pub(crate) fn parse_form(
+    path: &Path,
+    boundary: &[u8],
+    length: u64,
+    text_fields: &[&str],
+) -> Option<(std::collections::HashMap<String, String>, (String, u64, u64))> {
     use std::io::Read;
     let mut needle = b"--".to_vec();
     needle.extend_from_slice(boundary);
@@ -1213,7 +1224,7 @@ pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Opti
     if tail != 0 && (tail != 2 || read_at(&mut file, last + k + 2, 2)? != b"\r\n") {
         return None;
     }
-    let (mut folder, mut upload) = (None, None);
+    let (mut fields, mut upload) = (std::collections::HashMap::new(), None);
     for pair in positions.windows(2) {
         let (start, next) = (pair[0] + k, pair[1]);
         if read_at(&mut file, start, 2)? != b"\r\n" || read_at(&mut file, next.checked_sub(2)?, 2)? != b"\r\n" {
@@ -1239,9 +1250,9 @@ pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Opti
         let (data_start, data_end) = (part + end as u64 + 4, next - 2);
         let size = data_end.checked_sub(data_start)?;
         match (name.as_str(), filename) {
-            ("path", None) if folder.is_none() && !has_type && size <= 4096 => {
+            (name, None) if text_fields.contains(&name) && !fields.contains_key(name) && !has_type && size <= 4096 => {
                 let value = String::from_utf8(read_at(&mut file, data_start, size as usize)?).ok()?;
-                folder = Some(value);
+                fields.insert(name.to_owned(), value);
             }
             ("file", Some(filename)) if upload.is_none() && !filename.is_empty() => {
                 upload = Some((filename, data_start, data_end));
@@ -1249,8 +1260,7 @@ pub(crate) fn parse_multipart(path: &Path, boundary: &[u8], length: u64) -> Opti
             _ => return None,
         }
     }
-    let (filename, start, end) = upload?;
-    Some(Upload { folder: folder.unwrap_or_default(), filename, start, end })
+    Some((fields, upload?))
 }
 
 /// `upload_vault_file` după ce corpul a fost citit; `None`: răspunde Python (nimic scris).

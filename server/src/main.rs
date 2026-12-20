@@ -1,6 +1,7 @@
 mod admin_archives;
 mod agent;
 mod ai;
+mod ai_runtime;
 mod auth;
 mod db_init;
 mod device;
@@ -356,6 +357,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&data)?;
         db_init::ensure_session_key(&data).and_then(|_| db_init::initialize(&data).map_err(std::io::Error::other))?;
         return Ok(());
+    }
+    if env::args().nth(1).as_deref() == Some("ai") {
+        let arguments: Vec<String> = env::args().skip(2).collect();
+        std::process::exit(ai_runtime::command(&data, &arguments).await);
     }
     if env::args().nth(1).as_deref() == Some("agent-snapshot") {
         let report = agent::report(data, env::current_dir()?).await;

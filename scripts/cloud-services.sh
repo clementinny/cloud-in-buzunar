@@ -226,6 +226,15 @@ run_thermal_guardian_check() {
 
 # Agentul din serverul Rust face verificarea termică, istoricul și alertele.
 # Python rămâne rezerva: rulează doar dacă agentul nu a raportat recent.
+# Modelul AI e gestionat de serverul Rust (etapa 8c); Python rămâne rezervă dacă binarul lipsește.
+ai_runtime() {
+    if [ -x "$RUST_BIN" ]; then
+        (cd "$PROJECT_DIR" && "$RUST_BIN" ai "$@")
+    else
+        (cd "$PROJECT_DIR" && "$PYTHON" -m app.ai_runtime "$@")
+    fi
+}
+
 rust_agent_is_fresh() {
     local stamp now
 
@@ -238,11 +247,11 @@ rust_agent_is_fresh() {
 
 
 run_ai_idle_check() {
-    [ -x "$PYTHON" ] || return 1
+    [ -x "$RUST_BIN" ] || [ -x "$PYTHON" ] || return 1
     # Fără llama-server nu este nimic de oprit; evită pornirea Python la fiecare minut.
     process_matches 'llama-server.*--port 8081' || return 0
     cd "$PROJECT_DIR" || return 1
-    "$PYTHON" -m app.ai_runtime idle-check >> "$AI_IDLE_LOG" 2>&1
+    ai_runtime idle-check >> "$AI_IDLE_LOG" 2>&1
 }
 
 
@@ -489,7 +498,7 @@ start_ai() {
 
     cd "$PROJECT_DIR" || return 1
 
-    if "$PYTHON" -m app.ai_runtime start >> "$LOG_DIR/ai-autostart.log" 2>&1; then
+    if ai_runtime start >> "$LOG_DIR/ai-autostart.log" 2>&1; then
         log_message INFO "AI-ul local a fost pornit."
         return 0
     fi
@@ -507,7 +516,7 @@ stop_ai() {
 
     cd "$PROJECT_DIR" || return 1
 
-    if "$PYTHON" -m app.ai_runtime stop >> "$LOG_DIR/ai-autostart.log" 2>&1; then
+    if ai_runtime stop >> "$LOG_DIR/ai-autostart.log" 2>&1; then
         log_message INFO "AI-ul local a fost oprit intenționat."
         return 0
     fi
@@ -645,7 +654,7 @@ restart_transmission() {
 
 
 restart_ai() {
-    "$PYTHON" -m app.ai_runtime stop \
+    ai_runtime stop \
         >> "$LOG_DIR/ai-autostart.log" 2>&1 || true
     start_ai
 }

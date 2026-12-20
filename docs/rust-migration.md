@@ -561,3 +561,21 @@ Rute noi în `status_admin.rs`, pentru administrator:
 - pe A70: limita de încărcare dă 409 la ambele servere, iar verificarea alertelor are aceleași chei și aceleași alerte active.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa8b2-*`.
+
+## Rezultatele etapei 8c: adăugarea descărcărilor și modelul AI
+
+**Mutat în Rust:**
+- `POST /api/downloads`: link HTTP/HTTPS spre aria2 (`aria2.addUri`, cu aceleași opțiuni) și link magnet spre Transmission (`torrent_add`), cu aceeași validare a linkului, a destinației și a proprietarului ca Python.
+- `POST /api/downloads/torrent`: încărcarea unui fișier `.torrent` (corp multipart citit pe disc, maxim 10 MB, trimis la Transmission ca `metainfo`).
+- `POST /api/ai/model`: schimbarea modelului rapid/calitate, cu oprirea modelului vechi și revenirea la el dacă cel nou nu pornește.
+- Chatul AI pornește acum singur modelul oprit, ca Python (înainte trecea la Python în cazul ăsta).
+- `cloud-server ai start|stop|status|idle-check|switch MOD` înlocuiește `python -m app.ai_runtime`. Scriptul de servicii îl folosește prin funcția `ai_runtime`, iar Python rămâne rezervă doar dacă binarul Rust lipsește.
+
+**Pornirea și oprirea Transmission** erau deja în Rust din 8b-1.
+
+**Rămâne la Python (rezervă):** cererile cu formă neobișnuită (multipart ciudat, URL cu caractere non-ASCII sau paranteze, câmpuri de tip listă sau obiect) și schimbarea modelului când lipsește dosarul `ai/`.
+
+**Verificare:**
+- comparația iese identică, 534 de scenarii (30 noi). Serverele aria2, Transmission și llama sunt false în test, iar apelurile RPC trimise de cele două servere sunt comparate între ele;
+- testele Rust (35) și Python (162) trec;
+- pe A70, cererile fără login primesc 401, iar `cloud-server ai status` dă aceeași stare ca Python. N-a fost pornită nicio descărcare reală și niciun model.

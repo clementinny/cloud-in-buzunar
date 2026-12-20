@@ -72,7 +72,9 @@ class WatchdogScriptTests(unittest.TestCase):
     def test_watchdog_suspends_idle_ai_when_not_always_on(self):
         self.assertIn("run_ai_idle_check", self.script)
         self.assertIn('if [ "$START_AI" != true ]', self.script)
-        self.assertIn("-m app.ai_runtime idle-check", self.script)
+        # Etapa 8c: modelul AI e gestionat de `cloud-server ai`, cu Python ca rezervă.
+        self.assertIn("ai_runtime idle-check", self.script)
+        self.assertIn('"$RUST_BIN" ai "$@"', self.script)
 
     def test_idle_check_skips_python_without_llama_server(self):
         idle_check = self.script.split("run_ai_idle_check() {", 1)[1].split("}", 1)[0]

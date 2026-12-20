@@ -138,6 +138,7 @@ class FakeRpc(BaseHTTPRequestHandler):
             if gid == "d" * 16:
                 return self.reply(200, {"id": "x", "error": {"code": 1, "message": "Nu se poate opri"}})
             results = {"aria2.tellActive": FakeRpc.ACTIVE, "aria2.tellWaiting": [], "aria2.tellStopped": FakeRpc.STOPPED,
+                       "aria2.addUri": "2089b05ecca3d829",
                        "aria2.getVersion": {"version": "1.37.0-test"},
                        "aria2.tellStatus": {"status": "active" if gid == "0123456789abcdef" else "complete"}}
             return self.reply(200, {"id": "x", "result": results.get(method, gid)})
@@ -151,6 +152,12 @@ class FakeRpc(BaseHTTPRequestHandler):
             return self.reply(200, {"error": {"code": 3, "message": "invalid", "data": {"error_string": "torrent not found"}}})
         if body["method"] == "torrent_get":
             return self.reply(200, {"result": {"torrents": FakeRpc.TORRENTS}})
+        if body["method"] == "torrent_add":
+            source = body["params"].get("filename") or body["params"].get("metainfo", "")
+            if "fail" in source or source == "ZmFpbA==":
+                return self.reply(200, {"error": {"code": 3, "message": "invalid", "data": {"error_string": "invalid torrent"}}})
+            key = "torrent_duplicate" if "dup" in source else "torrent_added"
+            return self.reply(200, {"result": {key: {"hash_string": "e" * 40, "id": 7, "name": "test"}}})
         if body["method"] == "session_get":
             return self.reply(200, {"result": {"version": "4.1.3-test"}})
         return self.reply(200, {"result": {}})
@@ -1022,6 +1029,13 @@ def main():
                 print("         ", problem)
                 failures.append((label, path, problem))
 
+        (db_path.parent / "models").mkdir(exist_ok=True)
+        (db_path.parent / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf").write_bytes(b"model fals")
+        for label, body, cookie in (("AI model rapid (deja pornit)", {"mode": "rapid"}, A),
+                                    ("AI model calitate fără fișier", {"mode": "quality"}, A),
+                                    ("AI model necunoscut", {"mode": "turbo"}, A),
+                                    ("AI model membru", {"mode": "rapid"}, M)):
+            ai_case(label, "POST", "/api/ai/model", body, cookie)
         chat = "/api/ai/chat"
         for label, method, path, body, cookie, setup in (
                 ("AI istoric gol", "GET", "/api/ai/history", None, A, None),
@@ -1179,6 +1193,69 @@ def main():
             downloads_case(label, method, path)
         downloads_case("aria2 pauză fără secret", "POST", "/api/downloads/0123456789abcdef/pause",
                        prepare=lambda: secret.unlink(), cleanup=lambda: secret.write_bytes(saved_secret))
+        def create_case(label, body, cookie=A, content_type="application/json", path="/api/downloads"):
+            results = []
+            for port in (python_port, rust_port):
+                FakeRpc.calls.clear()
+                reply = request(port, path, cookie, "POST", body, content_type)
+                results.append((reply, list(FakeRpc.calls)))
+            (p, p_calls), (r, r_calls) = results
+            problems = [f"{field}: {p[i]!r} != {r[i]!r}" for i, field in ((0, "cod"), (1, "tip")) if p[i] != r[i]]
+            if (p[1] or "").startswith("application/json") and (r[1] or "").startswith("application/json"):
+                if json.loads(p[5]) != json.loads(r[5]):
+                    problems.append(f"corp: {p[5][:250]!r} != {r[5][:250]!r}")
+            elif p[5] != r[5]:
+                problems.append("corp diferit")
+            if p_calls != r_calls:
+                problems.append(f"apeluri RPC: {p_calls} != {r_calls}")
+            print(f"{'identic' if not problems else 'DIFERIT':8} {p[0]} {label}")
+            for problem in problems:
+                print("         ", problem)
+                failures.append((label, path, problem))
+
+        magnet = "magnet:?xt=urn:btih:" + "c" * 40
+        for label, body, cookie in (
+                ("descărcare HTTP", {"url": " https://example.com/a.iso ", "destination": "files"}, A),
+                ("descărcare magnet", {"url": magnet, "destination": "media"}, A),
+                ("descărcare magnet dublură", {"url": magnet + "&dn=dup", "destination": "media"}, A),
+                ("descărcare magnet eroare", {"url": magnet + "&dn=fail", "destination": "media"}, A),
+                ("descărcare magnet greșit", {"url": "magnet:xt=1", "destination": "files"}, A),
+                ("descărcare FTP", {"url": "ftp://example.com/a", "destination": "files"}, A),
+                ("descărcare fără gazdă", {"url": "https:///a", "destination": "files"}, A),
+                ("descărcare goală", {"url": "  ", "destination": "files"}, A),
+                ("descărcare URL număr", {"url": 5, "destination": "files"}, A),
+                ("descărcare alt proprietar", {"url": "http://example.com/b", "destination": "files", "owner_id": member}, A),
+                ("descărcare proprietar inexistent", {"url": "http://example.com/b", "destination": "files", "owner_id": 999}, A),
+                ("descărcare proprietar text", {"url": "http://example.com/b", "destination": "files", "owner_id": "1"}, A),
+                ("descărcare destinație greșită", {"url": "http://example.com/b", "destination": "x"}, A),
+                ("descărcare spațiu în URL", {"url": "http://example.com/a b", "destination": "files"}, A),
+                ("descărcare membru", {"url": "http://example.com/b", "destination": "files"}, M)):
+            create_case(label, body, cookie)
+        create_case("descărcare corp text", "x", content_type="text/plain")
+        torrent_boundary = "----TorrentTest42"
+
+        def torrent_form(fields, filename="linux.torrent", data=b"d8:announce3:urle"):
+            body = b""
+            for name, value in fields:
+                body += (f"--{torrent_boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").encode()
+            if filename is not None:
+                body += (f"--{torrent_boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+                         "Content-Type: application/x-bittorrent\r\n\r\n").encode() + data + b"\r\n"
+            return body + f"--{torrent_boundary}--\r\n".encode()
+
+        form_type = f"multipart/form-data; boundary={torrent_boundary}"
+        for label, body in (
+                ("torrent", torrent_form([("owner_id", admin), ("destination", "media")])),
+                ("torrent alt proprietar", torrent_form([("owner_id", member), ("destination", "files")])),
+                ("torrent extensie greșită", torrent_form([("owner_id", admin), ("destination", "media")], filename="a.txt")),
+                ("torrent gol", torrent_form([("owner_id", admin), ("destination", "media")], data=b"")),
+                ("torrent eroare Transmission", torrent_form([("owner_id", admin), ("destination", "media")], data=b"fail")),
+                ("torrent fără proprietar", torrent_form([("destination", "media")])),
+                ("torrent proprietar text", torrent_form([("owner_id", "abc"), ("destination", "media")])),
+                ("torrent proprietar inexistent", torrent_form([("owner_id", 999), ("destination", "media")])),
+                ("torrent fără destinație", torrent_form([("owner_id", admin)])),
+                ("torrent fără fișier", torrent_form([("owner_id", admin), ("destination", "media")], filename=None))):
+            create_case(label, body, path="/api/downloads/torrent", content_type=form_type)
         downloads_case("Transmission pauză oprit", "POST", f"/api/downloads/transmission/{'a' * 40}/pause",
                        prepare=toggle("transmission_down", True), cleanup=toggle("transmission_down", False))
 
