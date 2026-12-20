@@ -7,6 +7,8 @@ mod db_init;
 mod device;
 mod downloads;
 mod files;
+mod html_tables;
+mod html_text;
 mod logs;
 mod media;
 mod messages;
@@ -17,6 +19,7 @@ mod schema_sql;
 mod sensors;
 mod status;
 mod status_admin;
+mod watch_fetch;
 mod watchers;
 mod web;
 use axum::{
@@ -363,6 +366,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::args().nth(1).as_deref() == Some("init-database") {
         std::fs::create_dir_all(&data)?;
         db_init::ensure_session_key(&data).and_then(|_| db_init::initialize(&data).map_err(std::io::Error::other))?;
+        return Ok(());
+    }
+    if env::args().nth(1).as_deref() == Some("html-text") {
+        // Pentru testul de paritate: textul vizibil (ca `normalize_page_content`) al intrării.
+        use std::io::Read as _;
+        let mut raw = String::new();
+        let _ = std::io::stdin().read_to_string(&mut raw);
+        let kind = env::args().nth(2).unwrap_or_default();
+        print!("{}", html_text::normalize(&raw, &kind));
         return Ok(());
     }
     if env::args().nth(1).as_deref() == Some("ai") {

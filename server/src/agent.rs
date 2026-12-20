@@ -1624,7 +1624,8 @@ impl Agent {
         }
     }
 
-    /// `python -m app.web_watchers check-due --limit 3`, cu același zăvor ca scriptul de servicii.
+    /// Verificarea urmăririlor scadente (etapa 8e: în Rust; `python -m app.web_watchers check-due`
+    /// doar pentru adresele pe care Rust nu le reproduce exact), cu același zăvor ca scriptul.
     fn start_web_watchers(&self) {
         let lock = self.runtime("web-watchers.lock");
         let stale = std::fs::metadata(&lock)
@@ -1639,7 +1640,17 @@ impl Agent {
         let python = self.project.join(".venv").join("bin").join("python");
         let project = self.project.clone();
         let log_path = self.data.join("logs").join("web-watchers.log");
+        let database = self.data.join("cloud-in-buzunar.sqlite3");
         tokio::spawn(async move {
+            let (checked, failed, needs_python) = crate::watchers::run_due(&database).await;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+                use std::io::Write as _;
+                let _ = writeln!(file, "Web watchers checked: {checked}, failed: {failed}");
+            }
+            if !needs_python {
+                let _ = std::fs::remove_dir(&lock);
+                return;
+            }
             let finished = async {
                 let output = std::fs::OpenOptions::new().create(true).append(true).open(&log_path).ok()?;
                 let errors = output.try_clone().ok()?;

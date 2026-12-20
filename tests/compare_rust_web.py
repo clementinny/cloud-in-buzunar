@@ -412,7 +412,12 @@ def main():
                 "ai": connection.execute("SELECT user_id, role, content FROM ai_messages ORDER BY id").fetchall(),
                 "ai_activity": (db_path.parent / "ai" / "last-activity").exists(),
                 "watchers": connection.execute(
-                    "SELECT id, enabled, next_check_at IS NOT NULL FROM web_watchers ORDER BY id").fetchall(),
+                    "SELECT id, name, url, mode, needle, interval_minutes, enabled, next_check_at IS NOT NULL,"
+                    " last_hash IS NOT NULL, last_match, last_status, last_checked_at IS NOT NULL,"
+                    " last_changed_at IS NOT NULL, last_error, consecutive_failures FROM web_watchers ORDER BY id").fetchall(),
+                "watcher_events": connection.execute(
+                    "SELECT alert_key, severity, title, message, event_type FROM system_alert_events"
+                    " WHERE category = 'watcher' ORDER BY id").fetchall(),
                 "messages": [(row[0], row[1], row[2], decrypt_or_error(row[3]), row[4] is not None) for row in connection.execute(
                     "SELECT id, sender_id, recipient_id, content, read_at FROM private_messages ORDER BY id")],
                 "monitor_files": sorted(
@@ -1215,6 +1220,74 @@ def main():
             mutate(label, method, path, body, cookie, setup=setup,
                    transform=lambda reply: reply.update(next_check_at=reply.get("next_check_at") is not None)
                    if "next_check_at" in reply else None)
+
+        # Verificări web (etapa 8e): creare, editare, verificare. Adresele IP publice nu cer DNS.
+        def watcher_times(reply):
+            for item in (reply, reply.get("watcher")):
+                if isinstance(item, dict):
+                    for key in ("next_check_at", "last_checked_at", "last_changed_at"):
+                        if key in item:
+                            item[key] = item[key] is not None
+
+        def check_row(wid, url, mode="change", needle="NULL", failures=0, last_match="NULL", last_hash="NULL"):
+            return ("INSERT INTO web_watchers (id, name, url, mode, needle, interval_minutes, enabled, last_status,"
+                    " last_hash, last_match, consecutive_failures, next_check_at, created_at, updated_at) VALUES"
+                    f" ({wid}, 'Verificare {wid}', '{url}', '{mode}', {needle}, 30, 1, 'ok', {last_hash}, {last_match},"
+                    f" {failures}, NULL, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');")
+        watch_good = {"name": "  Pagina mea  ", "url": " https://1.1.1.1/stare?x=1 ", "mode": "change", "interval_minutes": 30}
+        for label, body in (
+                ("urmărire nouă", watch_good),
+                ("urmărire nouă conține", {**watch_good, "mode": "contains", "needle": "  Preț nou ", "enabled": False}),
+                ("urmărire nouă lipsește", {**watch_good, "mode": "missing", "needle": "x", "interval_minutes": 1440}),
+                ("urmărire nume scurt", {**watch_good, "name": " a "}),
+                ("urmărire nume număr", {**watch_good, "name": 5}),
+                ("urmărire tip greșit", {**watch_good, "mode": "orice"}),
+                ("urmărire tip listă", {**watch_good, "mode": ["change"]}),
+                ("urmărire interval mic", {**watch_good, "interval_minutes": 10}),
+                ("urmărire interval text", {**watch_good, "interval_minutes": "30"}),
+                ("urmărire interval zecimal", {**watch_good, "interval_minutes": 30.0}),
+                ("urmărire interval bool", {**watch_good, "interval_minutes": True}),
+                ("urmărire stare text", {**watch_good, "enabled": "da"}),
+                ("urmărire stare null", {**watch_good, "enabled": None}),
+                ("urmărire fără text", {**watch_good, "mode": "contains"}),
+                ("urmărire text lung", {**watch_good, "mode": "contains", "needle": "a" * 501}),
+                ("urmărire adresă număr", {**watch_good, "url": 5}),
+                ("urmărire adresă goală", {**watch_good, "url": "   "}),
+                ("urmărire adresă FTP", {**watch_good, "url": "ftp://1.1.1.1/"}),
+                ("urmărire fără gazdă", {**watch_good, "url": "https:///x"}),
+                ("urmărire cu parolă", {**watch_good, "url": "https://u:p@1.1.1.1/"}),
+                ("urmărire localhost", {**watch_good, "url": "http://LocalHost./"}),
+                ("urmărire .local", {**watch_good, "url": "http://imprimanta.local/"}),
+                ("urmărire port greșit", {**watch_good, "url": "http://1.1.1.1:99999/"}),
+                ("urmărire port text", {**watch_good, "url": "http://1.1.1.1:ab/"}),
+                ("urmărire port zero", {**watch_good, "url": "http://1.1.1.1:0/"}),
+                ("urmărire rețea locală", {**watch_good, "url": "http://192.168.1.1/"}),
+                ("urmărire 100.64", {**watch_good, "url": "http://100.79.176.74/"}),
+                ("urmărire domeniu inexistent", {**watch_good, "url": "https://nu-exista.invalid/"}),
+                ("urmărire adresă non-ASCII", {**watch_good, "url": "https://ș.ro/"}),
+                ("urmărire IPv6", {**watch_good, "url": "http://[::1]/"})):
+            mutate(label, "POST", "/api/watchers", body, A, transform=watcher_times)
+        mutate("urmărire nouă membru", "POST", "/api/watchers", watch_good, M)
+        mutate("urmărire nouă corp text", "POST", "/api/watchers", "x", A, content_type="text/plain")
+        edit_setup = check_row(5, "https://192.0.2.1/", failures=2, last_hash="'abc'")
+        for label, wid, body in (("urmărire editare", 5, {**watch_good, "mode": "contains", "needle": "a"}),
+                                 ("urmărire editare inexistentă", 9, watch_good),
+                                 ("urmărire editare greșită", 5, {**watch_good, "interval_minutes": 5})):
+            mutate(label, "PUT", f"/api/watchers/{wid}", body, A, setup=edit_setup, transform=watcher_times)
+        for label, wid, setup in (
+                ("verificare adresă privată", 5, check_row(5, "https://192.0.2.1/")),
+                ("verificare a treia eroare", 5, check_row(5, "https://192.0.2.1/", failures=2, last_hash="'abc'",
+                                                            mode="contains", needle="'x'", last_match=1)),
+                ("verificare localhost", 5, check_row(5, "http://localhost:8080/")),
+                ("verificare inexistentă", 9, None),
+                ("verificare example.com", 5, check_row(5, "https://example.com/", failures=4, last_hash="'abc'")),
+                ("verificare text găsit", 5, check_row(5, "https://example.com/", mode="contains",
+                                                       needle="'EXAMPLE domain'", last_match=0)),
+                ("verificare text dispărut", 5, check_row(5, "https://example.com/", mode="missing",
+                                                          needle="'nu apare aici'")),
+                ("verificare cu redirecționare", 5, check_row(5, "http://python.org/", mode="contains",
+                                                              needle="'python'", last_match=1))):
+            mutate(label, "POST", f"/api/watchers/{wid}/check", None, A, setup=setup, transform=watcher_times)
 
         # Mesaje (etapa 7a): criptate cu cheia de test din HOME-ul temporar.
         def read_marks(reply):

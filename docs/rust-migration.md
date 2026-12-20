@@ -596,3 +596,19 @@ Rute noi în `status_admin.rs`, pentru administrator:
 - comparația iese identică, 587 de scenarii (53 noi), inclusiv o conversie audio reală cu FFmpeg, verificată separat pentru fiecare server;
 - testele Rust (36) și Python (162) trec;
 - pe A70, încărcarea fără token și cea cu token greșit primesc 401. Cele 461 de înregistrări existente au rămas neatinse.
+
+## Rezultatele etapei 8e: verificarea paginilor web
+
+**Mutat în Rust:**
+- `POST /api/watchers` și `PUT /api/watchers/<id>`: crearea și editarea, cu aceeași validare a adresei ca `validate_public_url` (schemă, autentificare, localhost, port, DNS și regulile `ipaddress.is_global` din Python 3.14);
+- `POST /api/watchers/<id>/check` și verificările programate făcute de agent (`watchers::run_due`): aceleași stări, alerte și calcule de hash ca `check_web_watcher`;
+- `html_text.rs`: port al `html.parser` din Python 3.14 (tag-uri, comentarii, `script`/`style` ca text brut, `title`/`textarea` cu entități, `plaintext`), plus `html.unescape` și `\s+`. Tabelele (entități HTML5, casefold, spații Unicode) sunt generate din Python de `tests/generate_html_tables.py`;
+- `watch_fetch.rs`: descărcarea cu `curl`, fără redirecționări automate. Fiecare redirecționare e validată ca în `SafeRedirectHandler` (aceleași mesaje, limita de 10 redirecționări, fiecare adresă de maximum 4 ori), iar conexiunea merge doar la adresele publice deja verificate (`--resolve`).
+
+**Rămâne la Python (rezervă):** adresele cu caractere non-ASCII, IPv6 între paranteze, zonă `%` sau etichete DNS goale. Pentru ele agentul pornește `python -m app.web_watchers check-due`.
+
+**Verificare:**
+- `tests/compare_html_text.py`: textul vizibil e identic cu Python în 4025 de cazuri din 4025 (cazuri scrise de mână, 4000 de fragmente aleatoare și 5 pagini reale, inclusiv o pagină Wikipedia de aproape 1 MB);
+- comparația iese identică, 630 de scenarii (43 noi), inclusiv verificări reale ale example.com (conținut prezent și absent) și o redirecționare reală http://python.org → https://www.python.org;
+- testele Rust (38) și Python (162) trec;
+- pe A70 nu există nicio urmărire salvată, deci trecerea la Rust nu poate produce alerte false.
