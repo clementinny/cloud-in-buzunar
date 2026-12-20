@@ -1,6 +1,6 @@
 # Migrarea serverului în Rust
 
-Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 6b).
+Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decembrie 2026 (etapa 7a).
 
 ## Reguli
 
@@ -21,7 +21,7 @@ Document de lucru, actualizat după fiecare etapă. Ultima actualizare: 20 decem
 | 4 | Fișiere, foldere, seifuri, linkuri temporare `/s/<token>`; blocarea căilor `../`, Range, streaming | gata (4a citire, 4b scrieri, 4c încărcări) |
 | 5 | Monitor din browser: asociere, control, înregistrări, WebRTC, difuzor, conversie audio FFmpeg; APK 1.0.13 neschimbat | gata pentru control, semnalizare, asociere, redare și ștergere; lista, încărcarea și analiza înregistrărilor rămân în Python |
 | 6 | Media cu upload reluabil, aria2, Transmission | gata (6a media, 6b descărcări); adăugarea descărcărilor și pornirea/oprirea Transmission rămân în Python |
-| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | |
+| 7 | Mesaje (pyaes + HMAC, compatibilitate cu mesajele existente), verificări web CRUD, orchestrare AI, backup și migrare | 7a gata (mesaje); urmează verificările web, AI, backup și migrare |
 | 8 | Migrările de schemă din `app/database.py` în Rust cu versiune; Python oprit, apoi eliminat; documentație | |
 
 Rămân în Python aproximativ 90 de endpointuri HTTP și ~15.000 de linii. Rust are acum `main.rs`, `device.rs` și `agent.rs` (agentul periodic, cu teste).
@@ -371,3 +371,36 @@ Memoria disponibilă a intrat între valorile variabile ale paginii de stare, fi
 Pe A70, lista reală (aria2 și Transmission conectate) e identică cu Python. Am mai verificat ID invalid, hash invalid și ștergere cu ID necunoscut, iar nicio descărcare reală nu a fost atinsă.
 
 **Punct de revenire:** `backups/manual/cloud-server.pre-etapa6b-*`.
+
+## Rezultatele etapei 7a: mesaje private
+
+`server/src/messages.rs` servește:
+- `GET /api/messages/contacts` și `GET /api/messages/conversations/<id>` (cu `after_id`), pe care pagina Mesaje le cere la fiecare 3 s;
+- `POST /api/messages/conversations/<id>` (trimitere).
+
+`/api/messages/unread` și pagina `/messages` erau deja în Rust din etapa 2.
+
+**Criptarea** e cea din `app/message_crypto.py`, iar mesajele existente se citesc fără conversie:
+- `aes256ctr-hmacsha256:v1:` + base64url(0x01 ‖ nonce[16] ‖ AES-256-CTR ‖ HMAC-SHA256[32]);
+- cheile de criptare și de autentificare sunt HMAC-SHA256 din `message-encryption-key`, cu etichetele v1;
+- contorul CTR e nonce-ul văzut ca întreg big-endian pe 128 de biți, ca `pyaes.Counter` (crate-urile `aes` și `ctr`, `Ctr128BE`);
+- semnătura se verifică în timp constant, iar mesajele vechi necriptate trec neschimbate.
+
+Testul unitar `python_vector` decriptează un mesaj criptat chiar de Python (`server/tests/python-message.txt`).
+
+**Aceleași reguli:**
+- ultimul mesaj din contacte e tăiat la 157 de caractere plus „...” peste 160;
+- conversația marchează ca citite mesajele primite și întoarce ultimele 100;
+- trimiterea respinge mesajele goale, cele de peste 2000 de caractere și pe cele care nu sunt text, ca și trimiterea către sine sau către un utilizator inactiv, cu aceleași mesaje de eroare.
+
+Un mesaj care nu poate fi decriptat anulează tranzacția și trimite cererea la Python, care răspunde la fel ca înainte (500). La fel ajung la Python cheia lipsă (Python ar crea-o), `after_id` în altă formă decât cifre și textele cu \x1c–\x1f.
+
+**Verificare:**
+- 25 de scenarii noi în comparație (411 în total, toate identice). Conținutul mesajelor din bază e comparat după decriptarea cu Python, deci mesajele scrise de Rust sunt citite corect de Python. Sunt acoperite:
+  - contacte (cu mesaj vechi necriptat, cu mesaj lung, cu mesaj corupt);
+  - conversație (după ID, ID text, cu sine, inactiv, inexistentă, mesaj vechi, mesaj corupt);
+  - trimitere (diacritice și emoji, goală, 2000 sau 2001 de caractere, număr, fără conținut, către sine, inactiv, inexistent, corp text).
+- `tests/verify_messages_copy.py` rulează Rust pe o copie a datelor reale și compară decriptarea cu Python, afișând doar numere: toate cele 3 mesaje reale (5 verificări din ambele direcții) sunt identice.
+- Pe A70, contactele celor 3 utilizatori sunt identice cu Python. Conversațiile reale n-au fost deschise, ca să nu fie marcate ca citite.
+
+**Punct de revenire:** `backups/manual/cloud-server.pre-etapa7a-*`.

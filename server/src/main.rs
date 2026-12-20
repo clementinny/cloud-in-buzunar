@@ -4,6 +4,7 @@ mod device;
 mod downloads;
 mod files;
 mod media;
+mod messages;
 mod mime_table;
 mod monitor;
 mod status;
@@ -148,6 +149,13 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     // Etapa 4a: listări, descărcări și linkuri publice; `Err` întoarce cererea pentru Python.
     if let Some(files) = &s.files {
         match files::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
+    // Etapa 7a: mesaje private (contacte, conversație, trimitere), criptate ca în Python.
+    if let Some(files) = &s.files {
+        match messages::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }

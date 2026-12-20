@@ -324,6 +324,8 @@ def main():
                 "devices": connection.execute("SELECT id, user_id, device_name FROM monitor_devices ORDER BY id").fetchall(),
                 "recordings": connection.execute("SELECT id, file_name FROM monitor_recordings ORDER BY id").fetchall(),
                 "media": media_tree(),
+                "messages": [(row[0], row[1], row[2], decrypt_or_error(row[3]), row[4] is not None) for row in connection.execute(
+                    "SELECT id, sender_id, recipient_id, content, read_at FROM private_messages ORDER BY id")],
                 "monitor_files": sorted(
                     path.relative_to(db_path.parent).as_posix()
                     for folder in ("monitor-recordings", "monitor-browser-audio")
@@ -352,6 +354,14 @@ def main():
                     else:
                         found.append((relative, "file", hashlib.sha256(path.read_bytes()).hexdigest()))
             return sorted(found)
+
+        from app.message_crypto import decrypt_message_content
+
+        def decrypt_or_error(stored):
+            try:
+                return decrypt_message_content(stored)
+            except Exception as problem:
+                return f"<eroare {type(problem).__name__}>"
 
         def media_tree():
             """Biblioteca media; ID-urile aleatoare ale încărcărilor devin <id>."""
@@ -388,7 +398,7 @@ def main():
         SNAPSHOT_FOLDERS = ("uploads", "monitor-recordings", "monitor-browser-audio", "media")
 
         def mutate(label, method, path, body=None, cookie=None, content_type="application/json", setup=None, password=None,
-                   extra=None, ignore=()):
+                   extra=None, ignore=(), transform=None):
             snapshot = sqlite3.connect(":memory:")
             sqlite3.connect(db_path).backup(snapshot)
             shutil.rmtree(files_snapshot, ignore_errors=True)
@@ -419,8 +429,13 @@ def main():
                     if url and len(url) != 46:
                         problems.append(f"lungime token: {len(url) - 3}")
                     for key in ignore:
-                        if isinstance(reply, dict):
+                        outer, _, inner = key.partition(".")
+                        if isinstance(reply, dict) and inner and isinstance(reply.get(outer), dict):
+                            reply[outer].pop(inner, None)
+                        elif isinstance(reply, dict) and not inner:
                             reply.pop(key, None)
+                    if transform and isinstance(reply, dict):
+                        transform(reply)
                 if p_body != r_body:
                     problems.append(f"corp: {p[5][:200]!r} != {r[5][:200]!r}")
             elif p[5] != r[5]:
@@ -738,6 +753,50 @@ def main():
                 body += newline + data + newline
             return body + b"--" + boundary.encode() + b"--" + newline, f"multipart/form-data; boundary={boundary}"
 
+        # Mesaje (etapa 7a): criptate cu cheia de test din HOME-ul temporar.
+        def read_marks(reply):
+            for message in reply.get("messages", []):
+                message["read_at"] = message["read_at"] is not None
+
+        inactive_id = sqlite3.connect(db_path).execute("SELECT id FROM users WHERE username = 'inactive'").fetchone()[0]
+        conversation = f"/api/messages/conversations/{member}"
+        legacy = (f"INSERT INTO private_messages (sender_id, recipient_id, content, created_at) VALUES"
+                  f" ({member}, {admin}, 'mesaj vechi necriptat', '{datetime.now(timezone.utc).isoformat()}');")
+        broken = (f"INSERT INTO private_messages (sender_id, recipient_id, content, created_at) VALUES"
+                  f" ({member}, {admin}, 'aes256ctr-hmacsha256:v1:AAAA', '{datetime.now(timezone.utc).isoformat()}');")
+        long_text = "ș" * 200
+        long_message = (f"INSERT INTO private_messages (sender_id, recipient_id, content, created_at) VALUES"
+                        f" ({member}, {admin}, '{long_text}', '{datetime.now(timezone.utc).isoformat()}');")
+        for label, path, cookie, setup in (
+                ("contacte admin", "/api/messages/contacts", A, None),
+                ("contacte membru", "/api/messages/contacts", M, None),
+                ("contacte cu mesaj vechi", "/api/messages/contacts", A, legacy),
+                ("contacte mesaj lung", "/api/messages/contacts", A, long_message),
+                ("contacte mesaj corupt", "/api/messages/contacts", A, broken),
+                ("contacte fără sesiune", "/api/messages/contacts", None, None),
+                ("conversație admin", conversation, A, None),
+                ("conversație membru", f"/api/messages/conversations/{admin}", M, None),
+                ("conversație după ID", conversation + "?after_id=1", A, None),
+                ("conversație după ID text", conversation + "?after_id=abc", A, None),
+                ("conversație cu sine", f"/api/messages/conversations/{admin}", A, None),
+                ("conversație inactiv", f"/api/messages/conversations/{inactive_id}", A, None),
+                ("conversație inexistentă", "/api/messages/conversations/999", A, None),
+                ("conversație mesaj vechi", conversation, A, legacy),
+                ("conversație mesaj corupt", conversation, A, broken)):
+            mutate(label, "GET", path, None, cookie, setup=setup, transform=read_marks)
+        for label, path, body in (
+                ("trimitere", conversation, {"content": "  Salut, Ședință 😀  "}),
+                ("trimitere goală", conversation, {"content": "   "}),
+                ("trimitere prea lungă", conversation, {"content": "a" * 2001}),
+                ("trimitere 2000", conversation, {"content": "ă" * 2000}),
+                ("trimitere număr", conversation, {"content": 5}),
+                ("trimitere fără conținut", conversation, {}),
+                ("trimitere sieși", f"/api/messages/conversations/{admin}", {"content": "x"}),
+                ("trimitere inactiv", f"/api/messages/conversations/{inactive_id}", {"content": "x"}),
+                ("trimitere inexistent", "/api/messages/conversations/999", {"content": "x"})):
+            mutate(label, "POST", path, body, A, ignore=("message.created_at",))
+        mutate("trimitere corp text", "POST", conversation, "x", A, content_type="text/plain")
+
         # Descărcări (etapa 6b), cu serverele RPC false.
         config = db_path.parent / "autostart.conf"
         secret = db_path.parent / "aria2" / "rpc-secret"
@@ -989,6 +1048,8 @@ def main():
             print(f"DIFERIT  fără Flask încărcare: {status} != 201")
         for label, method, path, body, expected in (
                 ("descărcări", "GET", "/api/downloads", None, 200),
+                ("contacte", "GET", "/api/messages/contacts", None, 200),
+                ("trimitere mesaj", "POST", f"/api/messages/conversations/{member}", {"content": "fără Flask"}, 201),
                 ("redare înregistrare", "GET", "/api/monitor/recordings/1", None, 200),
                 ("cod de asociere", "POST", "/api/monitor/devices/pairing-code", None, 201),
                 ("puls vizitator", "POST", "/api/monitor/viewer/heartbeat", {"session_id": SID}, 200),
