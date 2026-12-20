@@ -1262,7 +1262,7 @@ def main():
                 ("urmărire port text", {**watch_good, "url": "http://1.1.1.1:ab/"}),
                 ("urmărire port zero", {**watch_good, "url": "http://1.1.1.1:0/"}),
                 ("urmărire rețea locală", {**watch_good, "url": "http://192.168.1.1/"}),
-                ("urmărire 100.64", {**watch_good, "url": "http://100.79.176.74/"}),
+                ("urmărire 100.64", {**watch_good, "url": "http://100.64.0.1/"}),
                 ("urmărire domeniu inexistent", {**watch_good, "url": "https://nu-exista.invalid/"}),
                 ("urmărire adresă non-ASCII", {**watch_good, "url": "https://ș.ro/"}),
                 ("urmărire IPv6", {**watch_good, "url": "http://[::1]/"})):
