@@ -133,7 +133,47 @@ fn strip_hop_headers(headers: &mut HeaderMap) {
     }
 }
 
+/// Etapa 8g: ce mai ajunge la Python, ca să știm ce lipsește din Rust. Doar metoda, primele trei
+/// segmente ale căii (cifrele înlocuite cu N, fără nume de fișiere sau interogare) și codul.
+fn note_fallback(method: &axum::http::Method, path: &str, status: u16) {
+    let shape: Vec<String> = path
+        .split('/')
+        .skip(1)
+        .take(3)
+        .map(|segment| {
+            if segment.bytes().all(|b| b.is_ascii_digit()) && !segment.is_empty() {
+                "N".to_owned()
+            } else if segment.len() > 40 || segment.contains('.') {
+                "X".to_owned()
+            } else {
+                segment.to_owned()
+            }
+        })
+        .collect();
+    let line = format!("{} {method} /{} {status}\n", Utc::now().format("%Y-%m-%dT%H:%M:%SZ"), shape.join("/"));
+    let log = env::var_os("CLOUD_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join("cloud-in-buzunar-data"))
+        .join("logs")
+        .join("python-fallback.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+        use std::io::Write as _;
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
 async fn legacy(s: &Server, mut req: Request) -> Response {
+    let (method, original) = (req.method().clone(), req.uri().path().to_owned());
+    let response = forward(s, req_take(&mut req)).await;
+    note_fallback(&method, &original, response.status().as_u16());
+    response
+}
+
+fn req_take(req: &mut Request) -> Request {
+    std::mem::replace(req, Request::new(Body::empty()))
+}
+
+async fn forward(s: &Server, mut req: Request) -> Response {
     let path = req.uri().path_and_query().map_or("/", |v| v.as_str());
     if !path.starts_with('/') {
         return StatusCode::BAD_REQUEST.into_response();
