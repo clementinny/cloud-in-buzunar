@@ -86,8 +86,8 @@ pub(crate) fn alert_settings(db: &rusqlite::Connection) -> Option<Value> {
     .ok()
 }
 
-/// `validate_alert_settings`. Python parcurge câmpurile booleene ca mulțime (ordine aleatorie):
-/// cu mai multe câmpuri booleene greșite, mesajul diferă de la o rulare la alta, deci răspunde Python.
+/// `validate_alert_settings`. Python parcurge câmpurile booleene ca mulțime (ordine aleatorie);
+/// cu mai multe câmpuri greșite, Rust raportează primul în ordinea fixă (etapa 8g).
 fn validate_alerts(payload: &Map<String, Value>) -> Option<Result<(Vec<bool>, Vec<i64>, f64), String>> {
     let fields: std::collections::BTreeSet<&str> = BOOLEAN_FIELDS
         .iter()
@@ -101,8 +101,7 @@ fn validate_alerts(payload: &Map<String, Value>) -> Option<Result<(Vec<bool>, Ve
     let wrong: Vec<&str> = BOOLEAN_FIELDS.iter().copied().filter(|f| !payload[*f].is_boolean()).collect();
     match wrong.len() {
         0 => {}
-        1 => return Some(Err(format!("Câmpul {} trebuie să fie boolean.", wrong[0]))),
-        _ => return None,
+        _ => return Some(Err(format!("Câmpul {} trebuie să fie boolean.", wrong[0]))),
     }
     let booleans = BOOLEAN_FIELDS.iter().map(|f| payload[*f].as_bool().unwrap_or(false)).collect();
     let mut integers = Vec::new();
@@ -377,12 +376,17 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
     }
     for name in ["warning_temperature_c", "critical_temperature_c", "recovery_temperature_c"] {
         if let Some(value) = payload.get(name) {
+            // `float(value)`: numere, booleene și text numeric.
             let number = match value {
                 Value::Number(number) => number.as_f64()?,
+                Value::Bool(flag) => f64::from(u8::from(*flag)),
+                Value::String(text) => match python_float(text) {
+                    Some(number) => number,
+                    None => return Some(Err(format!("Câmpul {name} trebuie să fie numeric."))),
+                },
                 Value::Null | Value::Array(_) | Value::Object(_) => {
                     return Some(Err(format!("Câmpul {name} trebuie să fie numeric.")));
                 }
-                _ => return None,
             };
             let rounded = crate::downloads::round1(number);
             policy.insert(name.into(), json!(rounded));
@@ -390,18 +394,6 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
                 return Some(Err("Pragurile termice trebuie să fie între 30 și 55 °C.".into()));
             }
         }
-    }
-    if let Some(value) = payload.get("charge_limit_percent") {
-        if !value.is_null() {
-            match value.as_i64() {
-                Some(limit) if value.is_i64() && [80, 85, 100].contains(&limit) => {}
-                Some(_) if value.is_i64() => {
-                    return Some(Err("Limita de încărcare trebuie să fie 80, 85 sau 100%.".into()));
-                }
-                _ => return None,
-            }
-        }
-        policy.insert("charge_limit_percent".into(), value.clone());
     }
     let (recovery, warning, critical) = (
         threshold(&policy["recovery_temperature_c"])?,
@@ -413,7 +405,33 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
             "Pragul de revenire trebuie să fie sub avertizare, iar avertizarea sub pragul critic.".into(),
         ));
     }
+    // După verificarea pragurilor, ca în Python: `int(charge_limit)` și 80/85/100.
+    if let Some(value) = payload.get("charge_limit_percent") {
+        let stored = if value.is_null() {
+            Value::Null
+        } else {
+            match crate::files::py_int_value(Some(value)) {
+                Ok(limit) if [80, 85, 100].contains(&limit) => json!(limit),
+                Ok(_) => return Some(Err("Limita de încărcare trebuie să fie 80, 85 sau 100%.".into())),
+                Err(()) => return Some(Err("Limita de încărcare este invalidă.".into())),
+            }
+        };
+        policy.insert("charge_limit_percent".into(), stored);
+    }
     Some(Ok(policy))
+}
+
+/// `float(text)` din Python: spații în jur, `_` între cifre, `inf`/`nan`.
+fn python_float(text: &str) -> Option<f64> {
+    let trimmed = crate::html_text::strip(text);
+    let bytes = trimmed.as_bytes();
+    let underscores_ok = bytes.iter().enumerate().all(|(i, b)| {
+        *b != b'_' || (i > 0 && i + 1 < bytes.len() && bytes[i - 1].is_ascii_digit() && bytes[i + 1].is_ascii_digit())
+    });
+    if !underscores_ok || trimmed.is_empty() {
+        return None;
+    }
+    trimmed.replace('_', "").parse::<f64>().ok()
 }
 
 /// `atomic_write_json(POLICY_FILE, policy)`; `None`: valori compuse (răspunde Python).

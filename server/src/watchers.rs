@@ -206,9 +206,11 @@ async fn save(database: &Path, watcher: Option<i64>, payload: &serde_json::Map<S
             return Some(error(StatusCode::NOT_FOUND, "Urmărirea nu există."));
         }
     }
-    let values = match validate(payload).await? {
-        Ok(values) => values,
-        Err(text) => return Some(error(StatusCode::BAD_REQUEST, &text)),
+    let values = match validate(payload).await {
+        Some(Ok(values)) => values,
+        Some(Err(text)) => return Some(error(StatusCode::BAD_REQUEST, &text)),
+        // `mode not in MODES` cu listă sau obiect: `TypeError` în Python, deci 500.
+        None => return Some(crate::fallback::server_error()),
     };
     let path = database.to_path_buf();
     blocking(move || {

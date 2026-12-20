@@ -18,6 +18,10 @@ RUST_SERVER=false
 if grep -qs '^RUST_SERVER=true$' "$PROXY_CONFIG"; then
     RUST_SERVER=true
 fi
+RUST_ONLY=false
+if grep -qs '^RUST_ONLY=true$' "$PROXY_CONFIG"; then
+    RUST_ONLY=true
+fi
 TLS_MODE="internal"
 CERT_FILE=""
 KEY_FILE=""
@@ -38,6 +42,7 @@ Opțiuni:
   --port PORT             Port HTTPS local (implicit: 8443)
   --upstream HOST:PORT    Serverul web intern (implicit: 127.0.0.1:8080)
   --rust                  Rust pe 127.0.0.1:8082, cu API-ul Python de rezervă
+  --rust-only             Doar serverul Rust, fără API-ul Python de rezervă
   --python-only           Folosește direct API-ul Python
   --mode MOD              internal, automatic sau certificate (implicit: internal)
   --cert FIȘIER           Certificat PEM pentru modul certificate
@@ -97,8 +102,9 @@ while [ "$#" -gt 0 ]; do
             RUST_SERVER=false
             shift 2
             ;;
-        --rust) RUST_SERVER=true; shift ;;
-        --python-only) RUST_SERVER=false; shift ;;
+        --rust) RUST_SERVER=true; RUST_ONLY=false; shift ;;
+        --rust-only) RUST_SERVER=true; RUST_ONLY=true; shift ;;
+        --python-only) RUST_SERVER=false; RUST_ONLY=false; shift ;;
         --mode)
             [ "$#" -ge 2 ] || die "--mode necesită o valoare."
             TLS_MODE="$2"
@@ -218,7 +224,9 @@ trap 'rm -f "$TEMP_CADDYFILE"' EXIT INT TERM
     printf ' {\n'
     [ -n "$TLS_DIRECTIVE" ] && printf '%s\n' "$TLS_DIRECTIVE"
     printf '    encode zstd gzip\n'
-    if [ "$RUST_SERVER" = true ]; then
+    if [ "$RUST_ONLY" = true ]; then
+        printf '    reverse_proxy http://127.0.0.1:8082 {\n'
+    elif [ "$RUST_SERVER" = true ]; then
         printf '    reverse_proxy http://127.0.0.1:8082 http://%s {\n' "$UPSTREAM"
         printf '        lb_policy first\n'
         printf '        fail_duration 5s\n'
@@ -256,6 +264,7 @@ chmod 600 "$CADDYFILE"
     printf 'HTTPS_MODE=%q\n' "$TLS_MODE"
     printf 'HTTPS_UPSTREAM=%q\n' "$UPSTREAM"
     printf 'RUST_SERVER=%q\n' "$RUST_SERVER"
+    printf 'RUST_ONLY=%q\n' "$RUST_ONLY"
 } > "$PROXY_CONFIG"
 chmod 600 "$PROXY_CONFIG"
 

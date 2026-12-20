@@ -275,18 +275,23 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
                 Some(data) => data.to_path_buf(),
                 None => return Err(Request::from_parts(parts, Body::from(body))),
             };
-            // Fără dosarul `ai/`, Python dă 500 la scrierea modului (`MODE_FILE.write_text`): răspunde Python.
-            if !data.join("ai").is_dir() {
-                return Err(Request::from_parts(parts, Body::from(body)));
-            }
             match payload.get("mode") {
+                // Fără dosarul `ai/`, Python dă 500 doar când modelul rulează deja și scrie modul.
+                Some(Value::String(mode))
+                    if MODEL_IDS.iter().any(|(m, _)| m == mode)
+                        && !data.join("ai").is_dir()
+                        && crate::ai_runtime::already_running(&data, mode).await =>
+                {
+                    crate::fallback::server_error()
+                }
                 Some(Value::String(mode)) if MODEL_IDS.iter().any(|(m, _)| m == mode) => {
                     match crate::ai_runtime::switch(&data, mode).await {
                         Ok(status) => Json(status).into_response(),
                         Err(problem) => error(StatusCode::SERVICE_UNAVAILABLE, &problem),
                     }
                 }
-                Some(Value::Array(_) | Value::Object(_)) => return Err(Request::from_parts(parts, Body::from(body))),
+                // `mode not in MODEL_PROFILES` cu listă sau obiect: `TypeError`, deci 500.
+                Some(Value::Array(_) | Value::Object(_)) => crate::fallback::server_error(),
                 _ => error(StatusCode::BAD_REQUEST, "Mode must be rapid or quality"),
             }
         }

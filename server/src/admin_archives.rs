@@ -166,7 +166,8 @@ fn backups(data: &Path) -> Option<Response> {
                 record["message_encryption_key_included"] = json!(truthy(manifest.get("message_encryption_key_included")));
             }
             Ok(None) => record["manifest_invalid"] = json!(true),
-            Err(()) => return None,
+            // Arhivă coruptă după primul membru: excepție netratată în Python (500).
+            Err(()) => return Some(crate::fallback::server_error()),
         }
         records.push(record);
     }
@@ -562,7 +563,10 @@ async fn import(files: &Arc<Files>, data: &Path, req: Request) -> Result<Respons
 fn import_reply(data: &Path, spooled: &Path, boundary: &[u8], length: u64) -> Option<Response> {
     use std::io::{Read, Seek, SeekFrom};
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
-    let (fields, (filename, start, end)) = crate::files::parse_form(spooled, boundary, length, &["sha256"], "archive")?;
+    let (fields, file) = crate::files::parse_form(spooled, boundary, length, &[], "archive")?;
+    let Some((filename, start, end)) = file else {
+        return bad("Selectează arhiva portabilă.");
+    };
     if filename.contains('/') || !migration_name(&filename) {
         return bad("Selectează o arhivă CloudInBuzunar cu numele original.");
     }

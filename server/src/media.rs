@@ -69,10 +69,7 @@ fn validate_media_name(value: Option<&Value>) -> Option<Result<String, &'static 
     let Some(Value::String(name)) = value else {
         return Some(Err("Invalid filename"));
     };
-    if name.chars().any(|c| ('\u{1c}'..='\u{1f}').contains(&c)) {
-        return None;
-    }
-    let name = name.trim();
+    let name = crate::html_text::strip(name);
     Some(if name.is_empty() {
         Err("Filename cannot be empty")
     } else if matches!(name, "." | "..") {
@@ -173,10 +170,11 @@ fn requested(db: &Path, query: Option<&str>, current: &User) -> Option<Result<Us
     if current.role != "admin" {
         return Some(Err(error(StatusCode::FORBIDDEN, "Administrator access required")));
     }
-    if owner.len() > 15 || !owner.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    match find_user(&open(db, false).ok()?, owner.parse().ok()?)? {
+    // `int(requested_owner_id)`; `ValueError` → 400.
+    let Ok(owner) = crate::multipart::python_int(Some(&owner)) else {
+        return Some(Err(error(StatusCode::BAD_REQUEST, "Invalid owner ID")));
+    };
+    match find_user(&open(db, false).ok()?, owner)? {
         Some(user) => Some(Ok(user)),
         None => Some(Err(error(StatusCode::NOT_FOUND, "User not found"))),
     }
@@ -207,11 +205,10 @@ fn list(files: &Files, user: &User) -> Option<Response> {
 
 async fn stream(files: &Files, user: &User, path: &str, query: Option<&str>, headers: &HeaderMap) -> Option<Response> {
     let root = user_root(files, user.id)?;
-    let target = resolve(&root, path)?;
-    if target == root {
-        return None;
-    }
-    if !std::fs::metadata(&target).ok()?.is_file() {
+    let Ok(target) = resolve(&root, path) else {
+        return Some(error(StatusCode::BAD_REQUEST, "Invalid media path"));
+    };
+    if !target.is_file() {
         return Some(error(StatusCode::NOT_FOUND, "Media file not found"));
     }
     let name = target.file_name()?.to_str()?.to_owned();
@@ -219,27 +216,31 @@ async fn stream(files: &Files, user: &User, path: &str, query: Option<&str>, hea
         return Some(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported media file"));
     }
     let download = query_param(query, "download")?.as_deref() == Some("1");
-    // Cu codificare (`.gz` etc.) și fără descărcare, werkzeug adaugă `Content-Encoding`.
-    if guess_type_encoded(&name).1 && !download {
-        return None;
-    }
     let wanted = wanted(headers)?;
     let etag_path = format!("{}/{name}", target.parent()?.to_str()?);
     let kind = if download { "attachment" } else { "inline" };
-    send_file(&target, &etag_path, &content_type(&name), Some(&disposition_as(kind, &name)), &wanted).await
+    let mut response = send_file(&target, &etag_path, &content_type(&name), Some(&disposition_as(kind, &name)), &wanted).await?;
+    // Cu codificare (`.gz` etc.) și fără descărcare, werkzeug adaugă `Content-Encoding`.
+    if let (Some(encoding), false) = (crate::files::guess_encoding(&name), download) {
+        if response.status().is_success() {
+            response.headers_mut().insert(header::CONTENT_ENCODING, axum::http::HeaderValue::from_static(encoding));
+        }
+    }
+    Some(response)
 }
 
 fn delete(files: &Files, user: &User, path: &str) -> Option<Response> {
     let root = user_root(files, user.id)?;
-    let target = resolve(&root, path)?;
-    if target == root {
-        return None;
-    }
-    if !std::fs::metadata(&target).ok()?.is_file() {
+    let Ok(target) = resolve(&root, path) else {
+        return Some(error(StatusCode::BAD_REQUEST, "Invalid media path"));
+    };
+    if !target.is_file() {
         return Some(error(StatusCode::NOT_FOUND, "Media file not found"));
     }
     let name = target.file_name()?.to_str()?.to_owned();
-    std::fs::remove_file(&target).ok()?;
+    if std::fs::remove_file(&target).is_err() {
+        return Some(crate::fallback::server_error());
+    }
     Some(Json(json!({"deleted": name})).into_response())
 }
 
@@ -487,7 +488,10 @@ fn complete(files: &Files, user: &User, id: &str) -> Option<Response> {
 fn store(files: &Files, user: &User, spooled: &Path, boundary: &[u8], length: u64) -> Option<Response> {
     use std::io::{Read, Seek, SeekFrom};
     let upload = parse_multipart(spooled, boundary, length)?;
-    let filename = match validate_media_name(Some(&Value::String(upload.filename.clone())))? {
+    let Some((filename, start, end)) = upload.file.clone() else {
+        return Some(error(StatusCode::BAD_REQUEST, "Missing form field: file"));
+    };
+    let filename = match validate_media_name(Some(&Value::String(filename)))? {
         Ok(name) => name,
         Err(message) => return Some(error(StatusCode::BAD_REQUEST, message)),
     };
@@ -500,17 +504,16 @@ fn store(files: &Files, user: &User, spooled: &Path, boundary: &[u8], length: u6
     }
     let root = user_root(files, user.id)?;
     let destination = root.join(&filename);
-    if std::fs::symlink_metadata(&destination).is_ok() {
-        std::fs::metadata(&destination).ok()?;
+    if destination.exists() {
         return Some(error(StatusCode::CONFLICT, EXISTS));
     }
     let mut source = std::fs::File::open(spooled).ok()?;
-    source.seek(SeekFrom::Start(upload.start)).ok()?;
-    let mut output = match std::fs::OpenOptions::new().write(true).create_new(true).open(&destination) {
+    source.seek(SeekFrom::Start(start)).ok()?;
+    let mut output = match std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&destination) {
         Ok(output) => output,
-        Err(_) => return None,
+        Err(_) => return Some(crate::fallback::server_error()),
     };
-    let copied = std::io::copy(&mut source.take(upload.end - upload.start), &mut output);
+    let copied = std::io::copy(&mut source.take(end - start), &mut output);
     drop(output);
     if copied.is_err() {
         let _ = std::fs::remove_file(&destination);
@@ -596,12 +599,10 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
             }
         }
         Route::Chunk(id) => {
+            // `int(request.headers.get("X-Upload-Offset", ""))`; negativ: nepotrivit mai departe.
             let offset = match req.headers().get("x-upload-offset").map(|v| v.to_str()) {
-                None => None,
-                Some(Ok(text)) if !text.is_empty() && text.len() <= 15 && text.bytes().all(|b| b.is_ascii_digit()) => {
-                    text.parse::<u64>().ok()
-                }
-                _ => return Err(req),
+                Some(Ok(text)) => crate::multipart::python_int(Some(text)).ok().map(|n| u64::try_from(n).unwrap_or(u64::MAX)),
+                _ => None,
             };
             let Some(offset) = offset else {
                 let mut response = error(StatusCode::BAD_REQUEST, "Invalid upload offset");

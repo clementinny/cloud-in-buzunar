@@ -14,6 +14,7 @@ const MAX_RESPONSE_BYTES: usize = 1_000_000;
 
 pub(crate) enum Problem {
     Message(String),
+    #[allow(dead_code)]
     Python,
 }
 
@@ -25,6 +26,8 @@ impl From<&str> for Problem {
 
 pub(crate) struct Target {
     pub(crate) url: String,
+    /// Adresa trimisă la `curl`: gazda codificată IDNA, fără fragment.
+    request_url: String,
     host: String,
     url_host: String,
     port: u16,
@@ -84,58 +87,43 @@ fn unsplit(scheme: &str, netloc: &str, path: &str, query: &str, fragment: &str) 
     url
 }
 
-fn plain(url: &str) -> bool {
-    url.bytes().all(|b| (0x21..=0x7e).contains(&b)) && !url.contains(['[', ']', '\\'])
-}
-
 /// `validate_public_url` fără rezolvarea DNS (făcută de `resolve`).
 pub(crate) fn validate(value: &str) -> Result<Target, Problem> {
     let normalized = strip(value);
     if !(1..=2048).contains(&normalized.chars().count()) {
         return Err("Adresa paginii este invalidă.".into());
     }
-    if !plain(normalized) {
-        return Err(Problem::Python);
-    }
-    let (scheme, netloc, ..) = split(normalized);
-    let netloc = netloc.unwrap_or_default();
-    let (userinfo, hostinfo) = match netloc.rfind('@') {
-        Some(i) => (Some(&netloc[..i]), &netloc[i + 1..]),
-        None => (None, netloc.as_str()),
-    };
-    let (hostname, port) = match hostinfo.split_once(':') {
-        Some((h, p)) => (h, Some(p)),
-        None => (hostinfo, None),
-    };
-    if !matches!(scheme.as_str(), "http" | "https") || hostname.is_empty() {
+    // `urlsplit` poate ridica `ValueError` (IPv6 între paranteze greșite, NFKC): mesajul ajunge la client.
+    let parsed = crate::urlsplit::urlsplit(normalized).map_err(Problem::Message)?;
+    let hostname = parsed.hostname();
+    let Some(hostname) = hostname.filter(|_| matches!(parsed.scheme.as_str(), "http" | "https")) else {
         return Err("Folosește o adresă completă HTTP sau HTTPS.".into());
-    }
-    if userinfo.is_some() {
+    };
+    if parsed.has_userinfo() {
         return Err("Adresele care conțin autentificare nu sunt permise.".into());
     }
-    if hostname.contains('%') {
-        return Err(Problem::Python);
-    }
-    let url_host = lower(hostname);
-    let host = casefold(url_host.trim_end_matches('.'));
+    let host = casefold(hostname.trim_end_matches('.'));
     if host == "localhost" || host.ends_with(".local") {
         return Err("Adresele locale nu sunt permise.".into());
     }
-    let default = if scheme == "https" { 443 } else { 80 };
-    let port = match port {
-        None | Some("") => default,
-        Some(text) if text.bytes().all(|b| b.is_ascii_digit()) => match text.parse::<u64>() {
-            Ok(0) => default,
-            Ok(port) if port <= 65535 => port as u16,
-            _ => return Err("Portul din adresă este invalid.".into()),
-        },
-        Some(_) => return Err("Portul din adresă este invalid.".into()),
+    let default = if parsed.scheme == "https" { 443 } else { 80 };
+    let port = match parsed.port() {
+        Ok(Some(0) | None) => default,
+        Ok(Some(port)) => port,
+        Err(()) => return Err("Portul din adresă este invalid.".into()),
     };
-    // `getaddrinfo` codifică numele cu IDNA: etichetele goale sau lungi dau altă eroare în Python.
-    if host.is_empty() || host.split('.').any(|label| label.is_empty() || label.len() > 63) {
-        return Err(Problem::Python);
+    // `getaddrinfo` primește numele codificat IDNA; un nume care nu se poate codifica nu se găsește.
+    let literal = host.split('%').next().unwrap_or("").parse::<IpAddr>().is_ok();
+    let lookup = if literal { host.clone() } else { crate::urlsplit::idna(&host).ok_or(Problem::Message("Adresa nu poate fi găsită.".into()))? };
+    if !literal && lookup.split('.').any(|label| label.is_empty() || label.len() > 63) {
+        return Err("Adresa nu poate fi găsită.".into());
     }
-    Ok(Target { url: normalized.to_owned(), host, url_host, port })
+    let url_host = if literal && host.contains(':') { format!("[{host}]") } else { lookup.clone() };
+    let explicit_port = parsed.port().ok().flatten().map(|p| format!(":{p}")).unwrap_or_default();
+    let query = if parsed.query.is_empty() && !normalized.contains('?') { String::new() } else { format!("?{}", parsed.query) };
+    let path = if parsed.path.is_empty() { "/".to_owned() } else { parsed.path.clone() };
+    let request_url = format!("{}://{url_host}{explicit_port}{path}{query}", parsed.scheme);
+    Ok(Target { url: normalized.to_owned(), request_url, host: lookup, url_host: url_host.trim_matches(['[', ']']).to_owned(), port })
 }
 
 fn in_v4(ip: Ipv4Addr, net: [u8; 4], bits: u32) -> bool {
@@ -249,7 +237,7 @@ async fn request(target: &Target, addresses: &[IpAddr]) -> Option<Reply> {
     for name in [&target.url_host, &target.host] {
         command.arg("--resolve").arg(format!("{name}:{}:{}", target.port, pinned.join(",")));
     }
-    command.arg("--").arg(&target.url);
+    command.arg("--").arg(&target.request_url);
     command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     command.kill_on_drop(true);
     let mut child = command.spawn().ok()?;
@@ -542,6 +530,7 @@ pub(crate) async fn fetch(url: &str) -> Result<String, Problem> {
         }
         visited.insert(new_url.clone(), seen + 1);
         target = Target { url: new_url.replace(' ', "%20"), ..next };
+        target.request_url = target.request_url.replace(' ', "%20");
         addresses = next_addresses;
     }
 }
@@ -567,7 +556,8 @@ mod tests {
         assert!(matches!(validate("ftp://a.ro"), Err(Problem::Message(_))));
         assert!(matches!(validate("http://u@a.ro"), Err(Problem::Message(_))));
         assert!(matches!(validate("http://a.ro:99999"), Err(Problem::Message(_))));
-        assert!(matches!(validate("http://ș.ro"), Err(Problem::Python)));
+        assert!(matches!(validate("http://ș.ro"), Ok(Target { ref host, .. }) if host == "xn--yla.ro"));
+        assert!(matches!(validate("http://[::1/"), Err(Problem::Message(m)) if m == "Invalid IPv6 URL"));
         assert!(matches!(validate("http://A.Ro.:0/x"), Ok(Target { port: 80, .. })));
     }
 }

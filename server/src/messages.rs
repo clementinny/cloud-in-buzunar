@@ -167,7 +167,10 @@ fn contacts(files: &Files, user: &User, keys: &Keys) -> Option<Response> {
         let last = match last {
             None => None,
             Some(stored) => {
-                let text = decrypt(&stored, keys)?;
+                // Mesaj nedecriptabil: în Python, excepție netratată (500).
+                let Some(text) = decrypt(&stored, keys) else {
+                    return Some(crate::fallback::server_error());
+                };
                 Some(if text.chars().count() > 160 { format!("{}...", text.chars().take(157).collect::<String>()) } else { text })
             }
         };
@@ -184,12 +187,13 @@ fn message_json(row: (i64, i64, i64, String, String, Option<String>), user: i64)
 }
 
 fn conversation(files: &Files, user: &User, contact: i64, query: Option<&str>, keys: &Keys) -> Option<Response> {
+    // `int(after_value)`; `ValueError` sau valoare negativă: 400.
     let after = match query_param(query, "after_id")? {
         None => None,
-        Some(text) if !text.is_empty() && text.len() <= 18 && text.bytes().all(|b| b.is_ascii_digit()) => {
-            Some(text.parse::<i64>().ok()?)
-        }
-        Some(_) => return None,
+        Some(text) => match crate::multipart::python_int(Some(&text)) {
+            Ok(after) if after >= 0 => Some(after),
+            _ => return Some(error(StatusCode::BAD_REQUEST, "Invalid message ID")),
+        },
     };
     if user.id == contact {
         return Some(error(StatusCode::NOT_FOUND, "Conversația nu este disponibilă."));
@@ -233,8 +237,11 @@ fn conversation(files: &Files, user: &User, contact: i64, query: Option<&str>, k
     };
     let mut messages = Vec::new();
     for (message, sender, recipient, stored, created, read) in rows {
-        // Mesaj nedecriptabil: tranzacția se anulează și Python răspunde (cu 500).
-        let content = decrypt(&stored, keys)?;
+        // Mesaj nedecriptabil: Python a marcat deja mesajele citite, apoi dă 500.
+        let Some(content) = decrypt(&stored, keys) else {
+            tx.commit().ok()?;
+            return Some(crate::fallback::server_error());
+        };
         messages.push(message_json((message, sender, recipient, content, created, read), user.id));
     }
     tx.commit().ok()?;
@@ -350,10 +357,11 @@ mod tests {
         assert!(token.starts_with(PREFIX));
         assert_eq!(decrypt(&token, &keys).as_deref(), Some("Salut, Ședință 😀"));
         assert_eq!(decrypt("text vechi necriptat", &keys).as_deref(), Some("text vechi necriptat"));
+        // Un caracter din mijloc schimbat sigur (nu la întâmplare, ca să nu coincidă cu originalul).
+        let position = PREFIX.len() + 10;
+        let original = token.as_bytes()[position];
         let mut broken = token.clone();
-        broken.pop();
-        broken.pop();
-        broken.push_str("A=");
+        broken.replace_range(position..=position, if original == b'A' { "B" } else { "A" });
         assert_eq!(decrypt(&broken, &keys), None);
         assert_eq!(b64_unpadded(&b64_padded(b"ab")), Some(b"ab".to_vec()));
     }

@@ -757,8 +757,12 @@ fn supervisor(data: &Path) -> Value {
 async fn web(data: &Path) -> Value {
     let rust = read(&data.join("caddy").join("proxy.conf"))
         .is_some_and(|text| text.lines().any(|line| line == "RUST_SERVER=true"));
+    let standalone = std::env::var("CLOUD_RUST_STANDALONE").is_ok_and(|v| v == "true" || v == "1");
     let (state, description) = if !rust {
         ("healthy", "Aplicația Flask/Gunicorn răspunde.")
+    } else if standalone {
+        // Etapa 8g: fără API-ul Python, serverul Rust răspunde singur.
+        ("healthy", "Serverul Rust răspunde singur, fără Python.")
     } else if agent::port_open(8080).await {
         ("healthy", "Serverul Rust și API-ul Python răspund.")
     } else {

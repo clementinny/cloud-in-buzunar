@@ -149,7 +149,7 @@
       <div class="stat"><b>~9x</b><span>less CPU for background work</span></div>
       <div class="stat"><b>~7x</b><span>less memory (50 MB → 7 MB)</span></div>
       <div class="stat"><b>659</b><span>Rust-vs-Python scenarios, all identical</span></div>
-      <div class="stat"><b>20k+</b><span>lines of Rust, 0 forced logouts</span></div>
+      <div class="stat"><b>0</b><span>Python processes left in production</span></div>
     </div>
   </div>
 </header>
@@ -236,7 +236,7 @@
       <div class="step"><b>5 · Home monitor</b><span>WebRTC signalling, device pairing, recordings and playback.</span></div>
       <div class="step"><b>6–7 · Media, downloads, messaging, AI</b><span>aria2 and Transmission, encrypted messages, web watchers, llama.cpp.</span></div>
       <div class="step"><b>8a–8f · Everything else</b><span>Database setup, status page, speech detection, an HTML parser port, backup and migration.</span></div>
-      <div class="step todo"><b>8g · Retire Python</b><span>In progress: Rust answers every request on its own, then Gunicorn and the virtualenv go away.</span></div>
+      <div class="step"><b>8g · Retire Python</b><span>The same 659 scenarios with Python switched off. Production now runs zero Python processes and ~10 MB of RAM.</span></div>
     </div>
   </div>
 </section>
@@ -272,7 +272,7 @@
     <p class="sub">Chosen for a small, always-on device.</p>
     <div class="chips">
       <span class="chip hot">Rust</span><span class="chip hot">Axum</span><span class="chip hot">Tokio</span><span class="chip hot">Hyper</span>
-      <span class="chip">SQLite</span><span class="chip">Python / Flask (legacy)</span><span class="chip">JavaScript</span><span class="chip">WebRTC</span>
+      <span class="chip">SQLite</span><span class="chip">Python / Flask (test oracle)</span><span class="chip">JavaScript</span><span class="chip">WebRTC</span>
       <span class="chip">Android (Java)</span><span class="chip">Termux</span><span class="chip">Linux</span><span class="chip">Caddy</span>
       <span class="chip">Tailscale</span><span class="chip">AdGuard Home</span><span class="chip">llama.cpp</span><span class="chip">FFmpeg</span>
       <span class="chip">GitHub Actions</span><span class="chip">Differential testing</span>

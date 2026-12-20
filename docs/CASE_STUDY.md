@@ -150,6 +150,13 @@ Comparing two implementations line by line surfaces things that neither shows on
 No user was logged out, no data format changed and the companion Android app needed no
 update for the backend switch.
 
+**The final switch.** In the last stage, a mode that turns off the Python fallback ran the same
+659 scenarios with Rust alone. That surfaced 95 behaviours still answered only by Flask:
+authorization errors, werkzeug's multipart and range quirks, `urlsplit` errors, IDNA domains,
+the exact messages of Python's `int()`. Once all of them were ported, production was switched
+to `PYTHON_API=false`. It now runs zero Python processes, and the whole Rust server uses about
+10 MB of RAM. The Python code stays in the repository as the oracle for the tests.
+
 ## 7. What I would do the same, and what I would change
 
 **Keep:**

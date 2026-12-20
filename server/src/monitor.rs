@@ -151,12 +151,17 @@ fn choice<'a>(value: Option<&'a Value>, allowed: &[&str]) -> Option<Option<&'a s
 }
 
 fn control(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
-    let Some(state) = choice(payload.get("state"), &["armed", "live"])? else {
+    // Listă sau obiect: `TypeError` în Python, deci 500.
+    let Some(state) = (match choice(payload.get("state"), &["armed", "live"]) {
+        Some(found) => found,
+        None => return Some(crate::fallback::server_error()),
+    }) else {
         return Some(error(StatusCode::BAD_REQUEST, "Invalid desired state"));
     };
     let camera = match payload.get("camera_facing") {
         None | Some(Value::Null) => None,
-        value => match choice(value, &["environment", "user"])? {
+        value => match choice(value, &["environment", "user"]).unwrap_or(Some("\u{0}")) {
+            Some("\u{0}") => return Some(crate::fallback::server_error()),
             Some(camera) => Some(camera.to_owned()),
             None => return Some(error(StatusCode::BAD_REQUEST, "Invalid camera selection")),
         },

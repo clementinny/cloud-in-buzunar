@@ -163,21 +163,12 @@ pub enum Route {
 }
 
 /// Primul parametru cu acest nume; valorile codate (`%`, `+`) rămân la Python.
+/// `int(request.args.get(name, default))`; `None`: valoare invalidă (răspunde fallback.rs).
 fn query_number(query: Option<&str>, name: &str, default: i64) -> Option<i64> {
-    let query = query.unwrap_or("");
-    if query.contains(['%', '+']) {
-        return None;
+    match crate::files::query_param(query, name)? {
+        None => Some(default),
+        Some(value) => crate::multipart::python_int(Some(&value)).ok(),
     }
-    for pair in query.split('&') {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        if key == name {
-            if value.is_empty() || value.len() > 4 || !value.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            return value.parse().ok();
-        }
-    }
-    Some(default)
 }
 
 impl Route {
@@ -613,7 +604,7 @@ mod tests {
         assert_eq!(Route::parse(&get, "/api/system/history", None), Some(Route::History(24)));
         assert_eq!(Route::parse(&get, "/api/system/history", Some("hours=168")), Some(Route::History(168)));
         assert_eq!(Route::parse(&get, "/api/system/history", Some("hours=7")), None);
-        assert_eq!(Route::parse(&get, "/api/system/history", Some("hours=%32%34")), None);
+        assert_eq!(Route::parse(&get, "/api/system/history", Some("hours=%32%34")), Some(Route::History(24)));
         assert_eq!(Route::parse(&get, "/api/system/alerts", Some("limit=100")), Some(Route::Alerts(100)));
         assert_eq!(Route::parse(&get, "/api/system/alerts", Some("limit=0")), None);
         assert_eq!(Route::parse(&get, "/api/system/alerts", Some("limit=")), None);
