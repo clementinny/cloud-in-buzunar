@@ -1591,6 +1591,16 @@ impl Agent {
             log(&format!("nivel {level}; acțiuni {actions:?}; erori {errors:?}"));
         }
 
+        // Rotirea jurnalelor, o dată pe oră (primul ciclu după pornire inclus).
+        if self.cycles % 60 == 1 {
+            let directory = self.data.join("logs");
+            if let Ok(rotated) = tokio::task::spawn_blocking(move || crate::logs::rotate(&directory)).await {
+                if !rotated.is_empty() {
+                    log(&format!("jurnale rotite: {rotated:?}"));
+                }
+            }
+        }
+
         // Verificările web, o dată la 5 minute ca în watchdog: Python pornește doar dacă o
         // urmărire e scadentă (înainte pornea la fiecare 5 minute, chiar fără urmăriri).
         if self.cycles % 5 == 1 {

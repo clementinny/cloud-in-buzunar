@@ -6,6 +6,7 @@ mod db_init;
 mod device;
 mod downloads;
 mod files;
+mod logs;
 mod media;
 mod messages;
 mod mime_table;
