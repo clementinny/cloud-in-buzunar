@@ -498,6 +498,8 @@ public final class MainActivity extends Activity {
             label = "Server online · alertele sunt active";
         } else if ("offline".equals(state)) {
             label = "SERVER INDISPONIBIL · verificările continuă";
+        } else if ("paused".equals(state)) {
+            label = "În pauză · pornește Tailscale pentru alerte";
         } else if ("checking".equals(state) || enabled) {
             label = "Se verifică serverul...";
         } else {

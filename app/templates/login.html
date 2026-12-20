@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Autentificare</title>
+    <style>
+        :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+        body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
+        main { width: min(22rem, calc(100% - 2rem)); }
+        h1 { font-size: 1.4rem; margin: 0 0 1.2rem; }
+        form { display: grid; gap: 0.75rem; }
+        label { display: grid; gap: 0.3rem; font-size: 0.95rem; }
+        input { font: inherit; padding: 0.6rem 0.7rem; border: 1px solid GrayText; border-radius: 0.5rem; }
+        button { font: inherit; padding: 0.65rem; border: 0; border-radius: 0.5rem; background: #2563eb; color: white; cursor: pointer; }
+        button[disabled] { opacity: 0.6; cursor: progress; }
+        .link { background: none; color: inherit; text-decoration: underline; padding: 0; justify-self: start; }
+        .message { margin: 0; font-size: 0.9rem; }
+        .error { color: #dc2626; }
+    </style>
+</head>
+<body>
+<main>
+    <h1 id="title">Autentificare</h1>
+    <form id="login" autocomplete="on">
+        <label>Utilizator <input name="username" autocomplete="username" required></label>
+        <label>Parolă <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Intră</button>
+        <p class="message error" id="login-error" hidden></p>
+        <button class="link" type="button" id="show-request">Nu ai cont? Cere acces</button>
+    </form>
+    <form id="request" autocomplete="off" hidden>
+        <label>Utilizator dorit <input name="username" autocomplete="username" required minlength="3" maxlength="32"></label>
+        <label>Parolă (minimum 12 caractere) <input name="password" type="password" autocomplete="new-password" required minlength="12"></label>
+        <button type="submit">Trimite cererea</button>
+        <p class="message" id="request-message" hidden></p>
+        <button class="link" type="button" id="show-login">Înapoi la autentificare</button>
+    </form>
+</main>
+<script>
+    const forms = { login: document.getElementById("login"), request: document.getElementById("request") };
+
+    function show(name) {
+        forms.login.hidden = name !== "login";
+        forms.request.hidden = name !== "request";
+        document.getElementById("title").textContent = name === "login" ? "Autentificare" : "Cerere de acces";
+    }
+
+    async function send(form, url) {
+        const button = form.querySelector("button[type=submit]");
+        const data = Object.fromEntries(new FormData(form));
+        button.disabled = true;
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                credentials: "same-origin",
+                body: JSON.stringify(data),
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { ok: response.ok, payload };
+        } catch (error) {
+            return { ok: false, payload: { error: "Serverul nu răspunde. Încearcă din nou." } };
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    forms.login.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const error = document.getElementById("login-error");
+        const result = await send(forms.login, "/api/auth/login");
+        if (result.ok) {
+            window.location.reload();
+            return;
+        }
+        error.textContent = result.payload.error === "Invalid credentials"
+            ? "Utilizator sau parolă greșită."
+            : (result.payload.error || "Autentificarea a eșuat.");
+        error.hidden = false;
+    });
+
+    forms.request.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = document.getElementById("request-message");
+        const result = await send(forms.request, "/api/auth/register");
+        message.textContent = result.payload.message || result.payload.error || "Cererea nu a putut fi trimisă.";
+        message.classList.toggle("error", !result.ok);
+        message.hidden = false;
+        if (result.ok) {
+            forms.request.reset();
+        }
+    });
+
+    document.getElementById("show-request").addEventListener("click", () => show("request"));
+    document.getElementById("show-login").addEventListener("click", () => show("login"));
+</script>
+</body>
+</html>

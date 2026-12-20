@@ -41,6 +41,55 @@ struct Server {
     web: Option<Arc<web::Web>>,
     auth: Option<Arc<auth::Auth>>,
     files: Option<Arc<files::Files>>,
+    pages: Arc<Vec<(&'static str, axum::body::Bytes)>>,
+    login: axum::body::Bytes,
+}
+
+/// Cererea vine din afară, prin Caddy (care pune întotdeauna `X-Forwarded-For`).
+fn from_outside(headers: &HeaderMap) -> bool {
+    headers.contains_key("x-forwarded-for")
+}
+
+/// Pagini HTML care cer autentificare: vizitatorii fără sesiune văd doar formularul de login.
+fn is_page(path: &str) -> bool {
+    PAGES.iter().any(|(page, ..)| *page == path) || matches!(path, "/status" | "/messages")
+}
+
+/// Sesiune Flask validă pentru un utilizator activ.
+async fn signed_in(s: &Server, headers: &HeaderMap) -> bool {
+    let Some(web) = &s.web else {
+        return false;
+    };
+    let Some(session) = web.session(headers, Utc::now()) else {
+        return false;
+    };
+    let db = s.db.clone();
+    files::blocking(move || files::find_user(&files::open(&db, false).ok()?, session.user_id)?)
+        .await
+        .is_some_and(|user| user.active)
+}
+
+fn private_html(body: axum::body::Bytes) -> Response {
+    (
+        [(header::CACHE_CONTROL, "private, no-store"), (header::VARY, "Cookie")],
+        Html(body),
+    )
+        .into_response()
+}
+
+/// Fișierele din `app/static`, doar pentru utilizatorii autentificați (arată funcțiile serverului).
+async fn static_file(req: Request) -> Response {
+    let rest = req.uri().path().strip_prefix("/static").unwrap_or("/").to_owned();
+    let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+    let (mut parts, body) = req.into_parts();
+    let Ok(uri) = format!("{rest}{query}").parse() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    parts.uri = uri;
+    match ServeDir::new("app/static").append_index_html_on_directories(false).try_call(Request::from_parts(parts, body)).await {
+        Ok(response) => response.map(Body::new),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 fn error(code: StatusCode, message: &str) -> Response {
@@ -99,11 +148,16 @@ async fn legacy(s: &Server, mut req: Request) -> Response {
     }
 }
 
-async fn live() -> Json<Value> {
+async fn live(headers: HeaderMap) -> Json<Value> {
+    // Din afară nu se spune ce server e; scripturile locale verifică `runtime`.
+    if from_outside(&headers) {
+        return Json(json!({"status":"online"}));
+    }
     Json(json!({"service":"CloudInBuzunar","runtime":"rust","status":"online"}))
 }
 
-async fn health(State(s): State<Server>) -> Response {
+async fn health(State(s): State<Server>, headers: HeaderMap) -> Response {
+    let outside = from_outside(&headers);
     // Readiness must not report a healthy server if the compatibility API is down.
     let check = async {
         let request = Request::builder()
@@ -128,12 +182,31 @@ async fn health(State(s): State<Server>) -> Response {
     } else {
         (StatusCode::SERVICE_UNAVAILABLE, "degraded")
     };
-    (code,[(header::CACHE_CONTROL,"no-store")],Json(json!({
-        "service":"CloudInBuzunar","runtime":"rust","status":status,"time":Utc::now().to_rfc3339()
-    }))).into_response()
+    let body = if outside {
+        json!({"status":status})
+    } else {
+        json!({"service":"CloudInBuzunar","runtime":"rust","status":status,"time":Utc::now().to_rfc3339()})
+    };
+    (code,[(header::CACHE_CONTROL,"no-store")],Json(body)).into_response()
 }
 
 async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
+    // Paginile și fișierele statice arată ce poate serverul: doar pentru utilizatorii autentificați.
+    if req.method() == axum::http::Method::GET {
+        let path = req.uri().path().to_owned();
+        let is_static = path.starts_with("/static/");
+        if is_static || is_page(&path) {
+            if !signed_in(&s, req.headers()).await {
+                return if is_static { StatusCode::NOT_FOUND.into_response() } else { private_html(s.login.clone()) };
+            }
+            if is_static {
+                return static_file(req).await;
+            }
+            if let Some((_, html)) = s.pages.iter().find(|(page, _)| *page == path) {
+                return private_html(html.clone());
+            }
+        }
+    }
     // Cookie-based requests retain the same Flask session and authorization rules.
     if req.headers().contains_key(header::AUTHORIZATION)
         && !req.headers().contains_key(header::COOKIE)
@@ -331,18 +404,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         }),
         web,
+        pages: Arc::new(
+            PAGES
+                .iter()
+                .map(|(path, _, name)| Ok((*path, axum::body::Bytes::from(public_page(name)?))))
+                .collect::<std::io::Result<Vec<_>>>()?,
+        ),
+        login: axum::body::Bytes::from(std::fs::read_to_string("app/templates/login.html")?),
     };
-    let mut app = Router::new()
-        .route("/api/health", get(health))
-        .route("/api/live", get(live))
-        .nest_service(
-            "/static",
-            ServeDir::new("app/static").append_index_html_on_directories(false),
-        );
-    for (path, _, name) in PAGES {
-        let html = axum::body::Bytes::from(public_page(name)?);
-        app = app.route(path, get(move || async move { Html(html) }));
-    }
+    let app = Router::new().route("/api/health", get(health)).route("/api/live", get(live));
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
