@@ -125,6 +125,18 @@ public final class ServerWatchService extends Service {
         try {
             String serverUrl =
                 ServerMonitorSettingsStore.serverUrl(this);
+            String pause = ServerReachability.pauseReason(this, serverUrl);
+
+            if (pause != null) {
+                // Fără Tailscale (sau în afara rețelei de acasă) serverul nu poate fi atins:
+                // nu numărăm eșecuri și nu trimitem alerte „indisponibil”.
+                getSystemService(NotificationManager.class).cancel(
+                    SERVER_DOWN_NOTIFICATION_ID
+                );
+                publishStatus("paused", pause);
+                return;
+            }
+
             String token = TokenStore.read(this);
             ApiClient api = new ApiClient(token, serverUrl);
             JSONObject health = api.health();
@@ -283,7 +295,9 @@ public final class ServerWatchService extends Service {
     }
 
     private Notification buildServiceNotification() {
-        String text = healthTracker != null && healthTracker.offline()
+        String text = "paused".equals(currentState)
+            ? "În pauză · serverul nu poate fi atins din rețeaua curentă"
+            : healthTracker != null && healthTracker.offline()
             ? "Server indisponibil · verificările continuă"
             : "Verific serverul periodic";
         PendingIntent stopIntent = PendingIntent.getService(

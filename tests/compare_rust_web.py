@@ -308,9 +308,48 @@ def main():
                 print("         ", problem)
                 failures.append((label, path, problem))
 
+        signed = {"admin", "member"}
+        pages = {"/status", "/messages"}
+
+        def login_page_check(label, path, cookie):
+            """Fără sesiune validă, Rust arată doar formularul neutru de login (schimbare voită)."""
+            reply = request(rust_port, path, cookie)
+            body = reply[5].decode("utf-8", "replace")
+            ok = (reply[0] == 200 and "<title>Autentificare</title>" in body and "Cloudul meu" not in body
+                  and reply[6].get("cache-control") == "private, no-store")
+            print(f"{'identic' if ok else 'DIFERIT':8} {reply[0]} {label:12} {path} (login)")
+            if not ok:
+                failures.append((label, path, f"pagina de login lipsește: {reply[0]}"))
+
         for label, cookie in cookies.items():
             for path in paths:
-                compare(label, path, cookie)
+                if path in pages and label not in signed:
+                    login_page_check(label, path, cookie)
+                else:
+                    compare(label, path, cookie)
+        for path in ("/", "/ai", "/media", "/monitor", "/monitor/source", "/watchers", "/downloads"):
+            login_page_check("fără", path, None)
+            login_page_check("expirat", path, cookies.get("expired"))
+            reply = request(rust_port, path, cookies["admin"])
+            ok = reply[0] == 200 and "<title>Autentificare</title>" not in reply[5].decode("utf-8", "replace")
+            print(f"{'identic' if ok else 'DIFERIT':8} {reply[0]} admin        {path} (pagina reală)")
+            if not ok:
+                failures.append(("admin", path, "pagina reală lipsește"))
+        static = (PROJECT / "app" / "static" / "js" / "app.js").read_bytes()
+        for label, cookie, expected in (("fără", None, 404), ("expirat", cookies.get("expired"), 404),
+                                        ("admin", cookies["admin"], 200), ("member", cookies["member"], 200)):
+            reply = request(rust_port, "/static/js/app.js", cookie)
+            ok = reply[0] == expected and (expected != 200 or reply[5] == static)
+            print(f"{'identic' if ok else 'DIFERIT':8} {reply[0]} {label:12} /static/js/app.js")
+            if not ok:
+                failures.append((label, "/static/js/app.js", f"{reply[0]} în loc de {expected}"))
+        for headers, expected in (({"X-Forwarded-For": "198.51.100.1"}, {"status"}), ({}, {"service", "runtime", "status"})):
+            reply = request(rust_port, "/api/live", extra=headers)
+            keys = set(json.loads(reply[5]))
+            ok = keys == expected
+            print(f"{'identic' if ok else 'DIFERIT':8} {reply[0]} /api/live {'din afară' if headers else 'local'}: {sorted(keys)}")
+            if not ok:
+                failures.append(("live", "/api/live", f"{keys}"))
 
         # Autentificare: fiecare cerere rulează pe aceeași stare a bazei (restaurată din copie),
         # o dată la Flask și o dată la Rust; se compară răspunsul și tabelele modificate.
@@ -1203,7 +1242,7 @@ def main():
         for label, cookie in cookies.items():
             for path in paths:
                 expected = 200 if (label == "admin" and path in served | admin_only | {"/status"}) or (
-                    label == "member" and path in served) else 502
+                    label == "member" and path in served) or (path in pages and label not in signed) else 502
                 status = request(rust_port, path, cookie)[0]
                 if status != expected:
                     failures.append((label, path, f"fără Flask: {status} în loc de {expected}"))

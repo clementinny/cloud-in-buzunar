@@ -19,6 +19,7 @@ ADGUARD_BIND_HOST="0.0.0.0"
 ADGUARD_ADMIN_PORT=3000
 ADGUARD_DNS_PORT=1053
 ADGUARD_LAN_INTERFACE="wlan0"
+ADGUARD_VPN_INTERFACE="${ADGUARD_VPN_INTERFACE:-tun+}"
 
 
 die() {
@@ -88,7 +89,7 @@ ensure_dns_redirect() {
     local root_script
     local own_uid
     own_uid="$(id -u)"
-    # PREROUTING: clienții LAN. OUTPUT pe lo: cererile chiar ale telefonului
+    # PREROUTING: clienții LAN și cei veniți prin Tailscale (interfața tun, al cărei număr se schimbă). OUTPUT pe lo: cererile chiar ale telefonului
     # către propria adresă (Android, Tailscale MagicDNS). UID-ul AdGuard este
     # exclus ca să nu existe buclă.
     root_script="
@@ -98,6 +99,9 @@ for firewall in iptables ip6tables; do
     for protocol in udp tcp; do
         if ! \"\$firewall\" -t nat -C PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; then
             \"\$firewall\" -t nat -I PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT
+        fi
+        if ! \"\$firewall\" -t nat -C PREROUTING -i $ADGUARD_VPN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; then
+            \"\$firewall\" -t nat -I PREROUTING -i $ADGUARD_VPN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT
         fi
         if ! \"\$firewall\" -t nat -C OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; then
             \"\$firewall\" -t nat -A OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT
@@ -122,6 +126,9 @@ for firewall in iptables ip6tables; do
     for protocol in udp tcp; do
         while \"\$firewall\" -t nat -C PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; do
             \"\$firewall\" -t nat -D PREROUTING -i $ADGUARD_LAN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT || break
+        done
+        while \"\$firewall\" -t nat -C PREROUTING -i $ADGUARD_VPN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; do
+            \"\$firewall\" -t nat -D PREROUTING -i $ADGUARD_VPN_INTERFACE -p \"\$protocol\" --dport 53 -j REDIRECT --to-ports $ADGUARD_DNS_PORT || break
         done
         while \"\$firewall\" -t nat -C OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT >/dev/null 2>&1; do
             \"\$firewall\" -t nat -D OUTPUT -o lo -p \"\$protocol\" --dport 53 -m owner ! --uid-owner $own_uid -j REDIRECT --to-ports $ADGUARD_DNS_PORT || break

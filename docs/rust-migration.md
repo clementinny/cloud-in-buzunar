@@ -519,3 +519,14 @@ Cheile: `flask-secret-key` (64 de caractere hexazecimale, 0600) e creată dacă 
 Comparația completă (449 de scenarii) rămâne identică. Pe A70, amprenta `sqlite_master` e aceeași înainte și după pornirea noului server.
 
 **Puncte de revenire:** `backups/manual/cloud-server.pre-etapa8a-*` și `cloud-in-buzunar.pre-etapa8a-*.sqlite3`.
+
+## Pagini doar pentru utilizatorii autentificați (20 decembrie 2026)
+
+La cererea proprietarului, cine nu e logat nu mai vede ce poate serverul:
+- paginile `/`, `/ai`, `/downloads`, `/media`, `/monitor`, `/monitor/source`, `/watchers`, `/status` și `/messages` arată, fără sesiune validă, doar formularul neutru `app/templates/login.html` (titlu „Autentificare”, fără numele serviciului sau al funcțiilor). Răspunsul are `Cache-Control: private, no-store` și `Vary: Cookie`; după login, pagina se reîncarcă și apare cea reală;
+- `/static/*` (JavaScript și CSS, care descriu funcțiile) răspunde 404 fără sesiune;
+- `/api/health` și `/api/live` spun din afară (prin Caddy, cu `X-Forwarded-For`) doar `{"status": "online"}`. Scripturile locale (`127.0.0.1:8082`) primesc în continuare `service` și `runtime`.
+
+Rămân publice linkurile `/s/<token>`, autentificarea și cererile de cont. Comparația are 27 de verificări noi pentru pagini, fișiere statice și `/api/live` (476 în total, toate identice). Pe A70, verificat prin Caddy: `/`, `/status` și `/monitor` arată doar „Autentificare”, `/static/js/app.js` dă 404, iar `/api/health` dă `{"status":"online"}`.
+
+**Aplicația Android 1.0.14 (cod scris, încă neconstruit):** când serverul are o adresă Tailscale (100.64.0.0/10, `*.ts.net`) și Tailscale e oprit, sau o adresă din rețeaua de acasă și telefonul nu e pe Wi-Fi sau VPN, verificările se pun pe pauză. Nu se mai numără eșecuri și nu mai apar alerte „server indisponibil” (`ServerReachability.java`, cu test). APK-ul se construiește când modificarea ajunge în `main`, prin GitHub Actions, sau local.
