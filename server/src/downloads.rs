@@ -539,44 +539,26 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
 
 /// `validate_download_url`; `None`: forme pe care `urlsplit` le tratează altfel (spații interne,
 /// caractere de control sau non-ASCII, paranteze IPv6), deci răspunde Python.
-fn validate_url(value: Option<&Value>) -> Option<Result<String, &'static str>> {
+/// `validate_download_url(value)`: `Err(mesaj)` pentru `ValueError` (inclusiv din `urlsplit`).
+fn validate_url(value: Option<&Value>) -> Result<String, String> {
     let Some(Value::String(text)) = value else {
-        return Some(Err("URL must be text"));
+        return Err("URL must be text".into());
     };
-    if text.chars().any(|c| ('\u{1c}'..='\u{1f}').contains(&c)) {
-        return None;
-    }
-    let url = text.trim();
+    let url = crate::html_text::strip(text);
     if url.is_empty() {
-        return Some(Err("URL cannot be empty"));
+        return Err("URL cannot be empty".into());
     }
     if url.chars().count() > 4096 {
-        return Some(Err("URL is too long"));
+        return Err("URL is too long".into());
     }
-    if !url.bytes().all(|b| b.is_ascii_graphic()) {
-        return None;
+    let parsed = crate::urlsplit::urlsplit(url)?;
+    if parsed.scheme == "magnet" {
+        return if url.starts_with("magnet:?xt=") { Ok(url.to_owned()) } else { Err("Invalid magnet link".into()) };
     }
-    let scheme = url.find(':').filter(|&i| {
-        i > 0 && url.as_bytes()[0].is_ascii_alphabetic() && url[..i].bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
-    });
-    let invalid = Some(Err("Only HTTP, HTTPS and magnet links are accepted"));
-    let Some(index) = scheme else {
-        return invalid;
-    };
-    match url[..index].to_ascii_lowercase().as_str() {
-        "magnet" => Some(if url.starts_with("magnet:?xt=") { Ok(url.to_owned()) } else { Err("Invalid magnet link") }),
-        "http" | "https" => {
-            let Some(rest) = url[index + 1..].strip_prefix("//") else {
-                return invalid;
-            };
-            let netloc = rest.split(['/', '?', '#']).next().unwrap_or("");
-            if netloc.contains(['[', ']']) {
-                return None;
-            }
-            if netloc.is_empty() { invalid } else { Some(Ok(url.to_owned())) }
-        }
-        _ => invalid,
+    if !matches!(parsed.scheme.as_str(), "http" | "https") || parsed.netloc.is_empty() {
+        return Err("Only HTTP, HTTPS and magnet links are accepted".into());
     }
+    Ok(url.to_owned())
 }
 
 /// `resolve_download_directory`: dosarul de fișiere sau media al proprietarului (creat la nevoie).
@@ -598,9 +580,9 @@ fn owner_json(user: &User) -> Value {
 /// `create_download`.
 async fn create(files: &Files, data: &Path, user_id: i64, payload: &serde_json::Map<String, Value>) -> Option<Response> {
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
-    let url = match validate_url(payload.get("url"))? {
+    let url = match validate_url(payload.get("url")) {
         Ok(url) => url,
-        Err(message) => return bad(message),
+        Err(message) => return bad(&message),
     };
     let owner_id = match payload.get("owner_id") {
         None | Some(Value::Null) => user_id,
@@ -725,15 +707,18 @@ async fn torrent_file(
 
 async fn torrent_reply(files: &Files, data: &Path, _user: i64, spooled: &Path, boundary: &[u8], length: u64) -> Option<Response> {
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
-    let (fields, (filename, start, end)) = crate::files::parse_form(spooled, boundary, length, &["owner_id", "destination"], "file")?;
-    if !filename.to_lowercase().ends_with(".torrent") {
+    let (fields, file) = crate::files::parse_form(spooled, boundary, length, &[], "file")?;
+    let Some((filename, start, end)) = file else {
+        return bad("Missing torrent file");
+    };
+    if filename.is_empty() || !crate::html_text::lower(&filename).ends_with(".torrent") {
         return bad("Trebuie selectat un fișier cu extensia .torrent");
     }
-    let owner_text = fields.get("owner_id")?;
-    if owner_text.is_empty() || owner_text.len() > 15 || !owner_text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let owner_id: i64 = owner_text.parse().ok()?;
+    // `int(owner_id_value)`: mesajul `TypeError`/`ValueError` ajunge la client.
+    let owner_id = match crate::multipart::python_int(fields.get("owner_id").map(String::as_str)) {
+        Ok(owner_id) => owner_id,
+        Err(message) => return bad(&message),
+    };
     let db = files.db.clone();
     let Some(owner) = blocking(move || find_user(&open(&db, false).ok()?, owner_id)).await? else {
         return bad("User not found");
@@ -791,10 +776,10 @@ mod tests {
         assert!(matches!(parse(&Method::POST, "/api/downloads/transmission/service"), None));
         assert!(matches!(parse(&Method::POST, "/api/downloads"), Some(Route::Create)));
         assert!(matches!(parse(&Method::POST, "/api/downloads/torrent"), Some(Route::TorrentFile)));
-        assert_eq!(validate_url(Some(&json!(" https://ex.com/a "))), Some(Ok("https://ex.com/a".into())));
-        assert_eq!(validate_url(Some(&json!("magnet:xt=1"))), Some(Err("Invalid magnet link")));
-        assert_eq!(validate_url(Some(&json!("https:///a"))), Some(Err("Only HTTP, HTTPS and magnet links are accepted")));
-        assert_eq!(validate_url(Some(&json!("http://ex.com/a b"))), None);
+        assert_eq!(validate_url(Some(&json!(" https://ex.com/a "))), Ok("https://ex.com/a".into()));
+        assert_eq!(validate_url(Some(&json!("magnet:xt=1"))), Err("Invalid magnet link".into()));
+        assert_eq!(validate_url(Some(&json!("https:///a"))), Err("Only HTTP, HTTPS and magnet links are accepted".into()));
+        assert_eq!(validate_url(Some(&json!("http://ex.com/a b"))), Ok("http://ex.com/a b".into()));
         assert_eq!(base64_standard(b"fail"), "ZmFpbA==");
     }
 }

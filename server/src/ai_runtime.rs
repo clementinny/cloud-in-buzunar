@@ -167,6 +167,11 @@ pub async fn switch(data: &Path, mode: &str) -> Result<Value, String> {
     Ok(status(data).await)
 }
 
+/// Modelul cerut există, rulează deja și răspunde: `switch_model` doar scrie modul.
+pub(crate) async fn already_running(data: &Path, mode: &str) -> bool {
+    model_path(data, mode).is_some_and(|p| p.is_file()) && running_mode().as_deref() == Some(mode) && crate::agent::ai_healthy().await
+}
+
 /// `start_selected_model()`.
 pub async fn start_selected(data: &Path) -> Result<Value, String> {
     ensure_directories(data);

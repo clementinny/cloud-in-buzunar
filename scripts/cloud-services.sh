@@ -42,6 +42,8 @@ BACKUP_INTERVAL_HOURS=24
 WATCHDOG_INTERVAL_SECONDS=60
 THERMAL_CHECK_TIMEOUT_SECONDS=45
 RUST_AGENT=true
+# Etapa 8g: false = fără Gunicorn și fără mediul Python; serverul Rust răspunde singur.
+PYTHON_API=true
 RUST_AGENT_STALE_SECONDS=150
 
 mkdir -p "$LOG_DIR" "$RUNTIME_DIR"
@@ -117,6 +119,10 @@ web_is_healthy() {
         "http://127.0.0.1:8080/api/health"
 }
 
+python_api() {
+    [ "$PYTHON_API" != false ]
+}
+
 rust_enabled() {
     [ "$START_WEB" = true ] && grep -qs '^RUST_SERVER=true$' "$DATA_DIR/caddy/proxy.conf"
 }
@@ -147,8 +153,10 @@ start_rust() {
         kill "$pid" || return 1
         sleep 1
     fi
+    local standalone=false
+    python_api || standalone=true
     nohup env CLOUD_DATA_DIR="$DATA_DIR" CLOUD_RUST_PORT=8082 CLOUD_API_PORT=8080 \
-        CLOUD_RUST_AGENT="$RUST_AGENT" \
+        CLOUD_RUST_AGENT="$RUST_AGENT" CLOUD_RUST_STANDALONE="$standalone" \
         "$RUST_BIN" </dev/null >> "$LOG_DIR/cloud-server.log" 2>&1 &
     pid=$!
     printf '%s\n' "$pid" > "$RUST_PID_FILE"
@@ -199,8 +207,9 @@ thermal_service_is_suspended() {
 
 
 run_thermal_guardian_check() {
-    if [ ! -x "$PYTHON" ]; then
-        log_message ERROR "Python din mediul virtual lipsește; istoricul nu poate fi colectat."
+    # Fără Python, agentul Rust e singura sursă: dacă nu răspunde, se repornește serverul.
+    if ! python_api || [ ! -x "$PYTHON" ]; then
+        rust_enabled && start_rust >/dev/null 2>&1
         return 1
     fi
 
@@ -301,6 +310,15 @@ start_sshd() {
 
 start_web() {
     [ "$START_WEB" = true ] || return 0
+
+    # Fără API-ul Python: Gunicorn nu pornește (și se oprește dacă mai rulează).
+    if ! python_api; then
+        if process_matches "$PROJECT_DIR/.venv/bin/gunicorn.*app.main:app"; then
+            stop_matching_processes "$PROJECT_DIR/.venv/bin/gunicorn.*app.main:app"
+            log_message INFO "Gunicorn a fost oprit: serverul Rust răspunde singur."
+        fi
+        return 0
+    fi
 
     if process_matches "$PROJECT_DIR/.venv/bin/gunicorn.*app.main:app" \
         && web_is_healthy; then
@@ -491,8 +509,8 @@ start_ai() {
         return 0
     fi
 
-    if [ ! -x "$PYTHON" ]; then
-        log_message ERROR "Python din mediul virtual lipsește."
+    if [ ! -x "$RUST_BIN" ] && [ ! -x "$PYTHON" ]; then
+        log_message ERROR "Lipsesc atât serverul Rust, cât și Python."
         return 1
     fi
 
@@ -509,8 +527,8 @@ start_ai() {
 
 
 stop_ai() {
-    if [ ! -x "$PYTHON" ]; then
-        log_message ERROR "Python din mediul virtual lipsește."
+    if [ ! -x "$RUST_BIN" ] && [ ! -x "$PYTHON" ]; then
+        log_message ERROR "Lipsesc atât serverul Rust, cât și Python."
         return 1
     fi
 
@@ -740,7 +758,7 @@ start_backup_if_due() {
 
 
 start_web_watchers_if_due() {
-    [ -x "$PYTHON" ] || return 0
+    python_api && [ -x "$PYTHON" ] || return 0
 
     local lock_dir="$RUNTIME_DIR/web-watchers.lock"
 
@@ -791,16 +809,14 @@ start_watchdog() {
 
     rm -f "$WATCHDOG_PID_FILE" "$WATCHDOG_HEARTBEAT_FILE"
 
-    if [ ! -x "$PYTHON" ]; then
-        log_message ERROR "Watchdog-ul nu poate porni: mediul virtual lipsește."
-        return 1
-    fi
-
     cd "$PROJECT_DIR" || return 1
 
-    if ! "$PYTHON" -c \
-        'from app.database import initialize_database; initialize_database()' \
-        >> "$WATCHDOG_LOG" 2>&1; then
+    # Baza de date e creată/actualizată de serverul Rust (etapa 8a); Python doar ca rezervă.
+    local -a init_database=("$RUST_BIN" init-database)
+    if [ ! -x "$RUST_BIN" ]; then
+        init_database=("$PYTHON" -c 'from app.database import initialize_database; initialize_database()')
+    fi
+    if ! env CLOUD_DATA_DIR="$DATA_DIR" "${init_database[@]}" >> "$WATCHDOG_LOG" 2>&1; then
         log_message ERROR \
             "Watchdog-ul nu poate porni: baza de date nu a fost inițializată."
         return 1
@@ -896,7 +912,7 @@ run_watchdog() {
             start_sshd || true
         fi
 
-        if [ "$START_WEB" = true ]; then
+        if [ "$START_WEB" = true ] && python_api; then
             if web_is_healthy; then
                 web_failures=0
             else
@@ -1039,8 +1055,12 @@ print_service_status() {
     if rust_enabled; then
         printf '  Rust:         %s\n' "$(rust_is_healthy && echo online || echo offline)"
     fi
-    printf '  Web:          %s\n' \
-        "$(web_is_healthy && echo online || echo offline)"
+    if python_api; then
+        printf '  Web:          %s\n' \
+            "$(web_is_healthy && echo online || echo offline)"
+    else
+        printf '  Web:          %s\n' "fără Python (răspunde serverul Rust)"
+    fi
     printf '  SSH:          %s\n' \
         "$(process_matches '(^|/)sshd( |$)' && echo online || echo offline)"
     printf '  aria2:        %s\n' \
@@ -1066,7 +1086,7 @@ print_service_status() {
             "$(date -d "@$(cat "$WATCHDOG_SAMPLE_FILE")" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo necunoscut)"
     fi
     printf '  Protecție termică: %s\n' \
-        "$($PYTHON -m app.thermal_guardian status 2>/dev/null || echo indisponibil)"
+        "$(if python_api && [ -x "$PYTHON" ]; then "$PYTHON" -m app.thermal_guardian status 2>/dev/null || echo indisponibil; else echo 'gestionată de agentul Rust'; fi)"
     printf '  AI la boot:   %s\n' "$START_AI"
     printf '  Backup zilnic: %s (păstrează %s)\n' \
         "$BACKUP_ENABLED" "$BACKUP_KEEP"

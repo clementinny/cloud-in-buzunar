@@ -40,7 +40,8 @@ pub(crate) fn client_ip(headers: &HeaderMap) -> Option<String> {
     let last = values.join(",").rsplit(',').next().unwrap_or("").trim().to_owned();
     Some(if last.is_empty() { "unknown".into() } else { last })
 }
-const BODY_LIMIT: usize = 64 * 1024;
+// Etapa 8g: răspunsurile SDP pot avea sute de KB; Flask acceptă până la 100 MB.
+const BODY_LIMIT: usize = 8 * 1024 * 1024;
 const SALT_CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -170,14 +171,20 @@ pub(crate) async fn buffer(req: Request) -> Result<(axum::http::request::Parts, 
             Some(n) if n <= BODY_LIMIT => n,
             _ => return Err(req),
         },
-        None => 0,
+        None => usize::MAX,
     };
-    if headers.contains_key(header::TRANSFER_ENCODING) {
+    let chunked = headers
+        .get(header::TRANSFER_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+    if headers.contains_key(header::TRANSFER_ENCODING) && !(chunked && length == usize::MAX) {
         return Err(req);
     }
+    // Fără `Content-Length` și fără `chunked`, corpul e gol.
+    let length = if length == usize::MAX && !chunked { 0 } else { length };
     let (parts, body) = req.into_parts();
     match tokio::time::timeout(Duration::from_secs(10), to_bytes(body, BODY_LIMIT)).await {
-        Ok(Ok(bytes)) if bytes.len() == length => Ok((parts, bytes)),
+        Ok(Ok(bytes)) if bytes.len() == length || length == usize::MAX => Ok((parts, bytes)),
         // Corpul nu se mai poate trimite intact; Python ar răspunde la fel la un corp trunchiat.
         _ => Err(Request::from_parts(parts, Body::empty())),
     }
@@ -288,8 +295,9 @@ async fn login(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8], now: DateTime
         Some(Value::String(v)) => Some(v.clone()),
         Some(_) => None,
     };
+    // Python: `not isinstance(username, str) or not isinstance(password, str)` → 401, fără încercare.
     let (Some(username), Some(password)) = (text("username"), text("password")) else {
-        return Outcome::Python;
+        return Outcome::Done(json_error(StatusCode::UNAUTHORIZED, "Invalid credentials"));
     };
     if !simple_text(&username) {
         return Outcome::Python;

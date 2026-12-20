@@ -9,6 +9,7 @@
 ![Platform](https://img.shields.io/badge/runs%20on-Android%20%C2%B7%20Termux-3ddc84)
 ![Rust](https://img.shields.io/badge/Rust-20k%2B%20lines-b7410e)
 ![Differential tests](https://img.shields.io/badge/Rust%20vs%20Python-659%20scenarios%20identical-brightgreen)
+![Python in production](https://img.shields.io/badge/Python%20in%20production-0%20processes-blueviolet)
 
 ![CloudInBuzunar: a home server that fits in your pocket](docs/social-preview.jpg)
 
@@ -45,6 +46,7 @@
 | **4,025 / 4,025** HTML parsing cases identical to Python | **~9x** less background CPU (9 s → 1 s per minute) |
 | **~7 MB** server RAM, down from ~50 MB | **126** commits and 9 migration stages, each shipped on its own |
 | **3** clients: web, Android companion, command line | **0** forced logouts or data migrations for users |
+| **0** Python processes in production after the switch | **~10 MB** RAM for the whole Rust server |
 
 ## What it does
 
@@ -107,9 +109,12 @@ including the bugs this uncovered, is in the **[case study](docs/CASE_STUDY.md)*
 - **Hardware-aware operations.** A single persistent root shell reads sensors and processes
   instead of spawning dozens of commands a minute. That cut root-command CPU from ~5 s to
   0.19 s per minute and fixed false "charger unplugged" alerts caused by the battery-care app.
-- **Observability that drives decisions.** A fallback log records any request the Rust server
-  cannot answer yet. That is how I found that the Android app uploads recordings with chunked
-  encoding, before switching Python off.
+- **Observability that drives decisions.** A fallback log recorded every request the Rust
+  server could not answer yet. That is how I found that the Android app uploads recordings with
+  chunked encoding, before switching Python off.
+- **Generated, not hand-written.** The final switch needed Rust to answer exactly like Flask
+  on all 110 routes, including 401/403/404/405 and malformed input. The route table is
+  generated from Flask's own `url_map`, and the same 659 scenarios pass with Python turned off.
 
 ## Architecture
 
@@ -121,11 +126,13 @@ flowchart LR
     Rust --> Storage[(Phone storage)]
     Rust --> Services[aria2 / Transmission / llama.cpp / FFmpeg]
     Agent[Rust agent: sensors, alerts, thermal guard, web watchers, backups] --> SQLite
-    Rust -.->|fallback, being retired| Flask[Original Flask API]
     Home[Home network devices] -->|DNS| AdGuard[AdGuard Home]
     Watchdog[Watchdog script] --> Rust
     Watchdog --> Services
 ```
+
+The original Flask implementation stays in the repository as the reference ("oracle") for
+the differential tests, but production no longer runs it: zero Python processes.
 
 Source code lives in Git. Databases, secrets, uploads, models, recordings and backups stay
 under `~/cloud-in-buzunar-data` and are never committed.
@@ -176,7 +183,7 @@ under `~/cloud-in-buzunar-data` and are never committed.
 | Layer | Technologies |
 |---|---|
 | Backend | **Rust** (Axum, Tokio, Hyper, rusqlite, serde, tar/flate2, AES/HMAC/SHA-2, scrypt), SQLite |
-| Original backend | Python 3, Flask, Gunicorn (kept as a fallback while it is retired) |
+| Original backend | Python 3, Flask (retired from production, kept as the test oracle) |
 | Frontend | HTML, CSS, vanilla JavaScript, WebRTC |
 | Mobile | Native Android app in Java (foreground services, Keystore, WebRTC) |
 | Platform | Android + Termux, Magisk root, Termux:Boot, a shell service manager and watchdog |
@@ -253,6 +260,6 @@ service commands, backup restore and migration are covered in the
 - [x] Rust web server with Flask-compatible sessions and authentication
 - [x] Files, media, downloads, messaging, AI, monitoring and web watchers in Rust
 - [x] Backup, restore and migration in Rust
-- [ ] Retire the Python fallback completely (in progress)
+- [x] Retire Python from production: Rust answers every request on its own
 - [ ] English localization of the interface
 - [ ] Documented restore drill on a second phone

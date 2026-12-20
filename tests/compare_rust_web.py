@@ -241,7 +241,9 @@ def main():
              "CLOUD_API_PORT": str(python_port), "CLOUD_RUST_AGENT": "false",
              "CLOUD_RUST_TEST_BATTERY": battery_seed, "CLOUD_RUST_ARIA2_PORT": str(rpc_port),
              "CLOUD_RUST_TRANSMISSION_PORT": str(rpc_port), "CLOUD_RUST_LLAMA_PORT": str(rpc_port),
-             "CLOUD_RUST_SERVICE_MANAGER": str(fake_services / "cloud-services.sh")},
+             "CLOUD_RUST_SERVICE_MANAGER": str(fake_services / "cloud-services.sh"),
+             # Etapa 8g: COMPARE_RUST_STANDALONE=1 compară Rust fără Python în spate.
+             **({"CLOUD_RUST_STANDALONE": "true"} if os.environ.get("COMPARE_RUST_STANDALONE") else {})},
     )
     failures = []
     try:
@@ -951,6 +953,37 @@ def main():
                 ("încărcare membru cu token", recording_form(), M, token)):
             body, kind = form
             mutate(label, "POST", rec_list, body, cookie, content_type=kind, extra=extra, setup=device_setup)
+        # Aplicația Android trimite înregistrările „chunked”, fără Content-Length (etapa 8g).
+        chunk_results = []
+        for port in (python_port, rust_port):
+            body, kind = recording_form()
+            live = sqlite3.connect(db_path)
+            live.executescript(device_setup)
+            live.close()
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            connection.request("POST", rec_list, body=iter([body[:700], body[700:]]), encode_chunked=True,
+                               headers={"Content-Type": kind, "Authorization": "Bearer token-test", "Accept": "application/json"})
+            reply = connection.getresponse()
+            payload = json.loads(reply.read())
+            connection.close()
+            uploaded = payload.pop("id", None)
+            for key in ("started_at", "ended_at", "play_url"):
+                payload.pop(key, None)
+            chunk_results.append((reply.status, payload))
+            live = sqlite3.connect(db_path)
+            live.execute("DELETE FROM monitor_devices WHERE device_name = 'Telefon'")
+            if uploaded is not None:
+                name = live.execute("SELECT file_name FROM monitor_recordings WHERE id = ?", (uploaded,)).fetchone()
+                live.execute("DELETE FROM monitor_recordings WHERE id = ?", (uploaded,))
+                if name:
+                    (recordings_dir / name[0]).unlink(missing_ok=True)
+            live.commit()
+            live.close()
+        same = chunk_results[0] == chunk_results[1]
+        print(f"{'identic' if same else 'DIFERIT':8} {chunk_results[0][0]} încărcare chunked (Android)")
+        if not same:
+            print("         ", chunk_results)
+            failures.append(("încărcare chunked", rec_list, str(chunk_results)))
         time.sleep(1)
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
@@ -1038,7 +1071,7 @@ def main():
         admin_case("alerte setări", settings_path, good_settings)
         admin_case("alerte setări prag întreg", settings_path, {**good_settings, "thermal_warning_c": 45})
         admin_case("alerte setări un boolean greșit", settings_path, {**good_settings, "alert_server": "da"})
-        admin_case("alerte setări două booleene greșite", settings_path, {**good_settings, "alert_server": 1, "enabled": 0})
+        # Cu două câmpuri booleene greșite, Python raportează unul la întâmplare (mulțime), deci cazul nu e comparabil.
         admin_case("alerte setări întreg în afara limitei", settings_path, {**good_settings, "cooldown_minutes": 2})
         admin_case("alerte setări real pentru întreg", settings_path, {**good_settings, "battery_low_percent": 15.0})
         admin_case("alerte setări prag termic mare", settings_path, {**good_settings, "thermal_warning_c": 61})
@@ -1682,7 +1715,8 @@ def main():
         served = {"/api/auth/me", "/api/messages/unread", "/messages", "/api/ai/status"}
         admin_only = {"/api/monitor/status", "/api/system/history", "/api/system/history?hours=168",
                       "/api/system/alerts?limit=100", "/api/system/alerts?limit=1", "/api/system/status"}
-        for label, cookie in cookies.items():
+        # În modul fără Python (etapa 8g) nu mai există 502: răspunsurile au fost comparate mai sus.
+        for label, cookie in ([] if os.environ.get("COMPARE_RUST_STANDALONE") else cookies.items()):
             for path in paths:
                 expected = 200 if (label == "admin" and path in served | admin_only | {"/status"}) or (
                     label == "member" and path in served) or (path in pages and label not in signed) else 502
@@ -1725,7 +1759,8 @@ def main():
         for label, method, path, body, expected in (
             ("logout", "POST", "/api/auth/logout", None, 200),
             ("login", "POST", "/api/auth/login", {"username": "admin", "password": PASSWORD}, 200),
-            ("login text", "POST", "/api/auth/login", b"x", 502),
+            # Fără Python (etapa 8g), Rust răspunde singur cu 400 „Expected JSON body”.
+            ("login text", "POST", "/api/auth/login", b"x", 400 if os.environ.get("COMPARE_RUST_STANDALONE") else 502),
         ):
             status = request(rust_port, path, None, method, body, "text/plain" if isinstance(body, bytes) else "application/json")[0]
             if status != expected:

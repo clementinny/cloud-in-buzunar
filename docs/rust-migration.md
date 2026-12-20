@@ -639,3 +639,44 @@ Rute noi în `status_admin.rs`, pentru administrator:
 - Comparația web iese identică, 659 de scenarii (29 noi), inclusiv o restaurare reală și un import real în mediul de test.
 - Testele Rust (40) și Python (162) trec.
 - Pe A70, cel mai recent backup real și arhiva de migrare reală dau același rezultat la verificare în Rust și în Python. Nu s-a restaurat nimic pe datele reale.
+
+## Rezultatele etapei 8g: serverul rulează fără Python
+
+**Cum s-a ajuns aici:**
+- **Jurnal de rezervă** (`logs/python-fallback.log`): ce mai ajungea la Python în producție. Doar metoda, primele segmente din cale și codul. A arătat că aplicația Android trimite înregistrările „chunked”, fără `Content-Length`. Rust le acceptă acum.
+- **Modul fără Python** (`CLOUD_RUST_STANDALONE=true`): cererile pe care niciun modul nu le tratează primesc răspunsul din `fallback.rs`:
+  - autorizarea: 401, 403 și golirea sesiunii, după decoratorul fiecărei rute;
+  - 404 și 405 ca werkzeug;
+  - mesajele pentru corpuri care nu sunt JSON;
+  - 500 unde Python ridica o excepție.
+
+  Tabelul rutelor (`flask_routes.rs`) e generat din `app.url_map` de `tests/generate_flask_routes.py`.
+- **Comparația în modul fără Python** (`COMPARE_RUST_STANDALONE=1`) a găsit 95 de cazuri tratate încă doar de Python. Toate au fost portate:
+  - `multipart.rs`: parserul werkzeug (LF, `%22`, `filename*`, formular gol la corp malformat);
+  - `urlsplit.rs`: `urllib.parse.urlsplit` cu erorile IPv6/NFKC, plus IDNA/Punycode pentru domenii non-ASCII;
+  - căile din seif: `os.path.realpath` (legături, `..`, componente inexistente);
+  - descărcările: `Range`, 416 cu `Content-Range`, 304/412 condiționale, fișier gol;
+  - mesajele exacte ale lui `int()` și `float()` din Python;
+  - liniile linkurilor publice: descărcarea se numără înainte de verificarea fișierului;
+  - restul cazurilor 500.
+- **Scripturile** au comutatorul `PYTHON_API=false` (în `autostart.conf`):
+  - Gunicorn nu mai pornește;
+  - Rust pornește în modul fără Python;
+  - baza se inițializează cu `cloud-server init-database`;
+  - gardianul urmărește doar Rust.
+
+  `configure-https.sh --rust-only` scrie Caddy doar spre Rust.
+- **Jurnalul cazurilor neacoperite:** în modul fără Python, orice cerere care ar primi „Cererea nu poate fi procesată.” e notată în același jurnal.
+
+**Verificare:**
+- comparația iese identică în ambele moduri, 659 de scenarii din 659: cu Python în spate și cu Rust singur;
+- testele Rust (44) și Python (162) trec.
+
+**Pe A70 (20 decembrie 2026):**
+- `PYTHON_API=false` e activ: zero procese Python, Gunicorn oprit, portul 8080 închis, Caddy doar spre `127.0.0.1:8082`;
+- serverul Rust folosește ~10 MB de RAM;
+- prin Caddy răspund corect pagina de login, verificarea de sănătate, 401 pe `/api/auth/me` și 404 pe căile inexistente.
+
+**Revenire:** `PYTHON_API=true` în `autostart.conf`, apoi `cloud-services.sh rust-start` și `web-restart`. Backup-urile `*.pre-etapa8g-*` conțin binarul, scripturile, Caddyfile și `autostart.conf`.
+
+**Codul Python rămâne în repo** ca implementare de referință pentru testele diferențiale. Producția nu îl mai folosește.

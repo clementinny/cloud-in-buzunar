@@ -7,13 +7,16 @@ mod backup;
 mod db_init;
 mod device;
 mod downloads;
+mod fallback;
 mod files;
+mod flask_routes;
 mod html_tables;
 mod html_text;
 mod logs;
 mod media;
 mod messages;
 mod migrate;
+mod multipart;
 mod mime_table;
 mod monitor;
 mod recordings;
@@ -21,6 +24,7 @@ mod schema_sql;
 mod sensors;
 mod status;
 mod status_admin;
+mod urlsplit;
 mod watch_fetch;
 mod watchers;
 mod web;
@@ -48,6 +52,8 @@ struct Server {
     db: PathBuf,
     db_slots: Arc<Semaphore>,
     upstream: String,
+    /// Etapa 8g: fără Python; cererile netratate primesc răspunsul din fallback.rs.
+    standalone: bool,
     web: Option<Arc<web::Web>>,
     auth: Option<Arc<auth::Auth>>,
     files: Option<Arc<files::Files>>,
@@ -163,6 +169,15 @@ fn note_fallback(method: &axum::http::Method, path: &str, status: u16) {
 }
 
 async fn legacy(s: &Server, mut req: Request) -> Response {
+    if s.standalone {
+        let (method, original) = (req.method().clone(), req.uri().path().to_owned());
+        let mut response = fallback::respond(s.files.clone(), req).await;
+        // Un caz pe care Rust nu îl reproduce încă: rămâne în jurnal, ca să fie acoperit.
+        if response.headers_mut().remove("x-rust-unsupported").is_some() {
+            note_fallback(&method, &original, response.status().as_u16());
+        }
+        return response;
+    }
     let (method, original) = (req.method().clone(), req.uri().path().to_owned());
     let response = forward(s, req_take(&mut req)).await;
     note_fallback(&method, &original, response.status().as_u16());
@@ -224,9 +239,7 @@ async fn health(State(s): State<Server>, headers: HeaderMap) -> Response {
         serde_json::from_slice::<Value>(&body)
             .is_ok_and(|v| v["service"] == "CloudInBuzunar" && v["status"] == "online")
     };
-    let ready = timeout(Duration::from_secs(3), check)
-        .await
-        .unwrap_or(false);
+    let ready = s.standalone || timeout(Duration::from_secs(3), check).await.unwrap_or(false);
     let (code, status) = if ready {
         (StatusCode::OK, "online")
     } else {
@@ -470,6 +483,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: data.join("cloud-in-buzunar.sqlite3"),
         db_slots: Arc::new(Semaphore::new(4)),
         upstream: format!("http://127.0.0.1:{upstream}"),
+        standalone: env::var("CLOUD_RUST_STANDALONE").is_ok_and(|v| v == "true" || v == "1"),
         files: web.clone().map(|web| {
             Arc::new(files::Files {
                 web,

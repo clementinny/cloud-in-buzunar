@@ -438,14 +438,20 @@ fn choice<'a>(value: Option<&'a Value>, allowed: &[&str]) -> Option<Option<&'a s
 
 fn control(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
-    let Some(mode) = choice(payload.get("mode"), &["off", "audio", "video"])? else {
+    let Some(mode) = (match choice(payload.get("mode"), &["off", "audio", "video"]) {
+        Some(found) => found,
+        None => return Some(crate::fallback::server_error()),
+    }) else {
         return bad("Invalid recording mode");
     };
     let hours = match payload.get("retention_hours") {
         Some(Value::Number(n)) if n.is_i64() && RETENTION_HOURS.contains(&n.as_i64()?) => n.as_i64()?,
         _ => return bad("Invalid recording retention"),
     };
-    let Some(camera) = choice(payload.get("camera_facing"), &["environment", "user"])? else {
+    let Some(camera) = (match choice(payload.get("camera_facing"), &["environment", "user"]) {
+        Some(found) => found,
+        None => return Some(crate::fallback::server_error()),
+    }) else {
         return bad("Invalid camera selection");
     };
     let mut db = open(&files.db, true).ok()?;
@@ -538,30 +544,25 @@ fn reanalyze(files: &Files, recording: i64) -> Option<Response> {
 /// `int(text)` urmat de `datetime.fromtimestamp(ms / 1000, timezone.utc)`; `None`: formă
 /// neobișnuită, răspunde Python.
 fn timestamp(value: Option<&String>) -> Option<Result<DateTime<Utc>, ()>> {
-    let Some(text) = value else {
+    use chrono::Datelike;
+    // `int(value)` și `datetime.fromtimestamp(ms / 1000, timezone.utc)` (anii 1–9999).
+    let Ok(milliseconds) = crate::multipart::python_int(value.map(String::as_str)) else {
         return Some(Err(()));
     };
-    if text.is_empty() || text.len() > 15 || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let milliseconds: i64 = text.parse().ok()?;
-    if milliseconds > 253_402_300_799_999 {
-        return None;
-    }
-    Some(DateTime::from_timestamp_millis(milliseconds).ok_or(()))
+    Some(match DateTime::from_timestamp_millis(milliseconds) {
+        Some(time) if (1..=9999).contains(&time.year()) => Ok(time),
+        _ => Err(()),
+    })
 }
 
 /// Datele încărcării, după ce corpul a fost scris pe disc; `None`: răspunde Python (nimic scris).
 fn store(files: &Files, user_id: i64, spooled: &Path, boundary: &[u8], length: u64) -> Option<Response> {
     use std::io::{Read, Seek, SeekFrom, Write as _};
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
-    let (fields, (_, start, end)) = crate::files::parse_form(
-        spooled,
-        boundary,
-        length,
-        &["mode", "camera_facing", "container", "started_at_ms", "ended_at_ms"],
-        "recording",
-    )?;
+    let (fields, file) = crate::files::parse_form(spooled, boundary, length, &[], "recording")?;
+    let Some((_, start, end)) = file else {
+        return bad("Missing recording file");
+    };
     let mode = fields.get("mode").map(String::as_str);
     let mut camera = fields.get("camera_facing").map(String::as_str).filter(|c| !c.is_empty());
     let container = fields.get("container").map_or("mp4", String::as_str);
@@ -673,8 +674,15 @@ async fn upload(files: Arc<Files>, req: Request, user_id: i64) -> Result<Respons
     let Some(boundary) = crate::files::multipart_boundary(headers) else {
         return Err(req);
     };
+    let chunked = headers
+        .get(header::TRANSFER_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("chunked"))
+        && !headers.contains_key(header::CONTENT_LENGTH);
     let length = match headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()) {
-        Some(length) if length <= crate::files::UPLOAD_LIMIT && !headers.contains_key(header::TRANSFER_ENCODING) => length,
+        Some(length) if length <= crate::files::UPLOAD_LIMIT && !headers.contains_key(header::TRANSFER_ENCODING) => Some(length),
+        // Aplicația Android trimite înregistrările „chunked”, fără lungime (etapa 8g).
+        None if chunked => None,
         _ => return Err(req),
     };
     let Some(data) = files.uploads.parent().map(Path::to_path_buf) else {
@@ -689,11 +697,18 @@ async fn upload(files: Arc<Files>, req: Request, user_id: i64) -> Result<Respons
     }
     let spooled = crate::files::Spooled(runtime.join(format!("rust-recording-{name}")));
     let (parts, body) = req.into_parts();
-    match crate::files::spool(body, &spooled.0, length).await {
-        Some(true) => {}
-        Some(false) => return Ok(error(StatusCode::BAD_REQUEST, "Bad Request")),
-        None => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
-    }
+    let length = match length {
+        Some(length) => match crate::files::spool(body, &spooled.0, length).await {
+            Some(true) => length,
+            Some(false) => return Ok(error(StatusCode::BAD_REQUEST, "Bad Request")),
+            None => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
+        },
+        None => match crate::files::spool_unknown(body, &spooled.0, crate::files::UPLOAD_LIMIT).await {
+            Some(Some(length)) => length,
+            Some(None) => return Ok(error(StatusCode::PAYLOAD_TOO_LARGE, "Request Entity Too Large")),
+            None => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")),
+        },
+    };
     let (worker, path) = (files.clone(), spooled.0.clone());
     let reply = blocking(move || store(&worker, user_id, &path, &boundary, length)).await;
     match reply {
@@ -730,7 +745,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     let admin = user.as_ref().is_some_and(|u| u.role == "admin");
     let mut response = match route {
         Route::Upload if admin => upload(files.clone(), req, user.as_ref().map_or(0, |u| u.id)).await?,
-        Route::Upload if user.is_none() => {
+        Route::Upload => {
             let token = req
                 .headers()
                 .get(header::AUTHORIZATION)
@@ -749,11 +764,14 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
                 None => None,
             };
             let mut response = match device {
-                Some(user_id) => upload(files, req, user_id).await?,
+                Some(user_id) => upload(files.clone(), req, user_id).await?,
                 None => error(StatusCode::UNAUTHORIZED, "Monitor device authentication required"),
             };
-            // Flask a citit sesiunea (goală): adaugă `Vary: Cookie`.
+            // Flask a citit sesiunea: `Vary: Cookie`; sesiunea unui membru se reînnoiește.
             response.headers_mut().insert(header::VARY, axum::http::HeaderValue::from_static("Cookie"));
+            if let Some(session) = &session {
+                refresh(&files, session, now, &mut response);
+            }
             return Ok(response);
         }
         _ if !admin => return Err(req),
@@ -781,7 +799,6 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
                 None => return Err(req),
             }
         }
-        Route::Upload => return Err(req),
     };
     if let Some(session) = &session {
         refresh(&files, session, now, &mut response);
@@ -806,7 +823,8 @@ mod tests {
         assert!(matches!(parse_time("2026-12-20T16:04:12.433961+00:00"), Some((true, _))));
         assert!(matches!(parse_time("2026-12-20T16:04:12"), Some((false, _))));
         assert_eq!(timestamp(Some(&"1734700000123".to_string())).unwrap().unwrap().timestamp_millis(), 1734700000123);
-        assert!(timestamp(Some(&" 1".to_string())).is_none());
+        assert_eq!(timestamp(Some(&" 1".to_string())).unwrap().unwrap().timestamp_millis(), 1);
+        assert!(timestamp(Some(&"253402300800000".to_string())).unwrap().is_err());
         assert!(timestamp(None).unwrap().is_err());
     }
 }
