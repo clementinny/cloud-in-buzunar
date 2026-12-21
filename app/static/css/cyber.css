@@ -1,0 +1,661 @@
+/*
+ * CloudInBuzunar // NEON GRID theme
+ * Încărcat ultimul pe fiecare pagină: suprascrie doar aspectul, nu logica.
+ * Toate animațiile se opresc la prefers-reduced-motion.
+ */
+
+:root {
+    color-scheme: dark;
+    --background: #05010d;
+    --surface: rgba(10, 6, 24, 0.86);
+    --surface-hover: rgba(22, 10, 44, 0.94);
+    --border: rgba(0, 240, 255, 0.22);
+    --text: #e8fbff;
+    --muted: #8fa8c8;
+    --accent: #ff2bd6;
+    --accent-light: #ff8bea;
+    --cyan: #00f0ff;
+    --radius: 6px;
+
+    --neon-cyan: #00f0ff;
+    --neon-pink: #ff2bd6;
+    --neon-yellow: #fcee0a;
+    --neon-green: #39ff88;
+    --neon-violet: #9d4dff;
+    --cut: 14px;
+    --mono:
+        "JetBrains Mono", "Cascadia Code", "Fira Code", "SF Mono",
+        ui-monospace, Consolas, "Roboto Mono", monospace;
+    --mx: 50vw;
+    --my: 30vh;
+}
+
+html {
+    background: var(--background);
+}
+
+body {
+    position: relative;
+    color: var(--text);
+    background:
+        radial-gradient(
+            600px circle at var(--mx) var(--my),
+            rgba(0, 240, 255, 0.07),
+            transparent 60%
+        ),
+        radial-gradient(
+            circle at 8% -10%,
+            rgba(255, 43, 214, 0.22),
+            transparent 36rem
+        ),
+        radial-gradient(
+            circle at 105% 15%,
+            rgba(0, 240, 255, 0.16),
+            transparent 30rem
+        ),
+        linear-gradient(180deg, #05010d 0%, #0a0220 60%, #12002b 100%);
+    background-attachment: fixed;
+    overflow-x: hidden;
+}
+
+/* Podea de grilă în perspectivă, care curge spre orizont. */
+body::before {
+    position: fixed;
+    z-index: -2;
+    right: -50%;
+    bottom: -8vh;
+    left: -50%;
+    height: 55vh;
+    content: "";
+    pointer-events: none;
+    background-image:
+        linear-gradient(rgba(255, 43, 214, 0.55) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 240, 255, 0.45) 1px, transparent 1px);
+    background-size: 64px 64px;
+    transform: perspective(420px) rotateX(64deg);
+    transform-origin: 50% 100%;
+    mask-image: linear-gradient(to top, black 10%, transparent 85%);
+    -webkit-mask-image: linear-gradient(to top, black 10%, transparent 85%);
+    opacity: 0.32;
+    animation: cyber-grid 3.2s linear infinite;
+}
+
+/* Linii de scanare CRT și o pâlpâire discretă. */
+body::after {
+    position: fixed;
+    z-index: 9998;
+    inset: 0;
+    content: "";
+    pointer-events: none;
+    background:
+        repeating-linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.035) 0 1px,
+            transparent 1px 3px
+        ),
+        linear-gradient(
+            180deg,
+            transparent 0%,
+            rgba(0, 240, 255, 0.05) 50%,
+            transparent 100%
+        );
+    background-size: 100% 3px, 100% 220px;
+    background-repeat: repeat, no-repeat;
+    mix-blend-mode: screen;
+    animation: cyber-sweep 7s linear infinite;
+}
+
+#cyber-rain {
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0.22;
+}
+
+::selection {
+    color: #05010d;
+    background: var(--neon-cyan);
+}
+
+* {
+    scrollbar-color: var(--neon-pink) #0a0220;
+    scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: #0a0220;
+}
+
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(var(--neon-pink), var(--neon-cyan));
+}
+
+/* ---------- Tipografie ---------- */
+
+h1,
+h2,
+h3 {
+    font-family: var(--mono);
+    letter-spacing: 0.02em;
+}
+
+h1 {
+    color: var(--neon-cyan);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+    background: linear-gradient(
+        92deg,
+        #e8fbff 0%,
+        var(--neon-cyan) 35%,
+        var(--neon-pink) 75%,
+        var(--neon-yellow) 100%
+    );
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 18px rgba(0, 240, 255, 0.35));
+    animation:
+        cyber-hue 9s ease-in-out infinite alternate,
+        cyber-glitch 6s steps(1) infinite;
+}
+
+h2 {
+    position: relative;
+    color: var(--neon-cyan);
+    font-size: 1.05rem;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    text-shadow: 0 0 12px rgba(0, 240, 255, 0.55);
+}
+
+h2::before {
+    content: "// ";
+    color: var(--neon-pink);
+    text-shadow: 0 0 10px rgba(255, 43, 214, 0.7);
+}
+
+h3 {
+    color: #ffffff;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+/* Eticheta din antet devine prompt de terminal. */
+header > p:first-child {
+    font-family: var(--mono);
+    color: var(--neon-green);
+    letter-spacing: 0.18em;
+    border: 1px solid rgba(57, 255, 136, 0.4);
+    border-radius: 2px;
+    background: rgba(57, 255, 136, 0.07);
+    box-shadow:
+        0 0 18px rgba(57, 255, 136, 0.15),
+        inset 0 0 12px rgba(57, 255, 136, 0.08);
+}
+
+header > p:first-child::before {
+    background: var(--neon-green);
+    box-shadow: 0 0 12px var(--neon-green);
+    animation: cyber-pulse 1.6s ease-in-out infinite;
+}
+
+header > p:first-child::after {
+    content: "_";
+    margin-left: -4px;
+    animation: cyber-blink 1s steps(1) infinite;
+}
+
+p,
+li,
+td,
+label {
+    text-wrap: pretty;
+}
+
+/* ---------- Panouri ---------- */
+
+section {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background-color: var(--surface);
+    background-image:
+        linear-gradient(var(--neon-cyan), var(--neon-cyan)),
+        linear-gradient(var(--neon-cyan), var(--neon-cyan)),
+        linear-gradient(var(--neon-pink), var(--neon-pink)),
+        linear-gradient(var(--neon-pink), var(--neon-pink));
+    background-repeat: no-repeat;
+    background-size: 22px 2px, 2px 22px, 22px 2px, 2px 22px;
+    background-position:
+        top left,
+        top left,
+        bottom right,
+        bottom right;
+    box-shadow:
+        0 0 0 1px rgba(255, 43, 214, 0.06),
+        0 0 40px rgba(0, 240, 255, 0.06),
+        0 30px 80px rgba(0, 0, 0, 0.45);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+article {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(0, 240, 255, 0.18);
+    border-radius: 2px;
+    background: linear-gradient(
+        160deg,
+        rgba(18, 8, 40, 0.92),
+        rgba(6, 3, 18, 0.92)
+    );
+    clip-path: polygon(
+        0 0,
+        calc(100% - var(--cut)) 0,
+        100% var(--cut),
+        100% 100%,
+        var(--cut) 100%,
+        0 calc(100% - var(--cut))
+    );
+    transition:
+        transform 220ms ease,
+        border-color 220ms ease,
+        box-shadow 220ms ease,
+        background 220ms ease;
+}
+
+/* Reflexie holografică ce trece peste card la hover. */
+article::after {
+    position: absolute;
+    inset: -40% -60%;
+    content: "";
+    pointer-events: none;
+    background: linear-gradient(
+        115deg,
+        transparent 40%,
+        rgba(0, 240, 255, 0.12) 47%,
+        rgba(255, 43, 214, 0.16) 50%,
+        transparent 57%
+    );
+    transform: translateX(-60%);
+    transition: transform 700ms ease;
+}
+
+article:hover {
+    border-color: rgba(255, 43, 214, 0.7);
+    background: linear-gradient(
+        160deg,
+        rgba(34, 10, 62, 0.95),
+        rgba(8, 4, 24, 0.95)
+    );
+    box-shadow:
+        0 0 24px rgba(255, 43, 214, 0.25),
+        inset 0 0 30px rgba(0, 240, 255, 0.06);
+}
+
+article:hover::after {
+    transform: translateX(60%);
+}
+
+article h3 {
+    color: var(--neon-yellow);
+    text-shadow: 0 0 12px rgba(252, 238, 10, 0.35);
+}
+
+/* ---------- Butoane și linkuri ---------- */
+
+a,
+button {
+    position: relative;
+    font-family: var(--mono);
+    font-size: 0.86rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--neon-cyan);
+    border: 1px solid rgba(0, 240, 255, 0.55);
+    border-radius: 0;
+    background: rgba(0, 240, 255, 0.06);
+    clip-path: polygon(
+        0 0,
+        calc(100% - 10px) 0,
+        100% 10px,
+        100% 100%,
+        10px 100%,
+        0 calc(100% - 10px)
+    );
+    box-shadow: inset 0 0 14px rgba(0, 240, 255, 0.08);
+    transition:
+        color 160ms ease,
+        background 160ms ease,
+        box-shadow 160ms ease,
+        text-shadow 160ms ease;
+}
+
+a:hover,
+button:hover:not(:disabled) {
+    color: #05010d;
+    background: var(--neon-cyan);
+    box-shadow:
+        0 0 22px rgba(0, 240, 255, 0.65),
+        inset 0 0 10px rgba(255, 255, 255, 0.35);
+    animation: cyber-jitter 260ms steps(2) 1;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid var(--neon-yellow);
+    outline-offset: 2px;
+}
+
+button:disabled {
+    color: #4c5a75;
+    border-color: rgba(76, 90, 117, 0.5);
+    background: rgba(20, 16, 40, 0.6);
+    box-shadow: none;
+}
+
+.danger-button,
+button.danger,
+button[class*="danger"] {
+    color: #ff4d6d;
+    border-color: rgba(255, 77, 109, 0.6);
+    background: rgba(255, 77, 109, 0.08);
+}
+
+.danger-button:hover:not(:disabled),
+button[class*="danger"]:hover:not(:disabled) {
+    color: #05010d;
+    background: #ff4d6d;
+    box-shadow: 0 0 22px rgba(255, 77, 109, 0.6);
+}
+
+/* ---------- Formulare ---------- */
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+select,
+textarea {
+    color: var(--text);
+    font-family: var(--mono);
+    border: 1px solid rgba(0, 240, 255, 0.3);
+    border-radius: 0;
+    background: rgba(3, 2, 12, 0.85);
+    caret-color: var(--neon-pink);
+    transition:
+        border-color 160ms ease,
+        box-shadow 160ms ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+    border-color: var(--neon-pink);
+    box-shadow:
+        0 0 0 1px var(--neon-pink),
+        0 0 18px rgba(255, 43, 214, 0.35);
+}
+
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress {
+    accent-color: var(--neon-pink);
+}
+
+table {
+    font-family: var(--mono);
+    font-size: 0.86em;
+}
+
+th {
+    color: var(--neon-cyan);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
+tr:hover td {
+    background: rgba(0, 240, 255, 0.04);
+}
+
+code,
+pre,
+kbd {
+    font-family: var(--mono);
+    color: var(--neon-green);
+}
+
+/* Video și imagini: ramă de monitor neon. */
+video,
+canvas:not(#cyber-rain) {
+    border-radius: 2px;
+    box-shadow:
+        0 0 0 1px rgba(0, 240, 255, 0.35),
+        0 0 30px rgba(0, 240, 255, 0.12);
+}
+
+/* Stările semantice primesc lumină neon. */
+.is-healthy,
+.is-active {
+    text-shadow: 0 0 10px rgba(57, 255, 136, 0.45);
+}
+
+.is-warning {
+    text-shadow: 0 0 10px rgba(252, 238, 10, 0.45);
+}
+
+.is-error,
+.is-critical {
+    text-shadow: 0 0 10px rgba(255, 77, 109, 0.55);
+}
+
+/* ---------- HUD și ecranul de pornire (din cyber.js) ---------- */
+
+#cyber-hud {
+    position: fixed;
+    z-index: 9997;
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    color: var(--neon-green);
+    font: 600 0.7rem/1 var(--mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    pointer-events: none;
+    border: 1px solid rgba(57, 255, 136, 0.35);
+    background: rgba(3, 2, 12, 0.82);
+    clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px);
+    box-shadow: 0 0 18px rgba(57, 255, 136, 0.12);
+}
+
+#cyber-hud i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--neon-green);
+    box-shadow: 0 0 10px var(--neon-green);
+    animation: cyber-pulse 1.4s ease-in-out infinite;
+}
+
+#cyber-hud.is-offline {
+    color: #ff4d6d;
+    border-color: rgba(255, 77, 109, 0.5);
+}
+
+#cyber-hud.is-offline i {
+    background: #ff4d6d;
+    box-shadow: 0 0 10px #ff4d6d;
+}
+
+#cyber-boot {
+    position: fixed;
+    z-index: 10000;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    color: var(--neon-green);
+    font: 500 0.88rem/1.7 var(--mono);
+    background:
+        repeating-linear-gradient(
+            180deg,
+            rgba(57, 255, 136, 0.05) 0 1px,
+            transparent 1px 3px
+        ),
+        #030108;
+    cursor: pointer;
+    transition:
+        opacity 380ms ease,
+        filter 380ms ease;
+}
+
+#cyber-boot.is-done {
+    opacity: 0;
+    filter: blur(6px) brightness(2);
+    pointer-events: none;
+}
+
+#cyber-boot pre {
+    width: min(560px, 100%);
+    min-height: 13em;
+    margin: 0;
+    color: inherit;
+    white-space: pre-wrap;
+    text-shadow: 0 0 8px rgba(57, 255, 136, 0.6);
+}
+
+#cyber-boot .cyber-boot-bar {
+    width: min(560px, 100%);
+    height: 3px;
+    margin-top: 14px;
+    background: linear-gradient(90deg, var(--neon-pink), var(--neon-cyan));
+    box-shadow: 0 0 14px var(--neon-cyan);
+    transform-origin: left;
+    animation: cyber-load 1.3s cubic-bezier(0.7, 0, 0.3, 1) forwards;
+}
+
+/* ---------- Animații ---------- */
+
+@keyframes cyber-grid {
+    to {
+        background-position: 0 64px, 0 0;
+    }
+}
+
+@keyframes cyber-sweep {
+    from {
+        background-position: 0 0, 0 -220px;
+    }
+    to {
+        background-position: 0 0, 0 110vh;
+    }
+}
+
+@keyframes cyber-hue {
+    from {
+        background-position: 0% 50%;
+    }
+    to {
+        background-position: 100% 50%;
+    }
+}
+
+@keyframes cyber-glitch {
+    0%,
+    91%,
+    100% {
+        transform: none;
+        filter: drop-shadow(0 0 18px rgba(0, 240, 255, 0.35));
+    }
+    92% {
+        transform: translate(-3px, 1px) skewX(-8deg);
+        filter: drop-shadow(3px 0 0 rgba(255, 43, 214, 0.9))
+            drop-shadow(-3px 0 0 rgba(0, 240, 255, 0.9));
+    }
+    94% {
+        transform: translate(3px, -1px);
+        filter: drop-shadow(-4px 0 0 rgba(255, 43, 214, 0.9))
+            drop-shadow(4px 0 0 rgba(252, 238, 10, 0.7));
+    }
+    96% {
+        transform: translate(-1px, 0) skewX(6deg);
+    }
+}
+
+@keyframes cyber-jitter {
+    50% {
+        transform: translate(1px, -1px);
+    }
+}
+
+@keyframes cyber-pulse {
+    50% {
+        opacity: 0.35;
+        transform: scale(0.8);
+    }
+}
+
+@keyframes cyber-blink {
+    50% {
+        opacity: 0;
+    }
+}
+
+@keyframes cyber-load {
+    from {
+        transform: scaleX(0);
+    }
+    to {
+        transform: scaleX(1);
+    }
+}
+
+@media (max-width: 640px) {
+    #cyber-hud {
+        right: 8px;
+        bottom: 8px;
+        font-size: 0.62rem;
+    }
+
+    body::before {
+        background-size: 44px 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+
+    #cyber-rain,
+    #cyber-boot {
+        display: none !important;
+    }
+}
+
+@media print {
+    body::before,
+    body::after,
+    #cyber-rain,
+    #cyber-hud,
+    #cyber-boot {
+        display: none !important;
+    }
+}
