@@ -5,6 +5,7 @@
 ### A personal cloud that runs 24/7 on an old Android phone, with its backend rewritten in Rust while it stayed online
 
 [![Tests](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/tests.yml/badge.svg)](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/tests.yml)
+[![Differential tests](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/differential.yml/badge.svg)](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/differential.yml)
 ![Backend](https://img.shields.io/badge/backend-Rust%20%C2%B7%20Axum%20%C2%B7%20Tokio-orange)
 ![Platform](https://img.shields.io/badge/runs%20on-Android%20%C2%B7%20Termux-3ddc84)
 ![Rust](https://img.shields.io/badge/Rust-20k%2B%20lines-b7410e)
@@ -190,7 +191,7 @@ under `~/cloud-in-buzunar-data` and are never committed.
 | Platform | Android + Termux, Magisk root, Termux:Boot, a shell service manager and watchdog |
 | Networking | Caddy (HTTPS), Tailscale VPN, AdGuard Home (DNS filtering), IPv6 |
 | Services | aria2, Transmission, `llama.cpp` with Qwen2.5, FFmpeg, Vaultwarden |
-| Quality | Unit tests, differential Rust-vs-Python harnesses, GitHub Actions for Rust, Python, JavaScript and shell |
+| Quality | Unit tests, differential Rust-vs-Python harnesses, GitHub Actions for Rust, Python, JavaScript and shell, plus every differential suite on each push |
 
 ## Testing and quality
 
