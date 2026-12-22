@@ -175,6 +175,14 @@ under `~/cloud-in-buzunar-data` and are never committed.
     <td align="center"><sub>Backups and phone-to-phone migration</sub></td>
   </tr>
   <tr>
+    <td width="50%"><img src="docs/screenshots/14-honeypot.png" alt="Honeypot panel"></td>
+    <td width="50%"><img src="docs/screenshots/11-downloads.png" alt="Download manager"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Honeypot: decoy hits and canary credentials</sub></td>
+    <td align="center"><sub>Download manager</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/10-android-source.png" alt="Android companion source controls"></td>
     <td width="50%"><img src="docs/screenshots/12-android-alerts.png" alt="Android server alerts"></td>
   </tr>
@@ -184,7 +192,9 @@ under `~/cloud-in-buzunar-data` and are never committed.
   </tr>
 </table>
 
-> The web interface is in English. The Android companion app is still in Romanian.
+> Web screenshots were taken on the phone with a demo account: files, downloads, chat, recordings
+> and honeypot visitors are sample data, while the sensor readings and charts are real. The web
+> interface is in English; the Android companion app is still in Romanian.
 
 ## Tech stack
 

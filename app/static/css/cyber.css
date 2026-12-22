@@ -659,3 +659,36 @@ canvas:not(#cyber-rain) {
         display: none !important;
     }
 }
+
+/* The global article height is meant for the dashboard cards; elsewhere content decides. */
+.status-main article,
+.ai-main article,
+.downloads-main article,
+.monitor-main article {
+    min-height: 0;
+    flex-shrink: 0;
+}
+
+/* Titles that are file names keep their exact spelling (a restore asks for it). */
+.status-main .backup-restore-panel article h3,
+.downloads-main article h3,
+.media-main article h3 {
+    letter-spacing: 0.02em;
+    text-transform: none;
+}
+
+.status-main select,
+.status-main input:is([type="number"], [type="text"]) {
+    min-height: 38px;
+    padding: 6px 10px;
+}
+
+.status-main .resource-monitor-actions {
+    align-items: end;
+    gap: 12px;
+}
+
+.status-main .resource-monitor-actions select {
+    width: 100%;
+    min-width: 0;
+}
