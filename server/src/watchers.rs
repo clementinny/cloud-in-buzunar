@@ -82,7 +82,7 @@ fn answer(database: &Path, route: Route, payload: Option<&serde_json::Map<String
         }
         Route::Enabled(watcher) => {
             let Some(Value::Bool(enabled)) = payload?.get("enabled") else {
-                return Some(error(StatusCode::BAD_REQUEST, "Starea urmăririi este invalidă."));
+                return Some(error(StatusCode::BAD_REQUEST, "The watcher state is invalid."));
             };
             let db = open(database, true).ok()?;
             let now = isoformat(Utc::now());
@@ -93,14 +93,14 @@ fn answer(database: &Path, route: Route, payload: Option<&serde_json::Map<String
                 )
                 .ok()?;
             if changed != 1 {
-                return Some(error(StatusCode::NOT_FOUND, "Urmărirea nu există."));
+                return Some(error(StatusCode::NOT_FOUND, "The watcher does not exist."));
             }
             Some(Json(find(&db, watcher)??).into_response())
         }
         Route::Delete(watcher) => {
             let db = open(database, true).ok()?;
             if db.execute("DELETE FROM web_watchers WHERE id = ?1", [watcher]).ok()? != 1 {
-                return Some(error(StatusCode::NOT_FOUND, "Urmărirea nu există."));
+                return Some(error(StatusCode::NOT_FOUND, "The watcher does not exist."));
             }
             Some(Json(json!({"deleted": true, "id": watcher})).into_response())
         }
@@ -163,28 +163,28 @@ async fn validate(payload: &serde_json::Map<String, Value>) -> Option<Result<Val
     let fail = |text: &str| Some(Err(text.to_owned()));
     let name = match payload.get("name") {
         Some(Value::String(name)) if (2..=80).contains(&strip(name).chars().count()) => strip(name).to_owned(),
-        _ => return fail("Numele trebuie să aibă între 2 și 80 de caractere."),
+        _ => return fail("The name must have between 2 and 80 characters."),
     };
     let mode = match payload.get("mode") {
         Some(Value::Array(_) | Value::Object(_)) => return None,
         Some(Value::String(mode)) if matches!(mode.as_str(), "change" | "contains" | "missing") => mode.clone(),
-        _ => return fail("Tipul urmăririi este invalid."),
+        _ => return fail("The watcher type is invalid."),
     };
     let interval = match payload.get("interval_minutes") {
         Some(Value::Number(n)) if n.is_i64() && (15..=1440).contains(&n.as_i64()?) => n.as_i64()?,
-        _ => return fail("Intervalul trebuie să fie între 15 minute și 24 de ore."),
+        _ => return fail("The interval must be between 15 minutes and 24 hours."),
     };
     let enabled = match payload.get("enabled") {
         None => true,
         Some(Value::Bool(flag)) => *flag,
-        _ => return fail("Starea urmăririi este invalidă."),
+        _ => return fail("The watcher state is invalid."),
     };
     let needle = if mode == "change" {
         None
     } else {
         match payload.get("needle") {
             Some(Value::String(needle)) if (1..=500).contains(&strip(needle).chars().count()) => Some(strip(needle).to_owned()),
-            _ => return fail("Textul urmărit trebuie să aibă între 1 și 500 de caractere."),
+            _ => return fail("The watched text must have between 1 and 500 characters."),
         }
     };
     let url = match payload.get("url") {
@@ -193,7 +193,7 @@ async fn validate(payload: &serde_json::Map<String, Value>) -> Option<Result<Val
             Err(Problem::Message(text)) => return Some(Err(text)),
             Err(Problem::Python) => return None,
         },
-        _ => return fail("Adresa paginii este invalidă."),
+        _ => return fail("The page address is invalid."),
     };
     Some(Ok(Values { name, url, mode, needle, interval, enabled }))
 }
@@ -203,7 +203,7 @@ async fn save(database: &Path, watcher: Option<i64>, payload: &serde_json::Map<S
     if let Some(watcher) = watcher {
         let path = database.to_path_buf();
         if blocking(move || find(&open(&path, false).ok()?, watcher)).await?.is_none() {
-            return Some(error(StatusCode::NOT_FOUND, "Urmărirea nu există."));
+            return Some(error(StatusCode::NOT_FOUND, "The watcher does not exist."));
         }
     }
     let values = match validate(payload).await {
@@ -326,7 +326,7 @@ pub(crate) async fn check(database: &Path, watcher: i64) -> Option<Option<Value>
                     changed = w.last_hash.as_ref().is_some_and(|last| *last != hash);
                     if changed {
                         status = "changed";
-                        alert(&db, watcher, "triggered", &format!("Pagină modificată: {name}"), "Conținutul paginii urmărite s-a schimbat.", "info").ok()?;
+                        alert(&db, watcher, "triggered", &format!("Page changed: {name}"), "The content of the watched page changed.", "info").ok()?;
                     }
                 } else {
                     let contains = w.mode == "contains";
@@ -336,16 +336,16 @@ pub(crate) async fn check(database: &Path, watcher: i64) -> Option<Option<Value>
                     if active {
                         status = "alert";
                         if previous != Some(true) {
-                            let title = if contains { format!("Text găsit: {name}") } else { format!("Text dispărut: {name}") };
+                            let title = if contains { format!("Text found: {name}") } else { format!("Text disappeared: {name}") };
                             let severity = if w.mode == "missing" { "warning" } else { "info" };
-                            alert(&db, watcher, "triggered", &title, &format!("Condiția urmărită este activă pe {name}."), severity).ok()?;
+                            alert(&db, watcher, "triggered", &title, &format!("The watched condition is active on {name}."), severity).ok()?;
                         }
                     } else if previous == Some(true) {
-                        alert(&db, watcher, "resolved", &format!("Rezolvat: {name}"), "Condiția urmărită nu mai este activă.", "info").ok()?;
+                        alert(&db, watcher, "resolved", &format!("Resolved: {name}"), "The watched condition is no longer active.", "info").ok()?;
                     }
                 }
                 if w.failures >= 3 {
-                    alert(&db, watcher, "resolved", &format!("Verificare restabilită: {name}"), "Pagina urmărită poate fi contactată din nou.", "info").ok()?;
+                    alert(&db, watcher, "resolved", &format!("Check recovered: {name}"), "The watched page can be reached again.", "info").ok()?;
                 }
                 store(Some(&hash), matched, status, None, 0, changed).ok()?;
                 Some(Some(json!({"ok": true, "status": status, "changed": changed})))
@@ -354,7 +354,7 @@ pub(crate) async fn check(database: &Path, watcher: i64) -> Option<Option<Value>
                 let failures = w.failures + 1;
                 store(w.last_hash.as_deref(), w.last_match.map(|m| m != 0), "error", Some(&message), failures, false).ok()?;
                 if failures == 3 {
-                    alert(&db, watcher, "triggered", &format!("Urmărire indisponibilă: {name}"), "Pagina nu a putut fi verificată de trei ori consecutiv.", "warning").ok()?;
+                    alert(&db, watcher, "triggered", &format!("Watcher unavailable: {name}"), "The page could not be checked three times in a row.", "warning").ok()?;
                 }
                 Some(Some(json!({"ok": false, "status": "error", "error": message})))
             }
@@ -366,7 +366,7 @@ pub(crate) async fn check(database: &Path, watcher: i64) -> Option<Option<Value>
 /// `POST /api/watchers/<id>/check`.
 async fn check_reply(database: &Path, watcher: i64) -> Option<Response> {
     let Some(mut result) = check(database, watcher).await? else {
-        return Some(error(StatusCode::NOT_FOUND, "Urmărirea nu există."));
+        return Some(error(StatusCode::NOT_FOUND, "The watcher does not exist."));
     };
     let path = database.to_path_buf();
     let body = blocking(move || find(&open(&path, false).ok()?, watcher)).await?;

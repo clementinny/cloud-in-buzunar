@@ -213,22 +213,22 @@ def create_backup(keep=DEFAULT_KEEP):
 
 def resolve_backup_path(backup_name):
     if not isinstance(backup_name, str):
-        raise BackupValidationError("Numele backupului este invalid.")
+        raise BackupValidationError("The backup name is invalid.")
 
     normalized_name = backup_name.strip()
 
     if not BACKUP_NAME_PATTERN.fullmatch(normalized_name):
-        raise BackupValidationError("Numele backupului este invalid.")
+        raise BackupValidationError("The backup name is invalid.")
 
     backup_root = BACKUP_DIR.resolve()
     archive_path = (backup_root / normalized_name).resolve()
 
     if archive_path.parent != backup_root:
-        raise BackupValidationError("Calea backupului este invalidă.")
+        raise BackupValidationError("The backup path is invalid.")
 
     if not archive_path.is_file():
         raise FileNotFoundError(
-            f"Backupul nu există: {normalized_name}"
+            f"The backup does not exist: {normalized_name}"
         )
 
     return archive_path
@@ -239,7 +239,7 @@ def read_expected_checksum(archive_path):
 
     if not checksum_path.is_file():
         raise BackupValidationError(
-            "Fișierul SHA-256 al backupului lipsește."
+            "The SHA-256 file of the backup is missing."
         )
 
     fields = checksum_path.read_text(
@@ -252,7 +252,7 @@ def read_expected_checksum(archive_path):
         or re.fullmatch(r"[0-9a-fA-F]{64}", fields[0]) is None
     ):
         raise BackupValidationError(
-            "Fișierul SHA-256 al backupului este invalid."
+            "The SHA-256 file of the backup is invalid."
         )
 
     return fields[0].lower()
@@ -267,7 +267,7 @@ def verify_backup_checksum(archive_path):
         actual_checksum,
     ):
         raise BackupValidationError(
-            "Checksumul backupului nu corespunde."
+            "The backup checksum does not match."
         )
 
     return actual_checksum
@@ -278,14 +278,14 @@ def validate_archive_member(member):
 
     if not name or "\\" in name:
         raise BackupValidationError(
-            "Backupul conține o cale invalidă."
+            "The backup contains an invalid path."
         )
 
     pure_path = PurePosixPath(name)
 
     if pure_path.is_absolute() or ".." in pure_path.parts:
         raise BackupValidationError(
-            "Backupul încearcă să scrie în afara zonei permise."
+            "The backup tries to write outside the allowed area."
         )
 
     top_level = pure_path.parts[0]
@@ -298,17 +298,17 @@ def validate_archive_member(member):
 
     if top_level not in allowed_top_level:
         raise BackupValidationError(
-            f"Fișier neașteptat în backup: {name}"
+            f"Unexpected file in backup: {name}"
         )
 
     if top_level != "uploads" and len(pure_path.parts) != 1:
         raise BackupValidationError(
-            f"Cale neașteptată în backup: {name}"
+            f"Unexpected path in backup: {name}"
         )
 
     if not (member.isdir() or member.isfile()):
         raise BackupValidationError(
-            "Backupul conține linkuri sau fișiere speciale."
+            "The backup contains links or special files."
         )
 
     return pure_path
@@ -321,7 +321,7 @@ def extract_validated_archive(archive_path, destination):
         archive = tarfile.open(archive_path, "r:gz")
     except (tarfile.TarError, OSError) as error:
         raise BackupValidationError(
-            "Arhiva backupului nu poate fi deschisă."
+            "The backup archive cannot be opened."
         ) from error
 
     with archive:
@@ -333,7 +333,7 @@ def extract_validated_archive(archive_path, destination):
 
             if member.name in member_names:
                 raise BackupValidationError(
-                    f"Cale duplicată în backup: {member.name}"
+                    f"Duplicate path in backup: {member.name}"
                 )
 
             member_names.add(member.name)
@@ -344,7 +344,7 @@ def extract_validated_archive(archive_path, destination):
                 and destination_root not in target.parents
             ):
                 raise BackupValidationError(
-                    "Backupul conține o cale nesigură."
+                    "The backup contains an unsafe path."
                 )
 
             if member.isdir():
@@ -356,7 +356,7 @@ def extract_validated_archive(archive_path, destination):
 
             if source is None:
                 raise BackupValidationError(
-                    f"Fișierul {member.name} nu poate fi citit."
+                    f"The file {member.name} cannot be read."
                 )
 
             with source, target.open("wb") as output_file:
@@ -368,7 +368,7 @@ def read_backup_manifest(extracted_directory):
 
     if not manifest_path.is_file():
         raise BackupValidationError(
-            "Manifestul backupului lipsește."
+            "The backup manifest is missing."
         )
 
     try:
@@ -377,7 +377,7 @@ def read_backup_manifest(extracted_directory):
         )
     except (OSError, json.JSONDecodeError) as error:
         raise BackupValidationError(
-            "Manifestul backupului este invalid."
+            "The backup manifest is invalid."
         ) from error
 
     if (
@@ -387,7 +387,7 @@ def read_backup_manifest(extracted_directory):
         != "cloud-in-buzunar.sqlite3"
     ):
         raise BackupValidationError(
-            "Manifestul nu aparține CloudInBuzunar."
+            "The manifest does not belong to CloudInBuzunar."
         )
 
     return manifest
@@ -396,7 +396,7 @@ def read_backup_manifest(extracted_directory):
 def validate_database_snapshot(database_path):
     if not database_path.is_file():
         raise BackupValidationError(
-            "Baza de date lipsește din backup."
+            "The database is missing from the backup."
         )
 
     try:
@@ -423,17 +423,17 @@ def validate_database_snapshot(database_path):
             connection.close()
     except sqlite3.Error as error:
         raise BackupValidationError(
-            "Baza de date din backup nu poate fi citită."
+            "The database in the backup cannot be read."
         ) from error
 
     if integrity is None or integrity[0] != "ok":
         raise BackupValidationError(
-            "Verificarea de integritate SQLite a eșuat."
+            "The SQLite integrity check failed."
         )
 
     if "users" not in tables:
         raise BackupValidationError(
-            "Backupul nu conține tabela de utilizatori."
+            "The backup does not contain the users table."
         )
 
     return tables
@@ -475,13 +475,13 @@ def validate_extracted_backup(extracted_directory):
         and not key_path.is_file()
     ):
         raise BackupValidationError(
-            "Backupul are mesaje criptate, dar cheia lor lipsește."
+            "The backup has encrypted messages, but their key is missing."
         )
 
     if manifest.get("message_encryption_key_included"):
         if not key_path.is_file():
             raise BackupValidationError(
-                "Manifestul declară o cheie care lipsește."
+                "The manifest declares a key that is missing."
             )
 
         try:
@@ -492,17 +492,17 @@ def validate_extracted_backup(extracted_directory):
             )
         except (OSError, ValueError) as error:
             raise BackupValidationError(
-                "Cheia mesajelor din backup este invalidă."
+                "The message key in the backup is invalid."
             ) from error
 
         if len(decoded_key) != 32:
             raise BackupValidationError(
-                "Cheia mesajelor din backup este invalidă."
+                "The message key in the backup is invalid."
             )
 
     if manifest.get("uploads_included") and not uploads_path.is_dir():
         raise BackupValidationError(
-            "Manifestul declară fișiere încărcate care lipsesc."
+            "The manifest declares uploaded files that are missing."
         )
 
     return {
@@ -572,7 +572,7 @@ def backup_restore_lock():
         )
     except FileExistsError as error:
         raise BackupRestoreInProgressError(
-            "O restaurare este deja în desfășurare."
+            "A restore is already in progress."
         ) from error
 
     try:
@@ -700,7 +700,7 @@ def restore_backup(backup_name, keep=DEFAULT_KEEP):
                     previous_uploads.replace(UPLOAD_DIR)
 
                 raise BackupRestoreError(
-                    "Restaurarea a eșuat; starea anterioară a fost refăcută."
+                    "Restore failed; the previous state was recovered."
                 ) from error
 
     return {

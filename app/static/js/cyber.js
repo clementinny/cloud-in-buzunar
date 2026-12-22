@@ -202,7 +202,7 @@
         function update() {
             const online = navigator.onLine !== false;
             element.classList.toggle("is-offline", !online);
-            const time = new Date().toLocaleTimeString("ro-RO", { hour12: false });
+            const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
             label.textContent = `${online ? "LINK SECURE" : "NO SIGNAL"} // ${time}`;
         }
 

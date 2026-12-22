@@ -33,15 +33,15 @@ pub const MODELS: [(&str, &str, &str, &str, &str); 2] = [
     (
         "rapid",
         "Qwen2.5 1.5B Instruct Q4_K_M",
-        "Rapid · 1.5B",
-        "Răspuns mai rapid și consum redus de resurse.",
+        "Fast · 1.5B",
+        "Faster answers and low resource usage.",
         "qwen2.5-1.5b-instruct-q4_k_m.gguf",
     ),
     (
         "quality",
         "Qwen2.5 3B Instruct Q4_K_M",
-        "Calitate · 3B",
-        "Răspunsuri mai bune, dar generate mai lent.",
+        "Quality · 3B",
+        "Better answers, but generated more slowly.",
         "qwen2.5-3b-instruct-q4_k_m.gguf",
     ),
 ];
@@ -263,7 +263,7 @@ fn version(result: &Value) -> Option<String> {
         return None;
     }
     match result.get("version") {
-        None => Some("Necunoscută".into()),
+        None => Some("Unknown".into()),
         Some(Value::String(v)) => Some(v.clone()),
         Some(_) => None,
     }
@@ -284,8 +284,8 @@ async fn aria2_version(data: &Path) -> Option<String> {
         return None;
     }
     match reply.get("result") {
-        None | Some(Value::Null) => Some("Necunoscută".into()),
-        Some(result) if result.as_object().is_some_and(|o| o.is_empty()) => Some("Necunoscută".into()),
+        None | Some(Value::Null) => Some("Unknown".into()),
+        Some(result) if result.as_object().is_some_and(|o| o.is_empty()) => Some("Unknown".into()),
         Some(result) => version(result),
     }
 }
@@ -313,7 +313,7 @@ async fn transmission_version() -> Option<String> {
             return None;
         }
         return match reply.get("result") {
-            None | Some(Value::Null) => Some("Necunoscută".into()),
+            None | Some(Value::Null) => Some("Unknown".into()),
             Some(result) => version(result),
         };
     }
@@ -338,20 +338,20 @@ fn storage(data: &Path) -> Option<Value> {
     let (total, free) = statvfs(data)?;
     let percent = if total > 0.0 { (total - free) / total * 100.0 } else { 0.0 };
     let (state, summary) = if percent >= 95.0 {
-        ("critical", "Spațiul este aproape complet ocupat.")
+        ("critical", "Storage is almost completely full.")
     } else if percent >= 85.0 {
-        ("warning", "Spațiul liber începe să fie redus.")
+        ("warning", "Free space is starting to run low.")
     } else {
-        ("healthy", "Există suficient spațiu liber.")
+        ("healthy", "There is enough free space.")
     };
     Some(service(
         "storage",
-        "Stocare",
+        "Storage",
         state,
         summary,
         vec![
-            metric("Liber", format_bytes(free)),
-            metric("Folosit", format!("{percent:.1}%")),
+            metric("Free", format_bytes(free)),
+            metric("Used", format!("{percent:.1}%")),
             metric("Total", format_bytes(total)),
         ],
         "critical",
@@ -377,29 +377,29 @@ fn memory() -> Value {
     }) else {
         return service(
             "memory",
-            "Memorie",
+            "Memory",
             "unavailable",
-            "Datele RAM nu sunt disponibile în acest mediu.",
+            "RAM data is not available in this environment.",
             vec![],
             "none",
         );
     };
     let percent = if total > 0.0 { available / total * 100.0 } else { 0.0 };
     let (state, summary) = if percent < 7.0 {
-        ("critical", "Memoria disponibilă este critic de redusă.")
+        ("critical", "Available memory is critically low.")
     } else if percent < 15.0 {
-        ("warning", "Memoria disponibilă este redusă.")
+        ("warning", "Available memory is low.")
     } else {
-        ("healthy", "Memoria disponibilă este în limite normale.")
+        ("healthy", "Available memory is within normal limits.")
     };
     let mut metrics = vec![
-        metric("Disponibil", format_bytes(available)),
+        metric("Available", format_bytes(available)),
         metric("Total RAM", format_bytes(total)),
     ];
     if swap_total != 0.0 {
-        metrics.push(metric("Swap folosit", format_bytes(swap_total - swap_free)));
+        metrics.push(metric("Swap used", format_bytes(swap_total - swap_free)));
     }
-    service("memory", "Memorie", state, summary, metrics, "critical")
+    service("memory", "Memory", state, summary, metrics, "critical")
 }
 
 fn battery() -> Option<Value> {
@@ -410,21 +410,21 @@ fn battery() -> Option<Value> {
     let status = reading.status.filter(|s| !s.is_empty());
     let temperature = reading.temperature_c;
     let (state, summary) = match temperature {
-        Some(t) if t >= 45.0 => ("critical", "Telefonul este prea fierbinte; oprește sarcinile grele."),
-        Some(t) if t >= 40.0 => ("warning", "Telefonul este cald; urmărește temperatura."),
-        _ => ("healthy", "Temperatura bateriei este normală."),
+        Some(t) if t >= 45.0 => ("critical", "The phone is too hot; stop the heavy workloads."),
+        Some(t) if t >= 40.0 => ("warning", "The phone is warm; keep an eye on the temperature."),
+        _ => ("healthy", "The battery temperature is normal."),
     };
     let mut metrics = Vec::new();
     if let Some(percentage) = reading.percentage {
-        metrics.push(metric("Încărcare", format!("{percentage}%")));
+        metrics.push(metric("Charging", format!("{percentage}%")));
     }
     if let Some(t) = temperature {
-        metrics.push(metric("Temperatură", format!("{t:.1} °C")));
+        metrics.push(metric("Temperature", format!("{t:.1} °C")));
     }
     if let Some(status) = status {
-        metrics.push(metric("Stare", status));
+        metrics.push(metric("Status", status));
     }
-    Some(service("battery", "Baterie și temperatură", state, summary, metrics, "critical"))
+    Some(service("battery", "Battery and temperature", state, summary, metrics, "critical"))
 }
 
 fn backup(data: &Path) -> Option<Value> {
@@ -446,7 +446,7 @@ fn backup(data: &Path) -> Option<Value> {
         Err(_) => return None,
     }
     let Some(newest) = archives.iter().map(|(time, _)| *time).max() else {
-        return Some(service("backup", "Backup", "warning", "Nu există nicio copie de siguranță.", vec![], "warning"));
+        return Some(service("backup", "Backup", "warning", "There is no backup.", vec![], "warning"));
     };
     let age = SystemTime::now()
         .duration_since(newest)
@@ -458,14 +458,14 @@ fn backup(data: &Path) -> Option<Value> {
         "Backup",
         if stale { "warning" } else { "healthy" },
         if stale {
-            "Ultima copie este mai veche de 36 de ore."
+            "The latest backup is older than 36 hours."
         } else {
-            "Ultima copie de siguranță este recentă."
+            "The latest backup is recent."
         },
         vec![
-            metric("Ultimul", format!("{} în urmă", format_duration(age))),
-            metric("Copii păstrate", archives.len()),
-            metric("Spațiu ocupat", format_bytes(total as f64)),
+            metric("Latest", format!("{} ago", format_duration(age))),
+            metric("Backups kept", archives.len()),
+            metric("Space used", format_bytes(total as f64)),
         ],
         "warning",
     ))
@@ -473,14 +473,14 @@ fn backup(data: &Path) -> Option<Value> {
 
 async fn aria2(data: &Path, config: Option<&str>) -> Option<Value> {
     if !agent::autostart_flag(config, "START_ARIA2", true) {
-        return Some(service("aria2", "aria2", "idle", "Oprit intenționat din monitorul de resurse.", vec![], "none"));
+        return Some(service("aria2", "aria2", "idle", "Stopped on purpose from the resource monitor.", vec![], "none"));
     }
     if !agent::port_open(6800).await {
         return Some(service(
             "aria2",
             "aria2",
             "offline",
-            "Serviciul pentru linkuri HTTP și magnet nu răspunde.",
+            "The HTTP and magnet link service is not responding.",
             vec![],
             "warning",
         ));
@@ -490,8 +490,8 @@ async fn aria2(data: &Path, config: Option<&str>) -> Option<Value> {
         "aria2",
         "aria2",
         "healthy",
-        "Serviciul de descărcări este conectat.",
-        vec![metric("Versiune", version)],
+        "The download service is connected.",
+        vec![metric("Version", version)],
         "warning",
     ))
 }
@@ -502,7 +502,7 @@ async fn transmission(config: Option<&str>) -> Option<Value> {
             "transmission",
             "Transmission",
             "idle",
-            "Oprit intenționat din Download Manager.",
+            "Stopped on purpose from Download Manager.",
             vec![],
             "none",
         ));
@@ -512,7 +512,7 @@ async fn transmission(config: Option<&str>) -> Option<Value> {
             "transmission",
             "Transmission",
             "offline",
-            "Serviciul BitTorrent nu răspunde.",
+            "The BitTorrent service is not responding.",
             vec![],
             "warning",
         ));
@@ -522,8 +522,8 @@ async fn transmission(config: Option<&str>) -> Option<Value> {
         "transmission",
         "Transmission",
         "healthy",
-        "Serviciul BitTorrent este conectat.",
-        vec![metric("Versiune", version)],
+        "The BitTorrent service is connected.",
+        vec![metric("Version", version)],
         "warning",
     ))
 }
@@ -535,27 +535,27 @@ async fn ai(data: &Path, config: Option<&str>) -> Option<Value> {
         if agent::autostart_flag(config, "START_AI", false) {
             return Some(service(
                 "ai",
-                "AI local",
+                "Local AI",
                 "offline",
-                "AI-ul este activat, dar procesul nu răspunde.",
-                vec![metric("Model configurat", model)],
+                "AI is enabled, but its process is not responding.",
+                vec![metric("Configured model", model)],
                 "warning",
             ));
         }
         return Some(service(
             "ai",
-            "AI local",
+            "Local AI",
             "idle",
-            "Modelul este oprit pentru a economisi resurse.",
-            vec![metric("Model pregătit", model)],
+            "The model is stopped to save resources.",
+            vec![metric("Model ready", model)],
             "none",
         ));
     }
     Some(service(
         "ai",
-        "AI local",
+        "Local AI",
         "healthy",
-        "llama.cpp răspunde pe telefon.",
+        "llama.cpp is responding on the phone.",
         vec![metric("Model", model), metric("PID", &status["pid"])],
         "none",
     ))
@@ -589,7 +589,7 @@ async fn adguard(data: &Path) -> Value {
             "adguardhome",
             "AdGuard Home",
             "idle",
-            "Filtrarea DNS pentru rețeaua casei nu este instalată.",
+            "DNS filtering for the home network is not installed.",
             vec![],
             "none",
         );
@@ -598,27 +598,27 @@ async fn adguard(data: &Path) -> Value {
     let admin_port = adguard_port(settings.as_deref(), "ADGUARD_ADMIN_PORT", 3000);
     let dns_port = adguard_port(settings.as_deref(), "ADGUARD_DNS_PORT", 1053);
     let (admin, dns) = tokio::join!(tcp_open(admin_port), tcp_open(dns_port));
-    let ports = || vec![metric("Panou", admin_port), metric("DNS intern", dns_port)];
+    let ports = || vec![metric("Dashboard", admin_port), metric("Internal DNS", dns_port)];
     if admin && !base.join("config").join("AdGuardHome.yaml").is_file() {
         return service(
             "adguardhome",
             "AdGuard Home",
             "warning",
-            "Serviciul așteaptă finalizarea configurării inițiale.",
+            "The service is waiting for its initial setup to be completed.",
             ports(),
             "warning",
         );
     }
     if admin && dns {
-        return service("adguardhome", "AdGuard Home", "healthy", "Filtrarea DNS a rețelei este activă.", ports(), "critical");
+        return service("adguardhome", "AdGuard Home", "healthy", "Network DNS filtering is active.", ports(), "critical");
     }
     let online = |up: bool| if up { "online" } else { "offline" };
     service(
         "adguardhome",
         "AdGuard Home",
         "offline",
-        "DNS-ul casei nu răspunde; dispozitivele pot pierde rezolvarea numelor.",
-        vec![metric("Panou", online(admin)), metric("DNS", online(dns))],
+        "The home DNS is not responding; devices may lose name resolution.",
+        vec![metric("Dashboard", online(admin)), metric("DNS", online(dns))],
         "critical",
     )
 }
@@ -668,21 +668,21 @@ fn monitor_rows(db: &Path) -> rusqlite::Result<(Option<(String, Option<String>)>
 async fn monitor(db: PathBuf) -> Option<Value> {
     let (source, recording) = tokio::task::spawn_blocking(move || monitor_rows(&db)).await.ok()?.ok()?;
     let (desired, actual) = recording.unwrap_or_else(|| ("off".into(), "off".into()));
-    let speech = if ffmpeg_available() { "activă" } else { "FFmpeg lipsește" };
+    let speech = if ffmpeg_available() { "active" } else { "FFmpeg missing" };
     let Some((source_state, error)) = source else {
         return Some(service(
             "monitor",
             "Monitor Android",
             "idle",
-            "Aplicația Android nu este armată momentan.",
-            vec![metric("REC configurat", desired), metric("Analiză vorbire", speech)],
+            "The Android app is not armed right now.",
+            vec![metric("REC configured", desired), metric("Speech analysis", speech)],
             "none",
         ));
     };
     let failed = source_state == "error";
     let summary = match (&error, failed) {
         (Some(message), true) if !message.is_empty() => message.clone(),
-        _ => "Aplicația Android este armată și comunică cu serverul.".into(),
+        _ => "The Android app is armed and communicating with the server.".into(),
     };
     Some(service(
         "monitor",
@@ -690,10 +690,10 @@ async fn monitor(db: PathBuf) -> Option<Value> {
         if failed { "warning" } else { "healthy" },
         &summary,
         vec![
-            metric("Sursă", source_state),
-            metric("REC dorit", desired),
-            metric("REC activ", actual),
-            metric("Analiză vorbire", speech),
+            metric("Source", source_state),
+            metric("REC requested", desired),
+            metric("REC active", actual),
+            metric("Speech analysis", speech),
         ],
         "warning",
     ))
@@ -716,9 +716,9 @@ fn supervisor(data: &Path) -> Value {
     if !data.join("autostart.conf").is_file() {
         return service(
             "supervisor",
-            "Autostart și watchdog",
+            "Autostart and watchdog",
             "idle",
-            "Pornirea automată nu este configurată încă.",
+            "Automatic startup is not configured yet.",
             vec![],
             "none",
         );
@@ -733,22 +733,22 @@ fn supervisor(data: &Path) -> Value {
     let Some(pid) = pid else {
         return service(
             "supervisor",
-            "Autostart și watchdog",
+            "Autostart and watchdog",
             "offline",
-            "Watchdog-ul nu rulează.",
-            vec![metric("Ultimul eveniment", last_event.unwrap_or_else(|| "Indisponibil".into()))],
+            "The watchdog is not running.",
+            vec![metric("Latest event", last_event.unwrap_or_else(|| "Unavailable".into()))],
             "warning",
         );
     };
     let mut metrics = vec![metric("PID", pid)];
     if let Some(event) = last_event {
-        metrics.push(metric("Ultimul eveniment", event));
+        metrics.push(metric("Latest event", event));
     }
     service(
         "supervisor",
-        "Autostart și watchdog",
+        "Autostart and watchdog",
         "healthy",
-        "Serviciile sunt supravegheate automat.",
+        "The services are supervised automatically.",
         metrics,
         "warning",
     )
@@ -759,30 +759,30 @@ async fn web(data: &Path) -> Value {
         .is_some_and(|text| text.lines().any(|line| line == "RUST_SERVER=true"));
     let standalone = std::env::var("CLOUD_RUST_STANDALONE").is_ok_and(|v| v == "true" || v == "1");
     let (state, description) = if !rust {
-        ("healthy", "Aplicația Flask/Gunicorn răspunde.")
+        ("healthy", "The Flask/Gunicorn application is responding.")
     } else if standalone {
         // Etapa 8g: fără API-ul Python, serverul Rust răspunde singur.
-        ("healthy", "Serverul Rust răspunde singur, fără Python.")
+        ("healthy", "The Rust server responds on its own, without Python.")
     } else if agent::port_open(8080).await {
-        ("healthy", "Serverul Rust și API-ul Python răspund.")
+        ("healthy", "The Rust server and the Python API are responding.")
     } else {
-        ("warning", "Serverul Rust răspunde, dar API-ul Python nu răspunde.")
+        ("warning", "The Rust server is responding, but the Python API is not.")
     };
     let uptime = read(Path::new("/proc/uptime"))
         .and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok())
         .unwrap_or_else(|| STARTED.get().map_or(0.0, |s| s.elapsed().as_secs_f64()));
     let load = read(Path::new("/proc/loadavg"))
         .and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok())
-        .map_or("Indisponibil".to_owned(), |l| format!("{l:.2}"));
+        .map_or("Unavailable".to_owned(), |l| format!("{l:.2}"));
     service(
         "web",
-        "Server web",
+        "Web server",
         state,
         description,
         vec![
             metric("PID worker", std::process::id()),
-            metric("Uptime dispozitiv", format_duration(uptime)),
-            metric("Load 1 minut", load),
+            metric("Device uptime", format_duration(uptime)),
+            metric("1-minute load", load),
         ],
         "critical",
     )
@@ -801,10 +801,10 @@ async fn database(db: PathBuf) -> Option<Value> {
     .ok()??;
     Some(service(
         "database",
-        "Bază de date",
+        "Database",
         "healthy",
-        "SQLite este accesibilă și acceptă interogări.",
-        vec![metric("Dimensiune", format_bytes(size as f64)), metric("Verificare", format!("{latency:.0} ms"))],
+        "SQLite is accessible and accepts queries.",
+        vec![metric("Size", format_bytes(size as f64)), metric("Check", format!("{latency:.0} ms"))],
         "critical",
     ))
 }
@@ -822,18 +822,29 @@ pub async fn system_status(data: PathBuf, db: PathBuf) -> Option<Value> {
         adguard(&data),
         monitor(db),
     );
+    // O citire care lipsește strică doar cardul ei, nu toată pagina.
+    let missing = |id: &'static str, name: &'static str, state: &'static str, text: &'static str, impact: &'static str| {
+        move || service(id, name, state, text, vec![], impact)
+    };
+    let rpc = "The port responds, but the service does not answer correctly.";
     let services = vec![
         web,
         database?,
-        storage(&data)?,
+        storage(&data).unwrap_or_else(missing("storage", "Storage", "offline", "The storage space cannot be read.", "critical")),
         memory(),
-        battery()?,
-        backup(&data)?,
-        aria2?,
-        transmission?,
-        ai?,
+        battery().unwrap_or_else(missing(
+            "battery",
+            "Battery and temperature",
+            "unavailable",
+            "Battery data is not available.",
+            "none",
+        )),
+        backup(&data).unwrap_or_else(missing("backup", "Backup", "warning", "The backup directory cannot be read.", "warning")),
+        aria2.unwrap_or_else(missing("aria2", "aria2", "warning", rpc, "warning")),
+        transmission.unwrap_or_else(missing("transmission", "Transmission", "warning", rpc, "warning")),
+        ai.unwrap_or_else(missing("ai", "Local AI", "warning", "The AI status cannot be read.", "warning")),
         adguard,
-        monitor?,
+        monitor.unwrap_or_else(missing("monitor", "Monitor Android", "warning", "The Monitor status cannot be read.", "warning")),
         supervisor(&data),
     ];
     let mut overall = "healthy";
@@ -849,9 +860,9 @@ pub async fn system_status(data: PathBuf, db: PathBuf) -> Option<Value> {
         }
     }
     let summary = match overall {
-        "healthy" => "Toate serviciile verificate funcționează normal.",
-        "warning" => "Serverul funcționează, dar există elemente de verificat.",
-        _ => "Un serviciu esențial necesită intervenție.",
+        "healthy" => "All checked services are working normally.",
+        "warning" => "The server is working, but some items need checking.",
+        _ => "An essential service requires action.",
     };
     Some(json!({
         "overall": overall,

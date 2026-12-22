@@ -131,7 +131,7 @@ class WebWatcherTest(unittest.TestCase):
         self.assertEqual(baseline["status"], "ok")
         self.assertTrue(changed["changed"])
         self.assertEqual(events[0]["category"], "watcher")
-        self.assertIn("Pagină modificată", events[0]["title"])
+        self.assertIn("Page changed", events[0]["title"])
 
     def test_phrase_mode_alerts_only_on_transition(self):
         watcher = self.create_watcher("contains", "disponibil")
@@ -176,7 +176,7 @@ class WebWatcherTest(unittest.TestCase):
         ])
 
     def test_local_addresses_are_rejected(self):
-        with self.assertRaisesRegex(ValueError, "publice"):
+        with self.assertRaisesRegex(ValueError, "public pages"):
             self.watchers.validate_public_url("http://127.0.0.1:8080")
 
     def test_html_normalization_ignores_script_and_spacing(self):

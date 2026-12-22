@@ -156,7 +156,7 @@ async fn chat(files: &Arc<Files>, user: &User, payload: &Map<String, Value>) -> 
     // `mark_ai_activity(); start_selected_model()`: modelul oprit e pornit acum (etapa 8c).
     mark_activity(&data);
     if let Err(problem) = crate::ai_runtime::start_selected(&data).await {
-        return Some(error(StatusCode::SERVICE_UNAVAILABLE, &format!("Modelul AI nu a putut porni: {problem}")));
+        return Some(error(StatusCode::SERVICE_UNAVAILABLE, &format!("The AI model could not start: {problem}")));
     }
     let commands: Vec<String> = crate::status::llama_pids().into_iter().map(|(_, command)| command).collect();
     let (db_path, user_id, text, worker_data) = (files.db.clone(), user.id, message.clone(), data.clone());

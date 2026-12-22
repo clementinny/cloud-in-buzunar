@@ -90,7 +90,7 @@ class CloudMigrationTests(unittest.TestCase):
                     member.size = len(content)
                 target.addfile(member, io.BytesIO(content))
 
-        with self.assertRaisesRegex(self.module.MigrationError, "Checksum invalid"):
+        with self.assertRaisesRegex(self.module.MigrationError, "Invalid checksum"):
             self.module.verify_archive(corrupted)
 
     def test_path_traversal_is_rejected_before_extraction(self):
@@ -121,7 +121,7 @@ class CloudMigrationTests(unittest.TestCase):
             manifest_info.size = len(encoded)
             archive.addfile(manifest_info, io.BytesIO(encoded))
 
-        with self.assertRaisesRegex(self.module.MigrationError, "traversarea"):
+        with self.assertRaisesRegex(self.module.MigrationError, "traverse"):
             self.module.verify_archive(archive_path)
         self.assertFalse((self.root / "escape").exists())
 
@@ -147,7 +147,7 @@ class CloudMigrationTests(unittest.TestCase):
                 }
             ],
         }
-        with self.assertRaisesRegex(self.module.MigrationError, "nepermis"):
+        with self.assertRaisesRegex(self.module.MigrationError, "not allowed"):
             self.module.validate_manifest_files(manifest)
 
     def test_import_restores_configuration_only_after_validation_and_confirmation(self):

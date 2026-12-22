@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta
@@ -8,7 +8,7 @@
     >
     <meta name="theme-color" content="#0f172a">
 
-    <title>Monitor live · CloudInBuzunar</title>
+    <title>Live monitor · CloudInBuzunar</title>
 
     <link
         rel="stylesheet"
@@ -21,10 +21,10 @@
 
     <script
         defer
-        src="{{ url_for('static', filename='js/monitor.js') }}?v=14"
+        src="{{ url_for('static', filename='js/monitor.js') }}?v=15"
     ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
 </head>
 
 <body class="monitor-page">
@@ -34,28 +34,27 @@
         </a>
 
         <p class="monitor-label">
-            CloudInBuzunar · Monitor live
+            CloudInBuzunar · Live monitor
         </p>
-        <h1>Cameră și microfon</h1>
+        <h1>Camera and microphone</h1>
         <p>
-            Transmisie directă din aplicația Android a telefonului,
-            disponibilă numai administratorilor autentificați.
+            Live stream from the phone’s Android app, available only to signed-in administrators.
         </p>
     </header>
 
     <main class="monitor-main">
         <section class="monitor-status-panel">
             <div>
-                <h2>Starea sursei</h2>
-                <p id="monitor-status">Se verifică...</p>
+                <h2>Source status</h2>
+                <p id="monitor-status">Checking...</p>
             </div>
 
             <div class="monitor-status-actions">
                 <label class="monitor-camera-control">
-                    Camera folosită
+                    Camera in use
                     <select id="monitor-camera-facing" disabled>
-                        <option value="environment">Camera din spate</option>
-                        <option value="user">Camera frontală</option>
+                        <option value="environment">Rear camera</option>
+                        <option value="user">Front camera</option>
                     </select>
                 </label>
 
@@ -64,7 +63,7 @@
                     class="secondary-button"
                     type="button"
                 >
-                    Reîncarcă
+                    Refresh
                 </button>
 
                 <button
@@ -72,11 +71,11 @@
                     type="button"
                     disabled
                 >
-                    Pornește camera
+                    Start camera
                 </button>
 
                 <button id="start-speaker-button" type="button" disabled>
-                    Pornește difuzorul A70
+                    Start A70 speaker
                 </button>
 
                 <button
@@ -85,7 +84,7 @@
                     type="button"
                     disabled
                 >
-                    Reconectează
+                    Reconnect
                 </button>
             </div>
         </section>
@@ -93,9 +92,9 @@
         <section class="monitor-video-panel">
             <div class="monitor-video-heading">
                 <div>
-                    <h2>Transmisie</h2>
+                    <h2>Stream</h2>
                     <p id="monitor-connection-status">
-                        Așteaptă pornirea sursei de pe telefon.
+                        Waiting for the source to start on the phone.
                     </p>
                 </div>
 
@@ -117,7 +116,7 @@
                 ></video>
 
                 <p id="monitor-placeholder">
-                    Nu există momentan o transmisie activă.
+                    There is no active stream right now.
                 </p>
             </div>
 
@@ -130,10 +129,10 @@
 
             <div class="monitor-viewer-actions">
                 <button id="speaker-mic-button" type="button" disabled hidden>
-                    Pornește microfonul meu
+                    Start my microphone
                 </button>
                 <button id="speaker-file-button" type="button" disabled hidden>
-                    Redă un fișier audio
+                    Play an audio file
                 </button>
                 <input id="speaker-file-input" type="file" accept="audio/*" hidden>
                 <button
@@ -142,7 +141,7 @@
                     type="button"
                     disabled
                 >
-                    Oprește camera și microfonul
+                    Stop camera and microphone
                 </button>
             </div>
         </section>
@@ -150,78 +149,72 @@
         <section class="monitor-recording-panel">
             <div class="monitor-recording-heading">
                 <div>
-                    <h2>Înregistrări</h2>
+                    <h2>Recordings</h2>
                     <p id="recording-status">
-                        Se verifică starea înregistrării...
+                        Checking recording status...
                     </p>
                 </div>
 
                 <div class="monitor-recording-controls">
                     <label>
-                        Mod
+                        Mode
                         <select id="recording-mode" disabled>
-                            <option value="off">Oprit</option>
-                            <option value="audio">Doar microfon</option>
-                            <option value="video">Video + microfon · 480p</option>
+                            <option value="off">Off</option>
+                            <option value="audio">Microphone only</option>
+                            <option value="video">Video + microphone · 480p</option>
                         </select>
                     </label>
 
                     <label>
-                        Păstrează
+                        Keep for
                         <select id="recording-retention" disabled>
-                            <option value="24">24 de ore</option>
-                            <option value="48" selected>48 de ore</option>
-                            <option value="72">3 zile</option>
-                            <option value="96">4 zile</option>
-                            <option value="120">5 zile</option>
+                            <option value="24">24 hours</option>
+                            <option value="48" selected>48 hours</option>
+                            <option value="72">3 days</option>
+                            <option value="96">4 days</option>
+                            <option value="120">5 days</option>
                         </select>
                     </label>
 
                     <label>
-                        Camera înregistrării
+                        Recording camera
                         <select id="recording-camera-facing" disabled>
                             <option value="environment">
-                                Camera din spate
+                                Rear camera
                             </option>
                             <option value="user">
-                                Camera frontală
+                                Front camera
                             </option>
                         </select>
                     </label>
 
                     <button id="apply-recording-button" type="button" disabled>
-                        Aplică
+                        Apply
                     </button>
                 </div>
             </div>
 
             <p class="monitor-recording-note">
-                Segmente de 10 minute. Fără live sunt înregistrate pe
-                telefon; în timpul transmisiei, browserul arhivează
-                același flux video și audio pe care îl redă. După
-                salvare, serverul marchează momentele în care se aude
-                probabil vorbire.
+                10-minute segments. Without a live stream they are recorded on the phone; during a stream, the browser archives the same video and audio it plays. After saving, the server marks the moments where speech is probably heard.
             </p>
 
             <div class="monitor-recording-summary">
-                <strong id="recording-count">0 înregistrări</strong>
-                <span id="recording-storage">0 B ocupați</span>
+                <strong id="recording-count">0 recordings</strong>
+                <span id="recording-storage">0 B used</span>
             </div>
 
             <div id="recording-list" class="monitor-recording-list">
                 <p class="monitor-recording-empty">
-                    Nu există încă înregistrări.
+                    There are no recordings yet.
                 </p>
             </div>
         </section>
 
         <section class="monitor-pairing-panel">
             <div>
-                <h2>Asociază aplicația Android</h2>
+                <h2>Pair the Android app</h2>
                 <p>
-                    Generează un cod unic, apoi introdu-l în aplicația
-                    CloudInBuzunar Monitor de pe telefon. Codul expiră
-                    după 5 minute și poate fi folosit o singură dată.
+                    Generate a one-time code, then enter it in the CloudInBuzunar Monitor app on the phone. The code expires after 5 minutes and can be used only once.
                 </p>
             </div>
 
@@ -231,7 +224,7 @@
                     class="secondary-button"
                     type="button"
                 >
-                    Generează cod
+                    Generate code
                 </button>
 
                 <output
@@ -245,38 +238,33 @@
         </section>
 
         <section class="monitor-instructions">
-            <h2>Cum pornești transmisia cu ecranul stins</h2>
+            <h2>How to start streaming with the screen off</h2>
 
             <ol>
                 <li>
-                    Instalează și deschide aplicația
-                    <strong>CloudInBuzunar Monitor</strong> pe telefon.
+                    Install and open the app
+                    <strong>CloudInBuzunar Monitor</strong> on the phone.
                 </li>
                 <li>
-                    Generează codul de mai sus și asociază aplicația.
+                    Generate the code above and pair the app.
                 </li>
                 <li>
-                    Apasă „Armează”, acordă permisiunile și lasă
-                    notificarea permanentă activă.
+                    Tap “Armează” (Arm), grant the permissions and keep the permanent notification active.
                 </li>
                 <li>
-                    De pe PC apasă „Pornește camera”. Conexiunea se
-                    realizează automat chiar dacă ecranul este stins.
+                    On the PC, press “Start camera”. The connection is made automatically even if the screen is off.
                 </li>
             </ol>
 
             <p>
-                În starea „Armat”, camera și microfonul sunt oprite.
-                Alegi camera din browser înainte de fiecare pornire.
-                Android păstrează o notificare vizibilă, iar indicatorii de
-                confidențialitate apar când începe efectiv captura.
+                While armed, the camera and microphone are off. You choose the camera in the browser before each start. Android keeps a visible notification, and the privacy indicators appear when capture actually begins.
             </p>
 
             <a
                 class="monitor-source-link"
                 href="{{ url_for('monitor.monitor_source_page') }}"
             >
-                Folosește temporar sursa din browser
+                Use the browser source temporarily
             </a>
         </section>
     </main>

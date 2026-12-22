@@ -47,12 +47,12 @@ async function readJsonResponse(response) {
 
     if (response.status === 401) {
         window.location.assign("/");
-        throw new Error("Sesiunea a expirat.");
+        throw new Error("The session has expired.");
     }
 
     if (!response.ok) {
         throw new Error(
-            data.error ?? `Cererea a eșuat: HTTP ${response.status}`,
+            data.error ?? `The request failed: HTTP ${response.status}`,
         );
     }
 
@@ -65,7 +65,7 @@ function formatContactTime(value) {
         return "";
     }
 
-    return new Intl.DateTimeFormat("ro-RO", {
+    return new Intl.DateTimeFormat("en-GB", {
         hour: "2-digit",
         minute: "2-digit",
     }).format(new Date(value));
@@ -73,7 +73,7 @@ function formatContactTime(value) {
 
 
 function formatMessageTime(value) {
-    return new Intl.DateTimeFormat("ro-RO", {
+    return new Intl.DateTimeFormat("en-GB", {
         day: "2-digit",
         month: "2-digit",
         hour: "2-digit",
@@ -102,7 +102,7 @@ function createContactButton(contact) {
 
     const preview = document.createElement("span");
     preview.className = "contact-preview";
-    preview.textContent = contact.last_message ?? "Conversație nouă";
+    preview.textContent = contact.last_message ?? "New conversation";
 
     button.append(name, time, preview);
 
@@ -112,7 +112,7 @@ function createContactButton(contact) {
         unread.textContent = String(contact.unread_count);
         unread.setAttribute(
             "aria-label",
-            `${contact.unread_count} mesaje necitite`,
+            `${contact.unread_count} unread messages`,
         );
         button.append(unread);
     } else {
@@ -134,8 +134,8 @@ function updateUnreadPageTitle(contacts) {
     );
 
     document.title = unreadCount > 0
-        ? `(${unreadCount}) Mesagerie · CloudInBuzunar`
-        : "Mesagerie · CloudInBuzunar";
+        ? `(${unreadCount}) Messages · CloudInBuzunar`
+        : "Messages · CloudInBuzunar";
 }
 
 
@@ -226,7 +226,7 @@ function appendMessages(messages, {replace = false} = {}) {
     if (messageList.children.length === 0) {
         const empty = document.createElement("p");
         empty.className = "message-empty";
-        empty.textContent = "Nu există mesaje. Poți începe conversația.";
+        empty.textContent = "There are no messages. You can start the conversation.";
         messageList.append(empty);
     }
 
@@ -265,7 +265,7 @@ async function loadConversation({initial = false, quiet = false} = {}) {
         conversationRole.textContent =
             data.contact.role === "admin"
                 ? "Administrator"
-                : "Utilizator activ";
+                : "Active user";
         appendMessages(data.messages, {replace: initial});
 
         if (!quiet) {
@@ -288,7 +288,7 @@ function selectContact(contact) {
     lastMessageId = 0;
     conversationName.textContent = contact.username;
     conversationRole.textContent =
-        contact.role === "admin" ? "Administrator" : "Utilizator activ";
+        contact.role === "admin" ? "Administrator" : "Active user";
     conversationPlaceholder.hidden = true;
     conversation.hidden = false;
     messageStatus.textContent = "";
@@ -316,13 +316,13 @@ async function sendMessage(event) {
     const content = messageContent.value.trim();
 
     if (!content) {
-        messageStatus.textContent = "Scrie un mesaj înainte de trimitere.";
+        messageStatus.textContent = "Write a message before sending.";
         messageStatus.classList.add("is-error");
         return;
     }
 
     sendMessageButton.disabled = true;
-    messageStatus.textContent = "Se trimite...";
+    messageStatus.textContent = "Sending...";
     messageStatus.classList.remove("is-error");
 
     try {
@@ -339,7 +339,7 @@ async function sendMessage(event) {
         appendMessages([data.message]);
         messageContent.value = "";
         messageCounter.textContent = "0 / 2000";
-        messageStatus.textContent = "Mesaj trimis.";
+        messageStatus.textContent = "Message sent.";
         await loadContacts({quiet: true});
     } catch (error) {
         messageStatus.textContent = error.message;
@@ -355,7 +355,7 @@ async function initializeMessagesPage() {
     try {
         const response = await fetch("/api/auth/me");
         const data = await readJsonResponse(response);
-        signedInUser.textContent = `Conectat ca ${data.user.username}`;
+        signedInUser.textContent = `Signed in as ${data.user.username}`;
         await loadContacts();
     } catch (error) {
         showPageError(error.message);

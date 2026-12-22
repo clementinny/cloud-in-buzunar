@@ -299,6 +299,7 @@ async fn login(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8], now: DateTime
     let (Some(username), Some(password)) = (text("username"), text("password")) else {
         return Outcome::Done(json_error(StatusCode::UNAUTHORIZED, "Invalid credentials"));
     };
+    crate::honeypot::check_canary(headers, &username, &password).await;
     if !simple_text(&username) {
         return Outcome::Python;
     }
@@ -397,10 +398,10 @@ async fn login(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8], now: DateTime
 fn validate_username(username: &str) -> Result<String, &'static str> {
     let name = username.trim();
     if !(3..=32).contains(&name.len()) {
-        return Err("Numele trebuie să aibă între 3 și 32 de caractere.");
+        return Err("The name must have between 3 and 32 characters.");
     }
     if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)) {
-        return Err("Numele poate conține doar litere, cifre, punct, cratimă și underscore.");
+        return Err("The name can contain only letters, digits, dots, hyphens and underscores.");
     }
     Ok(name.to_owned())
 }
@@ -408,10 +409,10 @@ fn validate_username(username: &str) -> Result<String, &'static str> {
 fn validate_password(password: &str) -> Result<(), &'static str> {
     let length = password.chars().count();
     if length < 12 {
-        return Err("Parola trebuie să conțină cel puțin 12 caractere.");
+        return Err("The password must have at least 12 characters.");
     }
     if length > 128 {
-        return Err("Parola nu poate depăși 128 de caractere.");
+        return Err("The password cannot exceed 128 characters.");
     }
     Ok(())
 }
@@ -427,7 +428,7 @@ async fn register(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8]) -> Outcome
             || payload.get("username").is_none()
             || payload.get("password").is_none()
         {
-            return Outcome::Done(json_error(StatusCode::BAD_REQUEST, "Utilizatorul și parola sunt obligatorii."));
+            return Outcome::Done(json_error(StatusCode::BAD_REQUEST, "Username and password are required."));
         }
         return Outcome::Python;
     };
@@ -463,7 +464,7 @@ async fn register(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8]) -> Outcome
     if recent >= 5 {
         return Outcome::Done(json_error(
             StatusCode::TOO_MANY_REQUESTS,
-            "Prea multe cereri. Încearcă din nou peste 10 minute.",
+            "Too many requests. Try again in 10 minutes.",
         ));
     }
     let name = match validate_username(&username).and_then(|name| validate_password(&password).map(|_| name)) {
@@ -486,13 +487,13 @@ async fn register(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8]) -> Outcome
                 .optional(),
         )?;
         if exists.is_some() {
-            return Some(Err((StatusCode::CONFLICT, "Numele de utilizator nu este disponibil.")));
+            return Some(Err((StatusCode::CONFLICT, "The username is not available.")));
         }
         let pending: i64 = sqlite(tx.query_row("SELECT COUNT(*) FROM registration_requests", [], |r| r.get(0)))?;
         if pending >= 100 {
             return Some(Err((
                 StatusCode::BAD_REQUEST,
-                "Sunt prea multe cereri în așteptare. Încearcă mai târziu.",
+                "There are too many pending requests. Try again later.",
             )));
         }
         // Python dă 500 când numele are deja o cerere în așteptare (UNIQUE); Rust răspunde 409.
@@ -502,7 +503,7 @@ async fn register(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8]) -> Outcome
         ) {
             Ok(_) => {}
             Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-                return Some(Err((StatusCode::CONFLICT, "Numele de utilizator nu este disponibil.")));
+                return Some(Err((StatusCode::CONFLICT, "The username is not available.")));
             }
             Err(e) => {
                 sqlite::<()>(Err(e));
@@ -520,7 +521,7 @@ async fn register(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8]) -> Outcome
             Json(json!({
                 "id": id,
                 "status": "pending",
-                "message": "Cererea a fost trimisă. Te poți conecta după aprobarea unui administrator.",
+                "message": "The request was sent. You can sign in after an administrator approves it.",
             })),
         )
             .into_response(),
@@ -548,7 +549,7 @@ async fn admin(auth: &Arc<Auth>, action: Action, id: i64, user_id: i64) -> Outco
         if let Action::Reject(_) = action {
             let deleted = sqlite(db.execute("DELETE FROM registration_requests WHERE id = ?1", [id]))?;
             return Some(Some(if deleted == 0 {
-                json_error(StatusCode::NOT_FOUND, "Cererea nu mai există.")
+                json_error(StatusCode::NOT_FOUND, "The request no longer exists.")
             } else {
                 Json(json!({"status": "rejected", "id": id})).into_response()
             }));
@@ -563,7 +564,7 @@ async fn admin(auth: &Arc<Auth>, action: Action, id: i64, user_id: i64) -> Outco
             .optional(),
         )?;
         let Some((username, hash)) = request else {
-            return Some(Some(json_error(StatusCode::CONFLICT, "Cererea nu mai există.")));
+            return Some(Some(json_error(StatusCode::CONFLICT, "The request no longer exists.")));
         };
         match tx.execute(
             "INSERT INTO users (username, password_hash, role, created_at) VALUES (?1, ?2, 'user', ?3)",
@@ -571,7 +572,7 @@ async fn admin(auth: &Arc<Auth>, action: Action, id: i64, user_id: i64) -> Outco
         ) {
             Ok(_) => {}
             Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-                return Some(Some(json_error(StatusCode::CONFLICT, "Numele de utilizator este deja folosit.")));
+                return Some(Some(json_error(StatusCode::CONFLICT, "The username is already in use.")));
             }
             Err(e) => {
                 sqlite::<()>(Err(e));

@@ -196,7 +196,7 @@ fn conversation(files: &Files, user: &User, contact: i64, query: Option<&str>, k
         },
     };
     if user.id == contact {
-        return Some(error(StatusCode::NOT_FOUND, "Conversația nu este disponibilă."));
+        return Some(error(StatusCode::NOT_FOUND, "The conversation is not available."));
     }
     let mut db = open(&files.db, true).ok()?;
     let tx = db.transaction().ok()?;
@@ -207,7 +207,7 @@ fn conversation(files: &Files, user: &User, contact: i64, query: Option<&str>, k
         .optional()
         .ok()?;
     let Some((contact_id, username, role)) = found else {
-        return Some(error(StatusCode::NOT_FOUND, "Utilizatorul nu este disponibil."));
+        return Some(error(StatusCode::NOT_FOUND, "The user is not available."));
     };
     tx.execute(
         "UPDATE private_messages SET read_at = ?1 WHERE sender_id = ?2 AND recipient_id = ?3 AND read_at IS NULL",
@@ -251,7 +251,7 @@ fn conversation(files: &Files, user: &User, contact: i64, query: Option<&str>, k
 fn send(files: &Files, user: &User, contact: i64, payload: &Map<String, Value>, keys: &Keys) -> Option<Response> {
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
     if contact == user.id {
-        return bad("Nu îți poți trimite mesaje singur.");
+        return bad("You cannot send messages to yourself.");
     }
     let mut db = open(&files.db, true).ok()?;
     let active = |db: &rusqlite::Connection| {
@@ -260,25 +260,25 @@ fn send(files: &Files, user: &User, contact: i64, payload: &Map<String, Value>, 
             .ok()
     };
     if active(&db)?.is_none() {
-        return Some(error(StatusCode::NOT_FOUND, "Utilizatorul nu este disponibil."));
+        return Some(error(StatusCode::NOT_FOUND, "The user is not available."));
     }
     let Some(Value::String(content)) = payload.get("content") else {
-        return bad("Mesajul trebuie să fie text.");
+        return bad("The message must be text.");
     };
     if content.chars().any(|c| ('\u{1c}'..='\u{1f}').contains(&c)) {
         return None;
     }
     let content = content.trim();
     if content.is_empty() {
-        return bad("Mesajul nu poate fi gol.");
+        return bad("The message cannot be empty.");
     }
     if content.chars().count() > 2000 {
-        return bad("Mesajul nu poate depăși 2000 de caractere.");
+        return bad("The message cannot exceed 2000 characters.");
     }
     let encrypted = encrypt(content, keys)?;
     let tx = db.transaction().ok()?;
     if active(&tx)?.is_none() {
-        return bad("Utilizatorul nu este disponibil.");
+        return bad("The user is not available.");
     }
     let created = isoformat(Utc::now());
     tx.execute(

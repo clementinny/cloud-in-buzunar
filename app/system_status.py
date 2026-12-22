@@ -175,32 +175,32 @@ def read_system_uptime():
 
 
 def collect_web_service():
-    description = "Aplicația Flask/Gunicorn răspunde."
+    description = "The Flask/Gunicorn application is responding."
     try:
         proxy = (DATA_DIR / "caddy" / "proxy.conf").read_text().splitlines()
         if "RUST_SERVER=true" in proxy:
-            description = "API-ul Python răspunde. Serverul Rust este configurat."
+            description = "The Python API is responding. The Rust server is configured."
             with socket.create_connection(("127.0.0.1", 8082), timeout=1) as conn:
                 conn.sendall(b"GET /api/live HTTP/1.0\r\nHost: localhost\r\n\r\n")
                 if b" 200 " in conn.recv(128):
-                    description = "Serverul Rust și API-ul Python răspund."
+                    description = "The Rust server and the Python API are responding."
     except OSError:
         pass
     try:
         load_average = os.getloadavg()[0]
         load_value = f"{load_average:.2f}"
     except (AttributeError, OSError):
-        load_value = "Indisponibil"
+        load_value = "Unavailable"
 
     return service_result(
         "web",
-        "Server web",
+        "Web server",
         "healthy",
         description,
         [
             metric("PID worker", os.getpid()),
-            metric("Uptime dispozitiv", format_duration(read_system_uptime())),
-            metric("Load 1 minut", load_value),
+            metric("Device uptime", format_duration(read_system_uptime())),
+            metric("1-minute load", load_value),
         ],
         impact="critical",
     )
@@ -221,21 +221,21 @@ def collect_database_service():
         size = DATABASE_PATH.stat().st_size
         return service_result(
             "database",
-            "Bază de date",
+            "Database",
             "healthy",
-            "SQLite este accesibilă și acceptă interogări.",
+            "SQLite is accessible and accepts queries.",
             [
-                metric("Dimensiune", format_bytes(size)),
-                metric("Verificare", f"{latency_ms:.0f} ms"),
+                metric("Size", format_bytes(size)),
+                metric("Check", f"{latency_ms:.0f} ms"),
             ],
             impact="critical",
         )
     except (OSError, sqlite3.Error) as error:
         return service_result(
             "database",
-            "Bază de date",
+            "Database",
             "offline",
-            f"SQLite nu poate fi verificată: {error}",
+            f"SQLite could not be checked: {error}",
             impact="critical",
         )
 
@@ -246,9 +246,9 @@ def collect_storage_service():
     except OSError as error:
         return service_result(
             "storage",
-            "Stocare",
+            "Storage",
             "offline",
-            f"Spațiul de stocare nu poate fi citit: {error}",
+            f"The storage space cannot be read: {error}",
             impact="critical",
         )
 
@@ -257,22 +257,22 @@ def collect_storage_service():
 
     if used_percent >= 95:
         state = "critical"
-        summary = "Spațiul este aproape complet ocupat."
+        summary = "Storage is almost completely full."
     elif used_percent >= 85:
         state = "warning"
-        summary = "Spațiul liber începe să fie redus."
+        summary = "Free space is starting to run low."
     else:
         state = "healthy"
-        summary = "Există suficient spațiu liber."
+        summary = "There is enough free space."
 
     return service_result(
         "storage",
-        "Stocare",
+        "Storage",
         state,
         summary,
         [
-            metric("Liber", format_bytes(usage.free)),
-            metric("Folosit", f"{used_percent:.1f}%"),
+            metric("Free", format_bytes(usage.free)),
+            metric("Used", f"{used_percent:.1f}%"),
             metric("Total", format_bytes(usage.total)),
         ],
         impact="critical",
@@ -301,36 +301,36 @@ def collect_memory_service():
     except (OSError, ValueError, KeyError, IndexError):
         return service_result(
             "memory",
-            "Memorie",
+            "Memory",
             "unavailable",
-            "Datele RAM nu sunt disponibile în acest mediu.",
+            "RAM data is not available in this environment.",
         )
 
     available_percent = available / total * 100 if total else 0
 
     if available_percent < 7:
         state = "critical"
-        summary = "Memoria disponibilă este critic de redusă."
+        summary = "Available memory is critically low."
     elif available_percent < 15:
         state = "warning"
-        summary = "Memoria disponibilă este redusă."
+        summary = "Available memory is low."
     else:
         state = "healthy"
-        summary = "Memoria disponibilă este în limite normale."
+        summary = "Available memory is within normal limits."
 
     metrics = [
-        metric("Disponibil", format_bytes(available)),
+        metric("Available", format_bytes(available)),
         metric("Total RAM", format_bytes(total)),
     ]
 
     if swap_total:
         metrics.append(
-            metric("Swap folosit", format_bytes(swap_total - swap_free))
+            metric("Swap used", format_bytes(swap_total - swap_free))
         )
 
     return service_result(
         "memory",
-        "Memorie",
+        "Memory",
         state,
         summary,
         metrics,
@@ -433,9 +433,9 @@ def collect_battery_service():
     if not battery:
         return service_result(
             "battery",
-            "Baterie și temperatură",
+            "Battery and temperature",
             "unavailable",
-            "Datele bateriei nu sunt disponibile.",
+            "Battery data is not available.",
         )
 
     temperature = battery.get("temperature")
@@ -447,28 +447,28 @@ def collect_battery_service():
 
     if temperature is not None and temperature >= 45:
         state = "critical"
-        summary = "Telefonul este prea fierbinte; oprește sarcinile grele."
+        summary = "The phone is too hot; stop the heavy workloads."
     elif temperature is not None and temperature >= 40:
         state = "warning"
-        summary = "Telefonul este cald; urmărește temperatura."
+        summary = "The phone is warm; keep an eye on the temperature."
     else:
         state = "healthy"
-        summary = "Temperatura bateriei este normală."
+        summary = "The battery temperature is normal."
 
     metrics = []
 
     if battery.get("percentage") is not None:
-        metrics.append(metric("Încărcare", f"{battery['percentage']}%"))
+        metrics.append(metric("Charging", f"{battery['percentage']}%"))
 
     if temperature is not None:
-        metrics.append(metric("Temperatură", f"{temperature:.1f} °C"))
+        metrics.append(metric("Temperature", f"{temperature:.1f} °C"))
 
     if battery.get("status"):
-        metrics.append(metric("Stare", battery["status"]))
+        metrics.append(metric("Status", battery["status"]))
 
     return service_result(
         "battery",
-        "Baterie și temperatură",
+        "Battery and temperature",
         state,
         summary,
         metrics,
@@ -488,7 +488,7 @@ def collect_backup_service():
             "backup",
             "Backup",
             "warning",
-            f"Directorul copiilor nu poate fi citit: {error}",
+            f"The backup directory cannot be read: {error}",
             impact="warning",
         )
 
@@ -497,7 +497,7 @@ def collect_backup_service():
             "backup",
             "Backup",
             "warning",
-            "Nu există nicio copie de siguranță.",
+            "There is no backup.",
             impact="warning",
         )
 
@@ -515,14 +515,14 @@ def collect_backup_service():
         "Backup",
         "warning" if stale else "healthy",
         (
-            "Ultima copie este mai veche de 36 de ore."
+            "The latest backup is older than 36 hours."
             if stale
-            else "Ultima copie de siguranță este recentă."
+            else "The latest backup is recent."
         ),
         [
-            metric("Ultimul", format_duration(age.total_seconds()) + " în urmă"),
-            metric("Copii păstrate", len(archives)),
-            metric("Spațiu ocupat", format_bytes(total_size)),
+            metric("Latest", format_duration(age.total_seconds()) + " ago"),
+            metric("Backups kept", len(archives)),
+            metric("Space used", format_bytes(total_size)),
         ],
         impact="warning",
     )
@@ -542,7 +542,7 @@ def collect_aria2_service():
             "aria2",
             "aria2",
             "idle",
-            "Oprit intenționat din monitorul de resurse.",
+            "Stopped on purpose from the resource monitor.",
         )
 
     if not port_is_open(6800):
@@ -550,7 +550,7 @@ def collect_aria2_service():
             "aria2",
             "aria2",
             "offline",
-            "Serviciul pentru linkuri HTTP și magnet nu răspunde.",
+            "The HTTP and magnet link service is not responding.",
             impact="warning",
         )
 
@@ -560,8 +560,8 @@ def collect_aria2_service():
             "aria2",
             "aria2",
             "healthy",
-            "Serviciul de descărcări este conectat.",
-            [metric("Versiune", version.get("version", "Necunoscută"))],
+            "The download service is connected.",
+            [metric("Version", version.get("version", "Unknown"))],
             impact="warning",
         )
     except Aria2Error as error:
@@ -569,7 +569,7 @@ def collect_aria2_service():
             "aria2",
             "aria2",
             "warning",
-            f"Portul răspunde, dar RPC-ul a raportat: {error}",
+            f"The port responds, but the RPC reported: {error}",
             impact="warning",
         )
 
@@ -580,7 +580,7 @@ def collect_transmission_service():
             "transmission",
             "Transmission",
             "idle",
-            "Oprit intenționat din Download Manager.",
+            "Stopped on purpose from Download Manager.",
         )
 
     if not port_is_open(9091):
@@ -588,7 +588,7 @@ def collect_transmission_service():
             "transmission",
             "Transmission",
             "offline",
-            "Serviciul BitTorrent nu răspunde.",
+            "The BitTorrent service is not responding.",
             impact="warning",
         )
 
@@ -598,11 +598,11 @@ def collect_transmission_service():
             "transmission",
             "Transmission",
             "healthy",
-            "Serviciul BitTorrent este conectat.",
+            "The BitTorrent service is connected.",
             [
                 metric(
-                    "Versiune",
-                    details.get("version", "Necunoscută"),
+                    "Version",
+                    details.get("version", "Unknown"),
                 )
             ],
             impact="warning",
@@ -612,7 +612,7 @@ def collect_transmission_service():
             "transmission",
             "Transmission",
             "warning",
-            f"Portul răspunde, dar RPC-ul a raportat: {error}",
+            f"The port responds, but the RPC reported: {error}",
             impact="warning",
         )
 
@@ -623,9 +623,9 @@ def collect_ai_service():
     except (OSError, ValueError) as error:
         return service_result(
             "ai",
-            "AI local",
+            "Local AI",
             "warning",
-            f"Starea AI nu poate fi citită: {error}",
+            f"The AI status cannot be read: {error}",
             impact="warning",
         )
 
@@ -633,26 +633,26 @@ def collect_ai_service():
         if ai_is_enabled():
             return service_result(
                 "ai",
-                "AI local",
+                "Local AI",
                 "offline",
-                "AI-ul este activat, dar procesul nu răspunde.",
-                [metric("Model configurat", status["model"])],
+                "AI is enabled, but its process is not responding.",
+                [metric("Configured model", status["model"])],
                 impact="warning",
             )
 
         return service_result(
             "ai",
-            "AI local",
+            "Local AI",
             "idle",
-            "Modelul este oprit pentru a economisi resurse.",
-            [metric("Model pregătit", status["model"])],
+            "The model is stopped to save resources.",
+            [metric("Model ready", status["model"])],
         )
 
     return service_result(
         "ai",
-        "AI local",
+        "Local AI",
         "healthy",
-        "llama.cpp răspunde pe telefon.",
+        "llama.cpp is responding on the phone.",
         [
             metric("Model", status["model"]),
             metric("PID", status["pid"]),
@@ -669,7 +669,7 @@ def collect_monitor_service():
             "monitor",
             "Monitor Android",
             "warning",
-            f"Starea Monitorului nu poate fi citită: {error}",
+            f"The Monitor status cannot be read: {error}",
             impact="warning",
         )
 
@@ -678,7 +678,7 @@ def collect_monitor_service():
         "actual_mode": "off",
     }
     speech_status = (
-        "activă" if speech_analysis_available() else "FFmpeg lipsește"
+        "active" if speech_analysis_available() else "FFmpeg missing"
     )
 
     if source is None:
@@ -686,10 +686,10 @@ def collect_monitor_service():
             "monitor",
             "Monitor Android",
             "idle",
-            "Aplicația Android nu este armată momentan.",
+            "The Android app is not armed right now.",
             [
-                metric("REC configurat", recording["desired_mode"]),
-                metric("Analiză vorbire", speech_status),
+                metric("REC configured", recording["desired_mode"]),
+                metric("Speech analysis", speech_status),
             ],
         )
 
@@ -698,7 +698,7 @@ def collect_monitor_service():
     summary = (
         source["error_message"]
         if source_state == "error" and source["error_message"]
-        else "Aplicația Android este armată și comunică cu serverul."
+        else "The Android app is armed and communicating with the server."
     )
 
     return service_result(
@@ -707,10 +707,10 @@ def collect_monitor_service():
         state,
         summary,
         [
-            metric("Sursă", source_state),
-            metric("REC dorit", recording["desired_mode"]),
-            metric("REC activ", recording["actual_mode"]),
-            metric("Analiză vorbire", speech_status),
+            metric("Source", source_state),
+            metric("REC requested", recording["desired_mode"]),
+            metric("REC active", recording["actual_mode"]),
+            metric("Speech analysis", speech_status),
         ],
         impact="warning",
     )
@@ -756,7 +756,7 @@ def collect_adguardhome_service():
             "adguardhome",
             "AdGuard Home",
             "idle",
-            "Filtrarea DNS pentru rețeaua casei nu este instalată.",
+            "DNS filtering for the home network is not installed.",
         )
 
     admin_port = read_adguardhome_port(
@@ -775,10 +775,10 @@ def collect_adguardhome_service():
             "adguardhome",
             "AdGuard Home",
             "warning",
-            "Serviciul așteaptă finalizarea configurării inițiale.",
+            "The service is waiting for its initial setup to be completed.",
             [
-                metric("Panou", admin_port),
-                metric("DNS intern", dns_port),
+                metric("Dashboard", admin_port),
+                metric("Internal DNS", dns_port),
             ],
             impact="warning",
         )
@@ -788,10 +788,10 @@ def collect_adguardhome_service():
             "adguardhome",
             "AdGuard Home",
             "healthy",
-            "Filtrarea DNS a rețelei este activă.",
+            "Network DNS filtering is active.",
             [
-                metric("Panou", admin_port),
-                metric("DNS intern", dns_port),
+                metric("Dashboard", admin_port),
+                metric("Internal DNS", dns_port),
             ],
             impact="critical",
         )
@@ -800,9 +800,9 @@ def collect_adguardhome_service():
         "adguardhome",
         "AdGuard Home",
         "offline",
-        "DNS-ul casei nu răspunde; dispozitivele pot pierde rezolvarea numelor.",
+        "The home DNS is not responding; devices may lose name resolution.",
         [
-            metric("Panou", "online" if admin_online else "offline"),
+            metric("Dashboard", "online" if admin_online else "offline"),
             metric("DNS", "online" if dns_online else "offline"),
         ],
         impact="critical",
@@ -840,9 +840,9 @@ def collect_supervisor_service():
     if not AUTOSTART_CONFIG_FILE.is_file():
         return service_result(
             "supervisor",
-            "Autostart și watchdog",
+            "Autostart and watchdog",
             "idle",
-            "Pornirea automată nu este configurată încă.",
+            "Automatic startup is not configured yet.",
         )
 
     process_id = read_watchdog_pid()
@@ -851,23 +851,23 @@ def collect_supervisor_service():
     if process_id is None:
         return service_result(
             "supervisor",
-            "Autostart și watchdog",
+            "Autostart and watchdog",
             "offline",
-            "Watchdog-ul nu rulează.",
-            [metric("Ultimul eveniment", last_event or "Indisponibil")],
+            "The watchdog is not running.",
+            [metric("Latest event", last_event or "Unavailable")],
             impact="warning",
         )
 
     metrics = [metric("PID", process_id)]
 
     if last_event:
-        metrics.append(metric("Ultimul eveniment", last_event))
+        metrics.append(metric("Latest event", last_event))
 
     return service_result(
         "supervisor",
-        "Autostart și watchdog",
+        "Autostart and watchdog",
         "healthy",
-        "Serviciile sunt supravegheate automat.",
+        "The services are supervised automatically.",
         metrics,
         impact="warning",
     )
@@ -925,7 +925,7 @@ def collect_system_status():
                     service_id,
                     service_id.capitalize(),
                     "warning",
-                    f"Verificarea a eșuat: {error}",
+                    f"The check failed: {error}",
                     impact="warning",
                 )
 
@@ -951,9 +951,9 @@ def collect_system_status():
             overall = "warning"
 
     summaries = {
-        "healthy": "Toate serviciile verificate funcționează normal.",
-        "warning": "Serverul funcționează, dar există elemente de verificat.",
-        "critical": "Un serviciu esențial necesită intervenție.",
+        "healthy": "All checked services are working normally.",
+        "warning": "The server is working, but some items need checking.",
+        "critical": "An essential service requires action.",
     }
 
     return {
@@ -1021,11 +1021,11 @@ def system_history_api():
     try:
         hours = int(request.args.get("hours", 24))
     except (TypeError, ValueError):
-        return jsonify({"error": "Intervalul istoricului este invalid."}), 400
+        return jsonify({"error": "The history interval is invalid."}), 400
 
     if hours not in {6, 24, 48, 168}:
         return jsonify(
-            {"error": "Intervalul trebuie să fie 6, 24, 48 sau 168 de ore."}
+            {"error": "The interval must be 6, 24, 48 or 168 hours."}
         ), 400
 
     return jsonify({"hours": hours, "metrics": list_system_metrics(hours)})
@@ -1037,7 +1037,7 @@ def system_power_policy_api():
     payload = request.get_json(silent=True)
 
     if not isinstance(payload, dict):
-        return jsonify({"error": "Configurația termică este invalidă."}), 400
+        return jsonify({"error": "The thermal configuration is invalid."}), 400
 
     allowed_fields = {
         "enabled",
@@ -1050,14 +1050,14 @@ def system_power_policy_api():
     }
 
     if set(payload) - allowed_fields:
-        return jsonify({"error": "Configurația conține câmpuri necunoscute."}), 400
+        return jsonify({"error": "The configuration contains unknown fields."}), 400
 
     try:
         policy = save_thermal_policy(payload)
     except ThermalPolicyError as error:
         return jsonify({"error": str(error)}), 400
 
-    return jsonify({"policy": policy, "message": "Protecția a fost salvată."})
+    return jsonify({"policy": policy, "message": "The protection was saved."})
 
 
 @system_status_blueprint.post("/api/system/power/charge-limit")
@@ -1066,14 +1066,14 @@ def system_charge_limit_api():
     payload = request.get_json(silent=True)
 
     if not isinstance(payload, dict) or set(payload) != {"limit_percent"}:
-        return jsonify({"error": "Limita de încărcare este invalidă."}), 400
+        return jsonify({"error": "The charge limit is invalid."}), 400
 
     power = collect_power_snapshot()
     charge_control = power.get("battery", {}).get("charge_control", {})
 
     if not charge_control.get("supported"):
         return jsonify(
-            {"error": "Kernelul nu expune o limită de încărcare compatibilă."}
+            {"error": "The kernel does not expose a compatible charge limit."}
         ), 409
 
     try:
@@ -1089,7 +1089,7 @@ def system_charge_limit_api():
         {
             "limit_percent": applied,
             "policy": policy,
-            "message": f"Limita de încărcare a fost setată la {applied}%.",
+            "message": f"The charge limit was set to {applied}%.",
         }
     )
 
@@ -1106,11 +1106,11 @@ def system_resource_service_control(service_id):
         or type(payload.get("enabled")) is not bool
     ):
         return jsonify(
-            {"error": "Câmpul enabled trebuie să fie boolean."}
+            {"error": "The enabled field must be a boolean."}
         ), 400
 
     controls = {
-        "ai": ("AI-ul local", set_ai_enabled),
+        "ai": ("Local AI", set_ai_enabled),
         "aria2": ("aria2", set_aria2_enabled),
         "transmission": ("Transmission", set_transmission_enabled),
     }
@@ -1118,7 +1118,7 @@ def system_resource_service_control(service_id):
 
     if control is None:
         return jsonify(
-            {"error": "Serviciul nu poate fi controlat de aici."}
+            {"error": "The service cannot be controlled from here."}
         ), 404
 
     display_name, set_enabled = control
@@ -1133,9 +1133,9 @@ def system_resource_service_control(service_id):
             "id": service_id,
             "enabled": enabled,
             "message": (
-                f"{display_name} a fost pornit."
+                f"{display_name} was started."
                 if enabled
-                else f"{display_name} a fost oprit."
+                else f"{display_name} was stopped."
             ),
         }
     )

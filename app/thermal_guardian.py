@@ -82,7 +82,7 @@ def get_thermal_policy():
 
 def validate_thermal_policy(payload):
     if not isinstance(payload, dict):
-        raise ThermalPolicyError("Configurația termică este invalidă.")
+        raise ThermalPolicyError("The thermal configuration is invalid.")
 
     policy = get_thermal_policy()
 
@@ -94,7 +94,7 @@ def validate_thermal_policy(payload):
     ):
         if name in payload:
             if type(payload[name]) is not bool:
-                raise ThermalPolicyError(f"Câmpul {name} trebuie să fie boolean.")
+                raise ThermalPolicyError(f"The {name} field must be a boolean.")
             policy[name] = payload[name]
 
     for name in (
@@ -107,12 +107,12 @@ def validate_thermal_policy(payload):
                 policy[name] = round(float(payload[name]), 1)
             except (TypeError, ValueError) as error:
                 raise ThermalPolicyError(
-                    f"Câmpul {name} trebuie să fie numeric."
+                    f"The {name} field must be numeric."
                 ) from error
 
             if not 30 <= policy[name] <= 55:
                 raise ThermalPolicyError(
-                    "Pragurile termice trebuie să fie între 30 și 55 °C."
+                    "The thermal thresholds must be between 30 and 55 °C."
                 )
 
     if not (
@@ -121,8 +121,8 @@ def validate_thermal_policy(payload):
         < policy["critical_temperature_c"]
     ):
         raise ThermalPolicyError(
-            "Pragul de revenire trebuie să fie sub avertizare, iar "
-            "avertizarea sub pragul critic."
+            "The recovery threshold must be below the warning, and "
+            "the warning below the critical threshold."
         )
 
     if "charge_limit_percent" in payload:
@@ -133,12 +133,12 @@ def validate_thermal_policy(payload):
                 charge_limit = int(charge_limit)
             except (TypeError, ValueError) as error:
                 raise ThermalPolicyError(
-                    "Limita de încărcare este invalidă."
+                    "The charge limit is invalid."
                 ) from error
 
             if charge_limit not in {80, 85, 100}:
                 raise ThermalPolicyError(
-                    "Limita de încărcare trebuie să fie 80, 85 sau 100%."
+                    "The charge limit must be 80, 85 or 100%."
                 )
 
         policy["charge_limit_percent"] = charge_limit
@@ -166,7 +166,7 @@ def get_guardian_status():
         "level": payload.get("level", "unknown"),
         "message": payload.get(
             "message",
-            "Guardianul nu a înregistrat încă nicio verificare.",
+            "The guardian has not recorded any check yet.",
         ),
         "checked_at": payload.get("checked_at"),
         "suspended_services": suspended,
@@ -337,7 +337,7 @@ def run_guardian_check(evaluate_alerts=False):
         record_system_metric(build_history_metric(resources, power, checked_at))
         prune_system_metrics(168)
     except sqlite3.Error as error:
-        errors.append(f"Istoricul nu a putut fi salvat: {error}")
+        errors.append(f"The history could not be saved: {error}")
 
     battery = power.get("battery", {})
     charge_control = battery.get("charge_control", {})
@@ -350,14 +350,14 @@ def run_guardian_check(evaluate_alerts=False):
     ):
         try:
             apply_charge_limit(charge_control["driver"], desired_limit)
-            actions.append(f"limită încărcare {desired_limit}%")
+            actions.append(f"charge limit {desired_limit}%")
         except DevicePowerError as error:
             errors.append(str(error))
 
     if not policy["enabled"]:
         recovered = recover_suspended_services()
-        actions.extend(f"repornit {service}" for service in recovered)
-        message = "Protecția automată este dezactivată."
+        actions.extend(f"restarted {service}" for service in recovered)
+        message = "Automatic protection is disabled."
         level = "disabled"
     elif level in {"warning", "critical"}:
         targets = []
@@ -374,31 +374,31 @@ def run_guardian_check(evaluate_alerts=False):
                 continue
 
             if suspend_service(service_id):
-                actions.append(f"oprit {service_id}")
+                actions.append(f"stopped {service_id}")
             else:
-                errors.append(f"{service_id} nu a putut fi suspendat")
+                errors.append(f"{service_id} could not be suspended")
 
         message = (
-            "Temperatură critică: sarcinile grele au fost suspendate."
+            "Critical temperature: the heavy workloads were suspended."
             if level == "critical"
-            else "Telefon cald: AI și descărcările grele sunt suspendate."
+            else "Warm phone: AI and heavy downloads are suspended."
         )
     elif level == "normal" and temperatures_are_recovered(policy, power):
         recovered = recover_suspended_services()
-        actions.extend(f"repornit {service}" for service in recovered)
+        actions.extend(f"restarted {service}" for service in recovered)
         message = (
-            "Temperaturile au revenit la normal; serviciile suspendate "
-            "au fost repornite."
+            "Temperatures are back to normal; the suspended services "
+            "were restarted."
             if recovered
-            else "Temperaturile sunt în limite normale."
+            else "Temperatures are within normal limits."
         )
     elif level == "normal":
         level = "recovering"
-        message = "Telefonul se răcește; serviciile rămân suspendate."
+        message = "The phone is cooling down; the services stay suspended."
     else:
         message = (
-            "Datele termice sunt momentan indisponibile; serviciile "
-            "nu sunt modificate."
+            "Thermal data is currently unavailable; the services "
+            "are not changed."
         )
 
     alert_result = None
@@ -414,7 +414,7 @@ def run_guardian_check(evaluate_alerts=False):
                 power=power,
             )
         except (OSError, sqlite3.Error, ValueError) as error:
-            errors.append(f"Alertele nu au putut fi evaluate: {error}")
+            errors.append(f"The alerts could not be evaluated: {error}")
 
     state = {
         "checked_at": checked_at,
@@ -434,7 +434,7 @@ def run_guardian_check(evaluate_alerts=False):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Monitorizează și protejează termic CloudInBuzunar"
+        description="Monitors and thermally protects CloudInBuzunar"
     )
     parser.add_argument("command", choices=("check", "status"))
     arguments = parser.parse_args()

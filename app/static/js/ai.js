@@ -41,7 +41,7 @@ async function readJsonResponse(response) {
     if (!response.ok) {
         throw new Error(
             data?.error
-            ?? `Cererea a eșuat: HTTP ${response.status}`
+            ?? `The request failed: HTTP ${response.status}`
         );
     }
 
@@ -79,7 +79,7 @@ function createMessageElement(message) {
     content.className = "ai-message-content";
 
     label.textContent =
-        message.role === "user" ? "Tu" : "Qwen";
+        message.role === "user" ? "You" : "Qwen";
     content.textContent = message.content;
 
     article.append(label, content);
@@ -96,7 +96,7 @@ function renderMessages() {
 
         welcome.className = "ai-welcome";
         welcome.textContent =
-            "Începe o conversație cu modelul local Qwen.";
+            "Start a conversation with the local Qwen model.";
         messagesContainer.append(welcome);
         return;
     }
@@ -121,8 +121,8 @@ function setBusyState(isBusy) {
     if (isBusy) {
         generationStatus.textContent =
             aiOnline
-                ? "Qwen generează răspunsul..."
-                : "Modelul pornește, apoi va genera răspunsul...";
+                ? "Qwen is generating the answer..."
+                : "The model is starting, then it will generate the answer...";
         generationStatus.hidden = false;
     } else {
         generationStatus.hidden =
@@ -151,13 +151,13 @@ async function loadAiStatus() {
     if (data.online) {
         const timeout = Number(data.idle_timeout_minutes ?? 0);
         aiStatus.textContent = timeout > 0
-            ? `${data.model} · online · repaus automat după ${timeout} min`
+            ? `${data.model} · online · auto-sleep after ${timeout} min`
             : `${data.model} · online`;
     } else if (data.sleeping && data.auto_start) {
         aiStatus.textContent =
-            `${data.model} · în repaus · pornește automat la următorul mesaj`;
+            `${data.model} · asleep · starts automatically with the next message`;
     } else {
-        aiStatus.textContent = `${data.model} · indisponibil`;
+        aiStatus.textContent = `${data.model} · unavailable`;
     }
 
     modelControls.hidden = !data.can_manage;
@@ -205,7 +205,7 @@ modelSwitchButton.addEventListener("click", async () => {
         ?? requestedMode;
 
     if (!window.confirm(
-        `Schimbi modelul AI în ${selectedLabel}?`
+        `Switch the AI model to ${selectedLabel}?`
     )) {
         modelSelect.value = activeModelMode;
         updateModelSwitchButton();
@@ -220,7 +220,7 @@ modelSwitchButton.addEventListener("click", async () => {
     modelSwitchButton.disabled = true;
 
     modelMessage.textContent =
-        "Se oprește modelul curent și se încarcă modelul ales...";
+        "Stopping the current model and loading the chosen one...";
     modelMessage.classList.remove("is-error");
     modelMessage.hidden = false;
     aiError.hidden = true;
@@ -240,7 +240,7 @@ modelSwitchButton.addEventListener("click", async () => {
         activeModelMode = data.mode;
         aiOnline = data.online;
         modelMessage.textContent =
-            `${data.model} este pregătit.`;
+            `${data.model} is ready.`;
         await loadAiStatus();
     } catch (error) {
         modelMessage.textContent = error.message;
@@ -303,8 +303,8 @@ aiForm.addEventListener("submit", async (event) => {
         );
 
         generationStatus.textContent = speed > 0
-            ? `Răspuns generat cu ${speed.toFixed(1)} tokeni/s`
-            : "Răspuns generat local";
+            ? `Answer generated with ${speed.toFixed(1)} tokeni/s`
+            : "Answer generated locally";
         generationStatus.hidden = false;
         await loadAiStatus();
     } catch (error) {
@@ -332,7 +332,7 @@ clearChatButton.addEventListener("click", async () => {
     }
 
     if (!window.confirm(
-        "Ștergi definitiv conversația din baza de date?"
+        "Permanently delete the conversation from the database?"
     )) {
         return;
     }
@@ -376,7 +376,7 @@ async function initializeAiPage() {
 
         currentUser = sessionData.user;
         aiUserStatus.textContent =
-            `Conectat ca ${currentUser.username}`;
+            `Signed in as ${currentUser.username}`;
 
         messages = await loadServerMessages();
         renderMessages();
@@ -386,9 +386,9 @@ async function initializeAiPage() {
         aiForm.hidden = false;
         promptInput.focus();
     } catch (error) {
-        aiStatus.textContent = "Indisponibil";
+        aiStatus.textContent = "Unavailable";
         aiUserStatus.textContent =
-            "Conectează-te din dashboard pentru a folosi AI-ul.";
+            "Sign in from the dashboard to use the AI.";
         aiError.textContent = error.message;
         aiError.hidden = false;
     }

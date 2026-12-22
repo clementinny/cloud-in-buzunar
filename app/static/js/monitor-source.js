@@ -50,7 +50,7 @@ async function readJsonResponse(response) {
     if (!response.ok) {
         const responseError = new Error(
             data?.error
-            ?? `Cererea a eșuat: HTTP ${response.status}`,
+            ?? `The request failed: HTTP ${response.status}`,
         );
         responseError.status = response.status;
         throw responseError;
@@ -115,8 +115,8 @@ function ensureMediaSupport() {
         || !navigator.mediaDevices?.getUserMedia
     ) {
         throw new Error(
-            "Browserul nu permite accesul la cameră aici. "
-            + "Deschide această pagină pe telefon folosind "
+            "The browser does not allow camera access here. "
+            + "Open this page on the phone using "
             + "http://127.0.0.1:8080/monitor/source.",
         );
     }
@@ -175,9 +175,9 @@ async function requestScreenWakeLock() {
         });
     } catch (error) {
         showError(
-            "Ecranul nu a putut fi menținut activ. "
-            + "Dezactivează blocarea automată cât timp sursa "
-            + "este armată.",
+            "The screen could not be kept on. "
+            + "Turn off automatic locking while the source "
+            + "is armed.",
         );
     }
 }
@@ -203,7 +203,7 @@ function updateCaptureBadge() {
     if (!localStream) {
         if (sourceIsArmed) {
             sourceLiveBadge.textContent =
-                "ARMAT · CAMERA ȘI MICROFONUL SUNT OPRITE";
+                "ARMED · CAMERA AND MICROPHONE ARE OFF";
             sourceLiveBadge.classList.add("is-armed");
             sourceLiveBadge.hidden = false;
         } else {
@@ -216,11 +216,11 @@ function updateCaptureBadge() {
     const videoTrack = localStream.getVideoTracks()[0];
     const audioTrack = localStream.getAudioTracks()[0];
     const cameraState = videoTrack?.enabled
-        ? "CAMERĂ ACTIVĂ"
-        : "CAMERĂ OPRITĂ";
+        ? "CAMERA ACTIVE"
+        : "CAMERA OFF";
     const microphoneState = audioTrack?.enabled
-        ? "MICROFON ACTIV"
-        : "MICROFON OPRIT";
+        ? "MICROPHONE ACTIVE"
+        : "MICROPHONE OFF";
 
     sourceLiveBadge.classList.remove("is-armed");
     sourceLiveBadge.textContent =
@@ -239,9 +239,9 @@ function updateButtonState() {
     stopButton.disabled = !sourceIsArmed;
 
     if (!captureIsActive) {
-        toggleCameraButton.textContent = "Oprește camera";
+        toggleCameraButton.textContent = "Stop camera";
         toggleMicrophoneButton.textContent =
-            "Oprește microfonul";
+            "Stop microphone";
         return;
     }
 
@@ -249,11 +249,11 @@ function updateButtonState() {
     const audioTrack = localStream.getAudioTracks()[0];
 
     toggleCameraButton.textContent = videoTrack?.enabled
-        ? "Oprește camera"
-        : "Pornește camera";
+        ? "Stop camera"
+        : "Start camera";
     toggleMicrophoneButton.textContent = audioTrack?.enabled
-        ? "Oprește microfonul"
-        : "Pornește microfonul";
+        ? "Stop microphone"
+        : "Start microphone";
 }
 
 
@@ -323,9 +323,9 @@ async function stopCapture({notifyServer = true} = {}) {
 
     if (sourceIsArmed) {
         sourceStatus.textContent =
-            "Armat · așteaptă comanda de pe PC.";
+            "Armed · waiting for the command from the PC.";
     } else {
-        sourceStatus.textContent = "Sursa este dezarmată.";
+        sourceStatus.textContent = "The source is disarmed.";
     }
 
     updateCaptureBadge();
@@ -350,21 +350,21 @@ function updateConnectionState() {
 
     if (state === "connected") {
         sourceStatus.textContent =
-            "Transmisie activă · administrator conectat";
+            "Streaming · administrator connected";
         return;
     }
 
     if (state === "connecting") {
         sourceStatus.textContent =
-            "Administratorul se conectează...";
+            "The administrator is connecting...";
         return;
     }
 
     if (state === "failed") {
-        sourceStateError = "Conexiunea WebRTC a eșuat.";
+        sourceStateError = "The WebRTC connection failed.";
         showError(
-            "Conexiunea WebRTC a eșuat. Oprește și pornește "
-            + "din nou camera de pe PC.",
+            "The WebRTC connection failed. Stop and start "
+            + "the camera again from the PC.",
         );
     }
 }
@@ -401,7 +401,7 @@ async function pollForAnswer() {
     }
 
     sourceStatus.textContent =
-        "Răspuns primit. Se stabilește conexiunea...";
+        "Answer received. Connecting...";
 }
 
 
@@ -436,7 +436,7 @@ async function startCapture() {
     ensureMediaSupport();
     sourceState = "starting";
     sourceStatus.textContent =
-        "Comandă primită · se pornesc camera și microfonul...";
+        "Command received · starting camera and microphone...";
 
     try {
         const stream = await navigator.mediaDevices.getUserMedia(
@@ -484,7 +484,7 @@ async function startCapture() {
         monitorSessionId = sessionId;
         sourceState = "live";
         sourceStatus.textContent =
-            "Camera este pornită · așteaptă conexiunea de pe PC";
+            "The camera is on · waiting for the PC to connect";
 
         answerTimer = window.setInterval(() => {
             pollForAnswer().catch((error) => {
@@ -502,8 +502,8 @@ async function startCapture() {
         sourceState = "error";
         sourceStateError = error.message;
         showError(
-            `${error.message} Folosește „Oprește camera” pe PC, `
-            + "apoi încearcă din nou.",
+            `${error.message} Use “Stop camera” on the PC, `
+            + "then try again.",
         );
         throw error;
     }
@@ -549,7 +549,7 @@ async function pollRemoteControl() {
         if (error.status === 404) {
             await disarmSource({notifyServer: false});
             showError(
-                "Sursa a expirat sau a fost înlocuită. Armeaz-o din nou.",
+                "The source expired or was replaced. Arm it again.",
             );
         } else {
             showError(error.message);
@@ -569,7 +569,7 @@ async function armSource() {
     ensureMediaSupport();
     startButton.disabled = true;
     sourceStatus.textContent =
-        "Se verifică permisiunile camerei și microfonului...";
+        "Checking camera and microphone permissions...";
 
     let permissionStream = null;
 
@@ -601,7 +601,7 @@ async function armSource() {
         sourceState = "armed";
         sourceStateError = null;
         sourceStatus.textContent =
-            "Armat · așteaptă comanda de pe PC.";
+            "Armed · waiting for the command from the PC.";
         updateCaptureBadge();
         updateButtonState();
         await requestScreenWakeLock();
@@ -620,7 +620,7 @@ async function armSource() {
 
         sourceIsArmed = false;
         sourceId = null;
-        sourceStatus.textContent = "Sursa nu a fost armată.";
+        sourceStatus.textContent = "The source could not be armed.";
         updateCaptureBadge();
         updateButtonState();
         showError(error.message);
@@ -638,7 +638,7 @@ async function disarmSource({notifyServer = true} = {}) {
     await releaseScreenWakeLock();
     updateCaptureBadge();
     updateButtonState();
-    sourceStatus.textContent = "Sursa este dezarmată.";
+    sourceStatus.textContent = "The source is disarmed.";
 
     if (notifyServer && currentSourceId) {
         const encodedSourceId = encodeURIComponent(currentSourceId);
@@ -738,12 +738,12 @@ async function initializeSourcePage() {
         const response = await fetch("/api/monitor/status");
         await readJsonResponse(response);
         sourceStatus.textContent =
-            "Pregătit. Apasă „Armează controlul de la distanță”.";
+            "Ready. Press “Arm remote control”.";
     } catch (error) {
-        sourceStatus.textContent = "Acces indisponibil";
+        sourceStatus.textContent = "Access unavailable";
         startButton.disabled = true;
         showError(
-            `${error.message}. Autentifică-te ca administrator.`,
+            `${error.message}. Sign in as an administrator.`,
         );
     }
 }

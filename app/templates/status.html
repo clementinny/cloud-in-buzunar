@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta
@@ -8,7 +8,7 @@
     >
     <meta name="theme-color" content="#0f172a">
 
-    <title>Starea serviciilor · CloudInBuzunar</title>
+    <title>Service status · CloudInBuzunar</title>
 
     <link
         rel="stylesheet"
@@ -16,15 +16,15 @@
     >
     <link
         rel="stylesheet"
-        href="{{ url_for('static', filename='css/status.css') }}?v=7"
+        href="{{ url_for('static', filename='css/status.css') }}?v=8"
     >
 
     <script
         defer
-        src="{{ url_for('static', filename='js/status.js') }}?v=7"
+        src="{{ url_for('static', filename='js/status.js') }}?v=8"
     ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
 </head>
 
 <body class="status-page">
@@ -33,11 +33,10 @@
             ← Dashboard
         </a>
 
-        <p class="status-label">CloudInBuzunar · Sistem</p>
-        <h1>Starea serviciilor</h1>
+        <p class="status-label">CloudInBuzunar · System</p>
+        <h1>Service status</h1>
         <p>
-            Sănătatea serverului și a integrărilor locale,
-            actualizată automat.
+            Health of the server and its local integrations, updated automatically.
         </p>
     </header>
 
@@ -46,9 +45,9 @@
             <div class="status-overview-copy">
                 <span id="overall-indicator" class="status-indicator"></span>
                 <div>
-                    <h2 id="overall-title">Se verifică sistemul...</h2>
+                    <h2 id="overall-title">Checking the system...</h2>
                     <p id="overall-summary">
-                        Prima verificare poate dura câteva secunde.
+                        The first check can take a few seconds.
                     </p>
                 </div>
             </div>
@@ -56,7 +55,7 @@
             <div class="status-overview-actions">
                 <p id="last-updated">—</p>
                 <button id="refresh-status-button" type="button">
-                    Reîncarcă
+                    Refresh
                 </button>
             </div>
         </section>
@@ -67,22 +66,21 @@
             <div class="resource-monitor-heading">
                 <div>
                     <p class="status-section-label">Task Manager</p>
-                    <h2>Consum resurse</h2>
+                    <h2>Resource usage</h2>
                     <p>
-                        Vezi ce folosește CPU, RAM, stocare și rețea pe
-                        telefon, apoi oprește numai serviciile gestionate.
+                        See what is using CPU, RAM, storage and network on the phone, then stop only the managed services.
                     </p>
                 </div>
 
                 <div class="resource-monitor-actions">
-                    <label for="process-sort">Sortează procesele</label>
+                    <label for="process-sort">Sort processes</label>
                     <select id="process-sort">
-                        <option value="cpu">CPU descrescător</option>
-                        <option value="ram">RAM descrescător</option>
-                        <option value="name">Nume</option>
+                        <option value="cpu">CPU descending</option>
+                        <option value="ram">RAM descending</option>
+                        <option value="name">Name</option>
                     </select>
                     <button id="refresh-resources-button" type="button">
-                        Actualizează
+                        Update
                     </button>
                 </div>
             </div>
@@ -90,25 +88,24 @@
             <p id="resource-error" class="status-error" role="alert" hidden></p>
 
             <div id="resource-summary" class="resource-summary">
-                <article><span>CPU</span><strong>—</strong><small>Se măsoară</small></article>
-                <article><span>RAM</span><strong>—</strong><small>Se măsoară</small></article>
-                <article><span>Stocare</span><strong>—</strong><small>Se măsoară</small></article>
-                <article><span>Rețea</span><strong>—</strong><small>Se măsoară</small></article>
-                <article><span>GPU</span><strong>—</strong><small>Se verifică</small></article>
-                <article><span>Temperatură</span><strong>—</strong><small>Se verifică</small></article>
+                <article><span>CPU</span><strong>—</strong><small>Measuring</small></article>
+                <article><span>RAM</span><strong>—</strong><small>Measuring</small></article>
+                <article><span>Storage</span><strong>—</strong><small>Measuring</small></article>
+                <article><span>Network</span><strong>—</strong><small>Measuring</small></article>
+                <article><span>GPU</span><strong>—</strong><small>Checking</small></article>
+                <article><span>Temperature</span><strong>—</strong><small>Checking</small></article>
             </div>
 
             <div>
-                <h3 class="resource-subtitle">Servicii controlabile</h3>
+                <h3 class="resource-subtitle">Controllable services</h3>
                 <div id="managed-service-list" class="managed-service-list"></div>
             </div>
 
             <div class="process-heading">
                 <div>
-                    <h3>Procese Termux</h3>
+                    <h3>Termux processes</h3>
                     <p id="process-note">
-                        Sunt afișate numai procesele pe care Android permite
-                        aplicației Termux să le inspecteze.
+                        Only the processes Android allows Termux to inspect are shown.
                     </p>
                 </div>
                 <p id="resource-updated">—</p>
@@ -118,11 +115,11 @@
                 <table class="process-table">
                     <thead>
                         <tr>
-                            <th>Proces</th>
+                            <th>Process</th>
                             <th>PID</th>
                             <th>CPU</th>
                             <th>RAM</th>
-                            <th>Memorie</th>
+                            <th>Memory</th>
                             <th>Uptime</th>
                         </tr>
                     </thead>
@@ -131,15 +128,14 @@
             </div>
 
             <p id="process-list-empty" class="backup-list-empty" hidden>
-                Android nu a expus niciun proces către Termux.
+                Android exposed no processes to Termux.
             </p>
 
             <div class="process-heading android-process-heading">
                 <div>
-                    <h3>Procese Android (root)</h3>
+                    <h3>Android processes (root)</h3>
                     <p id="android-process-note">
-                        Se verifică accesul root și activitatea întregului
-                        telefon.
+                        Checking root access and activity across the whole phone.
                     </p>
                 </div>
             </div>
@@ -148,7 +144,7 @@
                 <table class="process-table android-process-table">
                     <thead>
                         <tr>
-                            <th>Proces</th>
+                            <th>Process</th>
                             <th>PID</th>
                             <th>CPU Android</th>
                         </tr>
@@ -162,7 +158,7 @@
                 class="backup-list-empty"
                 hidden
             >
-                Lista completă necesită permisiune root pentru Termux.
+                The full list requires root permission for Termux.
             </p>
         </section>
 
@@ -170,17 +166,16 @@
             <div class="power-panel-heading">
                 <div>
                     <p class="status-section-label">Root Power Center</p>
-                    <h2>Protecție termică și baterie</h2>
+                    <h2>Thermal and battery protection</h2>
                     <p>
-                        Guardianul rulează prin watchdog chiar dacă această
-                        pagină este închisă și păstrează șapte zile de istoric.
+                        The guardian runs through the watchdog even when this page is closed and keeps seven days of history.
                     </p>
                 </div>
                 <div class="guardian-state">
                     <span id="guardian-indicator"></span>
                     <div>
-                        <strong id="guardian-title">Se verifică...</strong>
-                        <small id="guardian-detail">Așteaptă prima citire.</small>
+                        <strong id="guardian-title">Checking...</strong>
+                        <small id="guardian-detail">Waiting for the first reading.</small>
                     </div>
                 </div>
                 <button
@@ -188,7 +183,7 @@
                     class="secondary-button"
                     type="button"
                 >
-                    Actualizează temperaturile
+                    Refresh temperatures
                 </button>
             </div>
 
@@ -197,68 +192,67 @@
 
             <div class="power-controls-grid">
                 <form id="thermal-policy-form" class="power-control-card">
-                    <h3>Protecție automată</h3>
+                    <h3>Automatic protection</h3>
                     <label class="toggle-row">
                         <input id="thermal-enabled" type="checkbox">
-                        <span>Guardian termic activ</span>
+                        <span>Thermal guardian enabled</span>
                     </label>
                     <div class="threshold-grid">
-                        <label>Avertizare °C<input id="warning-temperature" type="number" min="30" max="55" step="0.5"></label>
-                        <label>Critic °C<input id="critical-temperature" type="number" min="30" max="55" step="0.5"></label>
-                        <label>Revenire °C<input id="recovery-temperature" type="number" min="30" max="55" step="0.5"></label>
+                        <label>Warning °C<input id="warning-temperature" type="number" min="30" max="55" step="0.5"></label>
+                        <label>Critical °C<input id="critical-temperature" type="number" min="30" max="55" step="0.5"></label>
+                        <label>Recovery °C<input id="recovery-temperature" type="number" min="30" max="55" step="0.5"></label>
                     </div>
-                    <label class="toggle-row"><input id="thermal-stop-ai" type="checkbox"><span>Oprește AI-ul când se încălzește</span></label>
-                    <label class="toggle-row"><input id="thermal-stop-transmission" type="checkbox"><span>Oprește Transmission când se încălzește</span></label>
-                    <label class="toggle-row"><input id="thermal-stop-aria2" type="checkbox"><span>Oprește aria2 numai la nivel critic</span></label>
-                    <button type="submit">Salvează protecția</button>
+                    <label class="toggle-row"><input id="thermal-stop-ai" type="checkbox"><span>Stop AI when hot</span></label>
+                    <label class="toggle-row"><input id="thermal-stop-transmission" type="checkbox"><span>Stop Transmission when hot</span></label>
+                    <label class="toggle-row"><input id="thermal-stop-aria2" type="checkbox"><span>Stop aria2 only at the critical level</span></label>
+                    <button type="submit">Save protection</button>
                 </form>
 
                 <div class="power-control-card">
-                    <h3>Încărcare mod server</h3>
-                    <p id="charge-limit-note">Se verifică suportul oferit de kernel.</p>
-                    <label for="charge-limit-select">Limită încărcare</label>
+                    <h3>Server charging mode</h3>
+                    <p id="charge-limit-note">Checking the support offered by the kernel.</p>
+                    <label for="charge-limit-select">Charge limit</label>
                     <select id="charge-limit-select" disabled>
-                        <option value="80">80% · durată de viață maximă</option>
-                        <option value="85">85% · recomandat pentru server</option>
-                        <option value="100">100% · fără limitare</option>
+                        <option value="80">80% · longest lifespan</option>
+                        <option value="85">85% · recommended for a server</option>
+                        <option value="100">100% · no limit</option>
                     </select>
-                    <button id="apply-charge-limit" type="button" disabled>Aplică limita</button>
+                    <button id="apply-charge-limit" type="button" disabled>Apply limit</button>
                     <p class="control-warning">
-                        Se scrie numai în nodul confirmat al driverului și
-                        valoarea este reaplicată după repornire de guardian.
+                        Only the confirmed driver node is written, and the guardian reapplies the value after a restart.
                     </p>
                 </div>
             </div>
 
             <details class="thermal-sensors-card">
-                <summary>Senzori termici detectați</summary>
+                <summary>Detected thermal sensors</summary>
                 <div id="thermal-sensors"></div>
             </details>
 
             <div class="history-heading">
-                <div><h3>Istoric temperatură și utilizare</h3><p>O măsurătoare pe minut, păstrată șapte zile.</p></div>
-                <select id="history-hours" aria-label="Interval istoric">
-                    <option value="6">Ultimele 6 ore</option>
-                    <option value="24" selected>Ultimele 24 ore</option>
-                    <option value="48">Ultimele 48 ore</option>
-                    <option value="168">Ultimele 7 zile</option>
+                <div><h3>Temperature and usage history</h3><p>One measurement per minute, kept for seven days.</p></div>
+                <select id="history-hours" aria-label="History interval">
+                    <option value="6">Last 6 hours</option>
+                    <option value="24" selected>Last 24 hours</option>
+                    <option value="48">Last 48 hours</option>
+                    <option value="168">Last 7 days</option>
                 </select>
             </div>
 
             <div class="history-grid">
                 <article class="history-chart-card">
-                    <h4>CPU și GPU</h4>
+                    <h4>CPU and GPU</h4>
                     <div class="chart-legend"><span class="is-cpu">CPU</span><span class="is-gpu">GPU</span></div>
-                    <svg id="usage-history-chart" viewBox="0 0 1000 240" role="img" aria-label="Istoric CPU și GPU"></svg>
+                    <svg id="usage-history-chart" viewBox="0 0 1000 240" role="img" aria-label="CPU and GPU history"></svg>
                 </article>
                 <article class="history-chart-card">
-                    <h4>Temperaturi</h4>
-                    <div class="chart-legend"><span class="is-battery">Baterie</span><span class="is-cpu-temp">CPU</span><span class="is-gpu-temp">GPU</span></div>
-                    <svg id="temperature-history-chart" viewBox="0 0 1000 240" role="img" aria-label="Istoric temperaturi"></svg>
+                    <h4>Temperatures</h4>
+                    <div class="chart-legend"><span class="is-battery">Battery</span><span class="is-cpu-temp">CPU</span><span class="is-gpu-temp">GPU</span></div>
+                    <svg id="temperature-history-chart" viewBox="0 0 1000 240" role="img" aria-label="Temperature history"></svg>
                 </article>
             </div>
             <p id="history-empty" class="backup-list-empty" hidden>
-                Istoricul va apărea după prima verificare a guardianului.
+                History appears after the guardian’s first check.
             </p>
         </section>
 
@@ -266,18 +260,17 @@
             <div class="alerts-heading">
                 <div>
                     <p class="status-section-label">Reliability Center</p>
-                    <h2>Alerte și notificări</h2>
+                    <h2>Alerts and notifications</h2>
                     <p>
-                        Detectează problemele o singură dată, apoi repetă
-                        alerta numai după perioada de pauză aleasă.
+                        Detects each problem once, then repeats the alert only after the chosen pause.
                     </p>
                 </div>
                 <div class="alerts-actions">
                     <button id="check-alerts-button" type="button">
-                        Verifică acum
+                        Check now
                     </button>
                     <button id="test-alert-button" type="button">
-                        Trimite test
+                        Send test
                     </button>
                 </div>
             </div>
@@ -287,126 +280,141 @@
             <form id="alert-settings-form" class="alert-settings-form">
                 <label class="toggle-row alert-master-toggle">
                     <input id="alerts-enabled" type="checkbox">
-                    <span>Alerte automate active</span>
+                    <span>Automatic alerts enabled</span>
                 </label>
 
                 <div class="alert-toggle-grid">
-                    <label class="toggle-row"><input id="alert-server" type="checkbox"><span>Server și baza de date</span></label>
-                    <label class="toggle-row"><input id="alert-charger" type="checkbox"><span>Încărcător deconectat</span></label>
-                    <label class="toggle-row"><input id="alert-battery" type="checkbox"><span>Baterie descărcată</span></label>
-                    <label class="toggle-row"><input id="alert-thermal" type="checkbox"><span>Temperatură ridicată</span></label>
-                    <label class="toggle-row"><input id="alert-storage" type="checkbox"><span>Stocare aproape plină</span></label>
-                    <label class="toggle-row"><input id="alert-services" type="checkbox"><span>Servicii gestionate</span></label>
+                    <label class="toggle-row"><input id="alert-server" type="checkbox"><span>Server and database</span></label>
+                    <label class="toggle-row"><input id="alert-charger" type="checkbox"><span>Charger disconnected</span></label>
+                    <label class="toggle-row"><input id="alert-battery" type="checkbox"><span>Low battery</span></label>
+                    <label class="toggle-row"><input id="alert-thermal" type="checkbox"><span>High temperature</span></label>
+                    <label class="toggle-row"><input id="alert-storage" type="checkbox"><span>Storage almost full</span></label>
+                    <label class="toggle-row"><input id="alert-services" type="checkbox"><span>Managed services</span></label>
                 </div>
 
                 <div class="alert-threshold-grid">
                     <label>
-                        Baterie sub
+                        Battery below
                         <span><input id="alert-battery-threshold" type="number" min="5" max="80" step="1"> %</span>
                     </label>
                     <label>
-                        Stocare peste
+                        Storage above
                         <span><input id="alert-storage-threshold" type="number" min="50" max="99" step="1"> %</span>
                     </label>
                     <label>
-                        Temperatură peste
+                        Temperature above
                         <span><input id="alert-thermal-threshold" type="number" min="30" max="60" step="0.5"> °C</span>
                     </label>
                     <label>
-                        Repetă după
+                        Repeat after
                         <select id="alert-cooldown">
-                            <option value="15">15 minute</option>
-                            <option value="30">30 minute</option>
-                            <option value="60">1 oră</option>
-                            <option value="180">3 ore</option>
-                            <option value="360">6 ore</option>
-                            <option value="1440">24 ore</option>
+                            <option value="15">15 minutes</option>
+                            <option value="30">30 minutes</option>
+                            <option value="60">1 hour</option>
+                            <option value="180">3 hours</option>
+                            <option value="360">6 hours</option>
+                            <option value="1440">24 hours</option>
                         </select>
                     </label>
                 </div>
 
-                <button type="submit">Salvează alertele</button>
+                <button type="submit">Save alerts</button>
             </form>
 
             <div>
                 <div class="alert-list-heading">
-                    <h3>Alerte active</h3>
+                    <h3>Active alerts</h3>
                     <span id="active-alert-count">—</span>
                 </div>
                 <div id="active-alert-list" class="alert-list"></div>
                 <p id="active-alert-empty" class="backup-list-empty" hidden>
-                    Nu există probleme active.
+                    There are no active problems.
                 </p>
             </div>
 
             <details class="alert-history-card" open>
-                <summary>Istoricul alertelor</summary>
+                <summary>Alert history</summary>
                 <div id="alert-history-list" class="alert-list"></div>
                 <p id="alert-history-empty" class="backup-list-empty" hidden>
-                    Nicio alertă nu a fost înregistrată încă.
+                    No alerts have been recorded yet.
                 </p>
+            </details>
+        </section>
+
+        <section id="honeypot-panel" class="honeypot-panel" aria-labelledby="honeypot-title" hidden>
+            <p class="honeypot-eyebrow">Intrusion tripwire</p>
+            <h2 id="honeypot-title">Honeypot</h2>
+            <p>
+                Decoy pages, fake credentials and fake SSH/Telnet services that no real
+                user has a reason to touch. Any visit is recorded and raises an alert.
+            </p>
+            <div class="honeypot-numbers">
+                <p><strong id="honeypot-day">—</strong> hits in 24 hours</p>
+                <p><strong id="honeypot-week">—</strong> hits in 7 days</p>
+                <p><strong id="honeypot-addresses">—</strong> addresses in 7 days</p>
+            </div>
+            <p id="honeypot-sources" class="backup-metadata"></p>
+            <details class="alert-history-card">
+                <summary>Latest events</summary>
+                <div id="honeypot-events" class="alert-list"></div>
             </details>
         </section>
 
         <section
             id="service-grid"
             class="service-grid"
-            aria-label="Serviciile serverului"
+            aria-label="Server services"
         >
             <article class="service-card is-loading">
                 <div class="service-card-heading">
-                    <h2>Se încarcă...</h2>
-                    <span class="service-badge">Verificare</span>
+                    <h2>Loading...</h2>
+                    <span class="service-badge">Check</span>
                 </div>
-                <p>Așteaptă rezultatele serverului.</p>
+                <p>Waiting for the server results.</p>
             </article>
         </section>
 
         <section class="backup-restore-panel">
             <div class="backup-restore-heading">
                 <div>
-                    <p class="status-section-label">Recuperare</p>
-                    <h2>Backupuri și restaurare</h2>
+                    <p class="status-section-label">Recovery</p>
+                    <h2>Backups and restore</h2>
                     <p>
-                        Verifică integritatea unei arhive sau restaurează
-                        baza de date, seifurile și cheia mesajelor.
+                        Verify the integrity of an archive or restore the database, the vaults and the message key.
                     </p>
                 </div>
                 <button id="refresh-backups-button" type="button">
-                    Reîncarcă lista
+                    Refresh list
                 </button>
             </div>
 
             <div class="migration-export-panel">
                 <div>
-                    <h3>Migrare pe alt telefon</h3>
+                    <h3>Move to another phone</h3>
                     <p>
-                        Creează o arhivă portabilă verificată, apoi descarc-o
-                        împreună cu checksumul SHA-256.
+                        Create a verified portable archive, then download it together with its SHA-256 checksum.
                     </p>
                 </div>
                 <div class="migration-options">
                     <label><input id="migration-include-media" type="checkbox"> Media</label>
-                    <label><input id="migration-include-recordings" type="checkbox"> Înregistrări</label>
-                    <label><input id="migration-include-models" type="checkbox"> Modele AI</label>
+                    <label><input id="migration-include-recordings" type="checkbox"> Recordings</label>
+                    <label><input id="migration-include-models" type="checkbox"> AI models</label>
                     <button id="create-migration-button" type="button">
-                        Creează arhiva
+                        Create archive
                     </button>
                 </div>
                 <p class="migration-size-warning">
-                    Seifurile și configurația sunt incluse automat. Modelele
-                    AI pot mări arhiva cu mai mulți GB.
+                    Vaults and configuration are included automatically. AI models can add several GB to the archive.
                 </p>
                 <div class="migration-import-panel">
                     <div>
-                        <h4>Importă pe telefonul nou</h4>
+                        <h4>Import on the new phone</h4>
                         <p>
-                            Încarcă arhiva descărcată de pe telefonul vechi.
-                            Este verificată complet înainte să poată fi restaurată.
+                            Upload the archive downloaded from the old phone. It is fully verified before it can be restored.
                         </p>
                     </div>
                     <label class="migration-file-field">
-                        <span>Arhiva .tar.gz</span>
+                        <span>.tar.gz archive</span>
                         <input
                             id="migration-import-file"
                             type="file"
@@ -414,7 +422,7 @@
                         >
                     </label>
                     <label class="migration-checksum-field">
-                        <span>SHA-256 (opțional, recomandat)</span>
+                        <span>SHA-256 (optional, recommended)</span>
                         <input
                             id="migration-import-sha256"
                             type="text"
@@ -422,19 +430,18 @@
                             maxlength="512"
                             autocomplete="off"
                             spellcheck="false"
-                            placeholder="Hashul sau linia din fișierul .sha256"
+                            placeholder="The hash or the line from the .sha256 file"
                         >
                     </label>
                     <button id="upload-migration-button" type="button">
-                        Încarcă și verifică
+                        Upload and verify
                     </button>
                 </div>
                 <div id="migration-restore-panel" class="migration-restore-panel" hidden>
                     <div>
-                        <h4>Confirmă restaurarea</h4>
+                        <h4>Confirm restoring</h4>
                         <p>
-                            Scrie exact <strong id="migration-restore-name"></strong>.
-                            Datele actuale vor fi arhivate automat înainte de import.
+                            Type exactly <strong id="migration-restore-name"></strong>. The current data will be archived automatically before the import.
                         </p>
                     </div>
                     <input
@@ -442,24 +449,23 @@
                         type="text"
                         autocomplete="off"
                         spellcheck="false"
-                        aria-label="Confirmarea exactă a arhivei"
+                        aria-label="Exact archive confirmation"
                     >
                     <button id="restore-migration-button" type="button">
-                        Restaurează pe acest telefon
+                        Restore on this phone
                     </button>
                 </div>
                 <p id="migration-action-status" role="status" hidden></p>
                 <div id="migration-list" class="backup-list" aria-live="polite"></div>
                 <p id="migration-list-empty" class="backup-list-empty" hidden>
-                    Nu există încă arhive portabile.
+                    There are no portable archives yet.
                 </p>
             </div>
 
             <div class="restore-warning">
-                <strong>Restaurarea înlocuiește datele curente.</strong>
+                <strong>Restoring replaces the current data.</strong>
                 <span>
-                    Înainte de operație se creează automat un backup de
-                    siguranță. Confirmarea exactă a numelui este obligatorie.
+                    A safety backup is created automatically before the operation. Typing the exact name is required.
                 </span>
             </div>
 
@@ -472,24 +478,20 @@
             ></div>
 
             <p id="backup-list-empty" class="backup-list-empty" hidden>
-                Nu există încă backupuri locale.
+                There are no local backups yet.
             </p>
         </section>
 
         <section class="status-legend">
-            <h2>Cum se interpretează</h2>
+            <h2>How to read this</h2>
             <div>
-                <span><i class="legend-dot is-healthy"></i>Funcționează</span>
-                <span><i class="legend-dot is-warning"></i>Necesită atenție</span>
-                <span><i class="legend-dot is-idle"></i>Oprit intenționat</span>
-                <span><i class="legend-dot is-offline"></i>Indisponibil</span>
+                <span><i class="legend-dot is-healthy"></i>Working</span>
+                <span><i class="legend-dot is-warning"></i>Needs attention</span>
+                <span><i class="legend-dot is-idle"></i>Stopped on purpose</span>
+                <span><i class="legend-dot is-offline"></i>Unavailable</span>
             </div>
             <p>
-                Butoanele dedicate controlează manual AI, aria2 și
-                Transmission. Dacă guardianul termic este activ, el poate
-                suspenda automat numai serviciile grele selectate și le
-                repornește după răcire. Restaurarea rulează numai după
-                confirmarea explicită a administratorului.
+                The dedicated buttons control AI, aria2 and Transmission manually. If the thermal guardian is active, it can automatically suspend only the selected heavy services and restart them after cooling down. Restoring runs only after explicit confirmation by the administrator.
             </p>
         </section>
     </main>

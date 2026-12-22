@@ -30,8 +30,8 @@ const MAX_FILE_SIZE: u64 = 50 * 1024 * 1024 * 1024;
 const MAX_CHUNK_SIZE: u64 = 20 * 1024 * 1024;
 const MINIMUM_FREE_SPACE: u64 = 512 * 1024 * 1024;
 const STALE_UPLOAD_SECONDS: u64 = 7 * 24 * 60 * 60;
-const EXISTS: &str = "Există deja un fișier cu acest nume.";
-const NO_SPACE: &str = "Nu există suficient spațiu liber.";
+const EXISTS: &str = "A file with this name already exists.";
+const NO_SPACE: &str = "There is not enough free space.";
 
 /// `MEDIA_UPLOAD_LOCK`: o singură operație pe fișierele temporare odată.
 static UPLOAD_LOCK: Mutex<()> = Mutex::new(());
@@ -286,7 +286,7 @@ fn file_size(value: Option<&Value>) -> Option<Result<u64, Response>> {
         return invalid();
     }
     if size > MAX_FILE_SIZE {
-        return Some(Err(error(StatusCode::PAYLOAD_TOO_LARGE, "Fișierul depășește limita de 50 GB.")));
+        return Some(Err(error(StatusCode::PAYLOAD_TOO_LARGE, "The file exceeds the 50 GB limit.")));
     }
     Some(Ok(size))
 }
@@ -499,7 +499,7 @@ fn store(files: &Files, user: &User, spooled: &Path, boundary: &[u8], length: u6
     if kind.is_none() {
         return Some(error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "Sunt acceptate numai fotografii, fișiere audio și fișiere video.",
+            "Only photos, audio files and video files are accepted.",
         ));
     }
     let root = user_root(files, user.id)?;

@@ -181,7 +181,7 @@ impl RootShell {
             loop {
                 line.clear();
                 if self.output.read_until(b'\n', &mut line).await? == 0 {
-                    return Err(std::io::Error::other("shell-ul root s-a închis"));
+                    return Err(std::io::Error::other("the root shell closed"));
                 }
                 let decoded = String::from_utf8_lossy(&line);
                 let trimmed = decoded.trim_end_matches(['\n', '\r']);
@@ -194,7 +194,7 @@ impl RootShell {
         };
         timeout(limit, read)
             .await
-            .map_err(|_| std::io::Error::other("timp depășit"))?
+            .map_err(|_| std::io::Error::other("timed out"))?
     }
 }
 
@@ -528,7 +528,7 @@ struct Network {
 /// Aceleași condiții ca `build_ipv6_conditions` din app/network_ipv6.py.
 fn ipv6_conditions(network: &Network) -> Vec<Condition> {
     let current = if network.stable.is_empty() {
-        "nicio adresă IPv6 globală".to_owned()
+        "no global IPv6 address".to_owned()
     } else {
         network.stable.join(", ")
     };
@@ -560,10 +560,9 @@ fn ipv6_conditions(network: &Network) -> Vec<Condition> {
             "network:ipv6-dns-stale",
             "network",
             "warning",
-            "DNS IPv6 din router este învechit",
+            "The IPv6 DNS in the router is outdated",
             format!(
-                "Routerul anunță DNS IPv6 {}, dar A70 are acum {current}. \
-                 Actualizează DNS primar în router, la Avansat → IPv6.",
+                "The router announces IPv6 DNS {}, but the A70 now has {current}. Update the primary DNS in the router, under Advanced → IPv6.",
                 stale.join(", ")
             ),
         ));
@@ -573,10 +572,9 @@ fn ipv6_conditions(network: &Network) -> Vec<Condition> {
             "network:ipv6-missing",
             "network",
             "warning",
-            "IPv6 indisponibil pe A70",
+            "IPv6 unavailable on the A70",
             format!(
-                "{} nu mai are adresă IPv6 globală (ultima: {last}). Verifică în router \
-                 Avansat → IPv6: WAN „Conectat” și prefix LAN.",
+                "{} no longer has a global IPv6 address (last: {last}). Check in the router under Advanced → IPv6: WAN “Connected” and LAN prefix.",
                 network.interface
             ),
         ));
@@ -777,24 +775,24 @@ fn build_conditions(input: &AlertInput, s: &Settings) -> Vec<Condition> {
                 "server:database",
                 "server",
                 "critical",
-                "Problemă server: Bază de date",
-                format!("SQLite nu poate fi verificată: {error}"),
+                "Server problem: Database",
+                format!("SQLite could not be checked: {error}"),
             ));
         }
     }
     if s.alert_services {
         for (down, id, name, message) in [
-            (services.watchdog_down, "supervisor", "Autostart și watchdog", "Watchdog-ul nu rulează."),
-            (services.ai_down, "ai", "AI local", "AI-ul este activat, dar procesul nu răspunde."),
-            (services.aria2_down, "aria2", "aria2", "Serviciul pentru linkuri HTTP și magnet nu răspunde."),
-            (services.transmission_down, "transmission", "Transmission", "Serviciul BitTorrent nu răspunde."),
+            (services.watchdog_down, "supervisor", "Autostart and watchdog", "The watchdog is not running."),
+            (services.ai_down, "ai", "Local AI", "AI is enabled, but its process is not responding."),
+            (services.aria2_down, "aria2", "aria2", "The HTTP and magnet link service is not responding."),
+            (services.transmission_down, "transmission", "Transmission", "The BitTorrent service is not responding."),
         ] {
             if down {
                 out.push(condition(
                     &format!("service:{id}"),
                     "service",
                     "warning",
-                    format!("Serviciu indisponibil: {name}"),
+                    format!("Service unavailable: {name}"),
                     message,
                 ));
             }
@@ -807,8 +805,8 @@ fn build_conditions(input: &AlertInput, s: &Settings) -> Vec<Condition> {
                 "battery:low",
                 "battery",
                 if percent <= 10.0 { "critical" } else { "warning" },
-                "Baterie descărcată",
-                format!("Nivelul bateriei este {percent:.0}%."),
+                "Low battery",
+                format!("The battery level is {percent:.0}%."),
             ));
         }
     }
@@ -826,8 +824,8 @@ fn build_conditions(input: &AlertInput, s: &Settings) -> Vec<Condition> {
             "charger:unplugged",
             "charger",
             "warning",
-            "Încărcător deconectat",
-            "Telefonul-server nu mai este conectat la alimentare.",
+            "Charger disconnected",
+            "The server phone is no longer connected to power.",
         ));
     } else if s.alert_charger
         && connected
@@ -838,8 +836,8 @@ fn build_conditions(input: &AlertInput, s: &Settings) -> Vec<Condition> {
             "charger:not-charging",
             "charger",
             "warning",
-            "Telefonul nu se încarcă",
-            "Alimentarea este conectată, dar bateria nu raportează încărcare.",
+            "The phone is not charging",
+            "Power is connected, but the battery does not report charging.",
         ));
     }
     let thermal = &input.thermal;
@@ -853,14 +851,14 @@ fn build_conditions(input: &AlertInput, s: &Settings) -> Vec<Condition> {
     {
         let critical = highest.is_some_and(|t| t >= 47.0) || severity.is_some_and(|v| v >= 4);
         let detail = highest
-            .map(|t| format!(" Temperatura maximă citită este {t:.1} °C."))
+            .map(|t| format!(" The highest temperature read is {t:.1} °C."))
             .unwrap_or_default();
         out.push(condition(
             "thermal:high",
             "thermal",
             if critical { "critical" } else { "warning" },
-            "Temperatură ridicată",
-            format!("Telefonul-server a depășit pragul termic configurat.{detail}"),
+            "High temperature",
+            format!("The server phone exceeded the configured thermal threshold.{detail}"),
         ));
     }
     if let Some(percent) = input.storage_percent {
@@ -869,8 +867,8 @@ fn build_conditions(input: &AlertInput, s: &Settings) -> Vec<Condition> {
                 "storage:full",
                 "storage",
                 if percent >= 97.0 { "critical" } else { "warning" },
-                "Spațiu de stocare redus",
-                format!("Stocarea este ocupată în proporție de {percent:.1}%."),
+                "Low storage space",
+                format!("Storage usage is {percent:.1}%."),
             ));
         }
     }
@@ -966,8 +964,8 @@ fn sync_conditions(
             key,
             category,
             "info",
-            format!("Rezolvat: {title}"),
-            "Problema nu mai este detectată.",
+            format!("Resolved: {title}"),
+            "The problem is no longer detected.",
         );
         tx.execute(
             "UPDATE system_alert_states SET is_active = 0, resolved_at = ?1, last_seen_at = ?1 \
@@ -1239,7 +1237,7 @@ impl Agent {
                 Ok(shell) => self.root = Some(shell),
                 Err(e) => {
                     if !self.root_failed {
-                        log(&format!("shell-ul root nu pornește: {e}"));
+                        log(&format!("the root shell does not start: {e}"));
                     }
                     self.root_failed = true;
                     return None;
@@ -1250,14 +1248,14 @@ impl Agent {
         match result {
             Ok(output) => {
                 if self.root_failed {
-                    log("shell-ul root funcționează din nou");
+                    log("the root shell works again");
                 }
                 self.root_failed = false;
                 Some(output)
             }
             Err(e) => {
                 if !self.root_failed {
-                    log(&format!("shell-ul root a eșuat: {e}"));
+                    log(&format!("the root shell failed: {e}"));
                 }
                 self.root_failed = true;
                 self.root = None;
@@ -1314,7 +1312,7 @@ impl Agent {
                 });
                 let bytes = serde_json::to_vec_pretty(&payload).unwrap_or_default();
                 if let Err(e) = write_atomic(&path, &bytes) {
-                    log(&format!("starea IPv6 nu a putut fi salvată: {e}"));
+                    log(&format!("the IPv6 state could not be saved: {e}"));
                 }
             }
         }
@@ -1412,25 +1410,25 @@ impl Agent {
 
     async fn apply_charge_limit(&mut self, driver: &str, limit: i64) -> Result<(), String> {
         if ![80, 85, 100].contains(&limit) {
-            return Err("Sunt permise numai limitele 80, 85 și 100%.".into());
+            return Err("Only the limits 80, 85 and 100% are allowed.".into());
         }
         let path = match driver {
             "standard" => "/sys/class/power_supply/battery/charge_control_end_threshold",
             "samsung" => "/sys/class/power_supply/battery/batt_full_capacity",
-            _ => return Err("Driverul limitei de încărcare nu este acceptat.".into()),
+            _ => return Err("The charge limit driver is not supported.".into()),
         };
         let script = format!("test -e {path} && printf '%s\\n' {limit} > {path} && cat {path}");
         let output = self
             .root_run(&script, Duration::from_secs(6))
             .await
-            .ok_or("Comanda root pentru limita de încărcare a eșuat.")?;
+            .ok_or("The root command for the charge limit failed.")?;
         let applied: i64 = output
             .lines()
             .last()
             .and_then(|l| l.trim().parse().ok())
-            .ok_or("Kernelul nu a confirmat noua limită de încărcare.")?;
+            .ok_or("The kernel did not confirm the new charge limit.")?;
         if applied != limit {
-            return Err(format!("Kernelul a raportat limita {applied}%, nu {limit}%."));
+            return Err(format!("The kernel reported a limit of {applied}%, not {limit}%."));
         }
         Ok(())
     }
@@ -1486,7 +1484,7 @@ impl Agent {
         })
         .await;
         if let Err(e) = recorded {
-            errors.push(format!("Istoricul nu a putut fi salvat: {e}"));
+            errors.push(format!("The history could not be saved: {e}"));
         }
 
         if let (Some(desired), Some((driver, current))) =
@@ -1494,7 +1492,7 @@ impl Agent {
         {
             if current != desired {
                 match self.apply_charge_limit(driver, desired).await {
-                    Ok(()) => actions.push(format!("limită încărcare {desired}%")),
+                    Ok(()) => actions.push(format!("charge limit {desired}%")),
                     Err(e) => errors.push(e),
                 }
             }
@@ -1502,8 +1500,8 @@ impl Agent {
 
         let message: &str;
         if !policy.enabled {
-            actions.extend(self.recover().await.into_iter().map(|s| format!("repornit {s}")));
-            message = "Protecția automată este dezactivată.";
+            actions.extend(self.recover().await.into_iter().map(|s| format!("restarted {s}")));
+            message = "Automatic protection is disabled.";
             level = "disabled";
         } else if matches!(level, "warning" | "critical") {
             let mut targets = Vec::new();
@@ -1521,31 +1519,31 @@ impl Agent {
                     continue;
                 }
                 if self.suspend(service).await {
-                    actions.push(format!("oprit {service}"));
+                    actions.push(format!("stopped {service}"));
                 } else {
-                    errors.push(format!("{service} nu a putut fi suspendat"));
+                    errors.push(format!("{service} could not be suspended"));
                 }
             }
             message = if level == "critical" {
-                "Temperatură critică: sarcinile grele au fost suspendate."
+                "Critical temperature: the heavy workloads were suspended."
             } else {
-                "Telefon cald: AI și descărcările grele sunt suspendate."
+                "Warm phone: AI and heavy downloads are suspended."
             };
         } else if level == "normal"
             && temperatures_recovered(&policy, &snapshot.battery, &snapshot.thermal)
         {
             let recovered = self.recover().await;
             message = if recovered.is_empty() {
-                "Temperaturile sunt în limite normale."
+                "Temperatures are within normal limits."
             } else {
-                "Temperaturile au revenit la normal; serviciile suspendate au fost repornite."
+                "Temperatures are back to normal; the suspended services were restarted."
             };
-            actions.extend(recovered.into_iter().map(|s| format!("repornit {s}")));
+            actions.extend(recovered.into_iter().map(|s| format!("restarted {s}")));
         } else if level == "normal" {
             level = "recovering";
-            message = "Telefonul se răcește; serviciile rămân suspendate.";
+            message = "The phone is cooling down; the services stay suspended.";
         } else {
-            message = "Datele termice sunt momentan indisponibile; serviciile nu sunt modificate.";
+            message = "Thermal data is currently unavailable; the services are not changed.";
         }
 
         let input = AlertInput {
@@ -1574,9 +1572,9 @@ impl Agent {
         })
         .await;
         match alerts {
-            Ok(events) if !events.is_empty() => log(&format!("alerte: {events:?}")),
+            Ok(events) if !events.is_empty() => log(&format!("alerts: {events:?}")),
             Ok(_) => {}
-            Err(e) => errors.push(format!("Alertele nu au putut fi evaluate: {e}")),
+            Err(e) => errors.push(format!("The alerts could not be evaluated: {e}")),
         }
 
         let state = json!({
@@ -1589,18 +1587,18 @@ impl Agent {
         let mut bytes = serde_json::to_vec_pretty(&state).unwrap_or_default();
         bytes.push(b'\n');
         if let Err(e) = write_atomic(&self.runtime("thermal-guardian.json"), &bytes) {
-            log(&format!("starea termică nu a putut fi salvată: {e}"));
+            log(&format!("the thermal state could not be saved: {e}"));
         }
         if snapshot.root_ok {
             let stamp = format!("{}\n", now.timestamp());
             for name in ["rust-agent.heartbeat", "cloud-watchdog-last-sample"] {
                 if let Err(e) = write_private(&self.runtime(name), stamp.as_bytes()) {
-                    log(&format!("{name} nu a putut fi scris: {e}"));
+                    log(&format!("{name} could not be written: {e}"));
                 }
             }
         }
         if !actions.is_empty() || !errors.is_empty() {
-            log(&format!("nivel {level}; acțiuni {actions:?}; erori {errors:?}"));
+            log(&format!("level {level}; actions {actions:?}; errors {errors:?}"));
         }
 
         // Rotirea jurnalelor, o dată pe oră (primul ciclu după pornire inclus).
@@ -1608,7 +1606,7 @@ impl Agent {
             let directory = self.data.join("logs");
             if let Ok(rotated) = tokio::task::spawn_blocking(move || crate::logs::rotate(&directory)).await {
                 if !rotated.is_empty() {
-                    log(&format!("jurnale rotite: {rotated:?}"));
+                    log(&format!("rotated logs: {rotated:?}"));
                 }
             }
         }
@@ -1667,7 +1665,7 @@ impl Agent {
             }
             .await;
             if finished != Some(true) {
-                log("verificarea paginilor urmărite a eșuat; vezi logs/web-watchers.log");
+                log("checking the watched pages failed; see logs/web-watchers.log");
             }
             let _ = std::fs::remove_dir(&lock);
         });
@@ -1679,7 +1677,7 @@ impl Agent {
 pub async fn run(data: PathBuf, project: PathBuf) {
     let mut agent = Agent::new(data, project);
     sleep(Duration::from_secs(5)).await;
-    log("pornit; verificare la fiecare 60 s");
+    log("started; checking every 60 s");
     let mut ticker = interval(INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -1891,13 +1889,12 @@ mod tests {
         assert_eq!(c[0].key, "network:ipv6-dns-stale");
         assert_eq!(
             c[0].message,
-            "Routerul anunță DNS IPv6 2a0a:aaaa:2:5800:1211:22ff:fe33:4455, dar A70 are acum \
-             2a0a:aaaa:1:fd00:1211:22ff:fe33:4455. Actualizează DNS primar în router, la Avansat → IPv6."
+            "The router announces IPv6 DNS 2a0a:aaaa:2:5800:1211:22ff:fe33:4455, but the A70 now has 2a0a:aaaa:1:fd00:1211:22ff:fe33:4455. Update the primary DNS in the router, under Advanced → IPv6."
         );
         let missing = network("inet6 fe80::1211:22ff:fe33:4455/64 scope link\n", &[], Some("2a0a:aaaa:1:fd00::1"));
         let c = ipv6_conditions(&missing);
         assert_eq!(c[0].key, "network:ipv6-missing");
-        assert!(c[0].message.starts_with("wlan0 nu mai are adresă IPv6 globală (ultima: 2a0a:aaaa:1:fd00::1)."));
+        assert!(c[0].message.starts_with("wlan0 no longer has a global IPv6 address (last: 2a0a:aaaa:1:fd00::1)."));
         assert!(!is_global(&"fd7a:115c:a1e0::10".parse().unwrap()));
         assert!(!is_global(&"2001:db8::1".parse().unwrap()));
     }
@@ -1951,12 +1948,12 @@ mod tests {
         let keys: Vec<_> = c.iter().map(|c| c.key.as_str()).collect();
         assert_eq!(keys, ["service:aria2", "battery:low", "charger:unplugged", "thermal:high", "storage:full"]);
         assert_eq!(c[1].severity, "critical");
-        assert_eq!(c[1].message, "Nivelul bateriei este 9%.");
+        assert_eq!(c[1].message, "The battery level is 9%.");
         assert_eq!(
             c[3].message,
-            "Telefonul-server a depășit pragul termic configurat. Temperatura maximă citită este 44.0 °C."
+            "The server phone exceeded the configured thermal threshold. The highest temperature read is 44.0 °C."
         );
-        assert_eq!(c[4].message, "Stocarea este ocupată în proporție de 97.5%.");
+        assert_eq!(c[4].message, "Storage usage is 97.5%.");
         let plugged = AlertInput {
             battery: Battery { plugged: Some("PLUGGED_USB".into()), status: Some("Discharging".into()), ..Default::default() },
             ..input.clone()
@@ -1990,7 +1987,7 @@ mod tests {
         )
         .unwrap();
         let start = DateTime::parse_from_rfc3339("2026-12-16T20:00:00+00:00").unwrap().with_timezone(&Utc);
-        let hot = [condition("thermal:high", "thermal", "warning", "Temperatură ridicată", "x")];
+        let hot = [condition("thermal:high", "thermal", "warning", "High temperature", "x")];
         let at = |minutes| start + Span::minutes(minutes);
         let kinds = |events: Vec<(String, String)>| events.into_iter().map(|e| e.1).collect::<Vec<_>>();
         assert_eq!(kinds(sync_conditions(&mut db, &hot, 30, at(0), None).unwrap()), ["triggered"]);
@@ -2005,7 +2002,7 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .unwrap();
-        assert_eq!((title.as_str(), severity.as_str(), active), ("Rezolvat: Temperatură ridicată", "info", 0));
+        assert_eq!((title.as_str(), severity.as_str(), active), ("Resolved: High temperature", "info", 0));
         let first_seen: String = db
             .query_row("SELECT first_seen_at FROM system_alert_states", [], |r| r.get(0))
             .unwrap();

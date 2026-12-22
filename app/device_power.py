@@ -95,13 +95,13 @@ CHARGE_LIMIT_PATHS = {
 }
 ALLOWED_CHARGE_LIMITS = {80, 85, 100}
 THERMAL_STATUS_LABELS = {
-    0: "Fără limitare",
-    1: "Limitare ușoară",
-    2: "Limitare moderată",
-    3: "Limitare severă",
-    4: "Limitare critică",
-    5: "Urgență termică",
-    6: "Oprire termică",
+    0: "No throttling",
+    1: "Light throttling",
+    2: "Moderate throttling",
+    3: "Severe throttling",
+    4: "Critical throttling",
+    5: "Thermal emergency",
+    6: "Thermal shutdown",
 }
 
 
@@ -117,12 +117,12 @@ def is_termux_environment():
 
 def run_root_shell(command, timeout=ROOT_TIMEOUT_SECONDS):
     if not is_termux_environment():
-        raise DevicePowerError("Comanda root este disponibilă numai în Termux.")
+        raise DevicePowerError("The root command is available only in Termux.")
 
     su_command = shutil.which("su")
 
     if not su_command:
-        raise DevicePowerError("Comanda su nu este disponibilă.")
+        raise DevicePowerError("The su command is not available.")
 
     try:
         result = subprocess.run(
@@ -133,10 +133,10 @@ def run_root_shell(command, timeout=ROOT_TIMEOUT_SECONDS):
             timeout=timeout,
         )
     except (OSError, subprocess.SubprocessError) as error:
-        raise DevicePowerError("Comanda root nu a putut fi executată.") from error
+        raise DevicePowerError("The root command could not be executed.") from error
 
     if result.returncode != 0:
-        raise DevicePowerError("Accesul root a fost refuzat sau a eșuat.")
+        raise DevicePowerError("Root access was denied or failed.")
 
     return result.stdout
 
@@ -319,7 +319,7 @@ def collect_battery_health(root_output=None, root_available=None):
         "driver": None,
         "current_limit_percent": None,
         "allowed_limits": sorted(ALLOWED_CHARGE_LIMITS),
-        "note": "Kernelul nu expune o limită de încărcare compatibilă.",
+        "note": "The kernel does not expose a compatible charge limit.",
     }
 
     for driver in ("standard", "samsung"):
@@ -334,9 +334,9 @@ def collect_battery_health(root_output=None, root_available=None):
             "current_limit_percent": int(raw_limit),
             "allowed_limits": sorted(ALLOWED_CHARGE_LIMITS),
             "note": (
-                "Limită standard raportată de kernel."
+                "Standard limit reported by the kernel."
                 if driver == "standard"
-                else "Limită raportată de driverul Samsung."
+                else "Limit reported by the Samsung driver."
             ),
         }
         break
@@ -459,7 +459,7 @@ def collect_thermal_status(
         "severity": severity,
         "severity_label": THERMAL_STATUS_LABELS.get(
             severity,
-            "Necunoscut" if severity is not None else "Indisponibil",
+            "Unknown" if severity is not None else "Unavailable",
         ),
         "battery_temperature_c": battery_temperature,
         "cpu_temperature_c": cpu_temperature,
@@ -477,15 +477,15 @@ def apply_charge_limit(driver, limit_percent):
     try:
         limit_percent = int(limit_percent)
     except (TypeError, ValueError) as error:
-        raise DevicePowerError("Limita de încărcare este invalidă.") from error
+        raise DevicePowerError("The charge limit is invalid.") from error
 
     if limit_percent not in ALLOWED_CHARGE_LIMITS:
-        raise DevicePowerError("Sunt permise numai limitele 80, 85 și 100%.")
+        raise DevicePowerError("Only the limits 80, 85 and 100% are allowed.")
 
     path = CHARGE_LIMIT_PATHS.get(driver)
 
     if path is None:
-        raise DevicePowerError("Driverul limitei de încărcare nu este acceptat.")
+        raise DevicePowerError("The charge limit driver is not supported.")
 
     command = (
         f"test -e {path} && printf '%s\\n' {limit_percent} > {path} "
@@ -497,12 +497,12 @@ def apply_charge_limit(driver, limit_percent):
         applied_value = int(output.strip().splitlines()[-1])
     except (IndexError, ValueError) as error:
         raise DevicePowerError(
-            "Kernelul nu a confirmat noua limită de încărcare."
+            "The kernel did not confirm the new charge limit."
         ) from error
 
     if applied_value != limit_percent:
         raise DevicePowerError(
-            f"Kernelul a raportat limita {applied_value}%, nu {limit_percent}%."
+            f"The kernel reported a limit of {applied_value}%, not {limit_percent}%."
         )
 
     return applied_value

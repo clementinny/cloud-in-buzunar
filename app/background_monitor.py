@@ -94,8 +94,8 @@ def build_android_cpu_snapshot(text, requested):
             "available": False,
             "processes": [],
             "note": (
-                "Lista completă Android este colectată numai la "
-                "actualizarea manuală a panoului."
+                "The full Android list is collected only when "
+                "the panel is refreshed manually."
             ),
         }
 
@@ -104,9 +104,9 @@ def build_android_cpu_snapshot(text, requested):
         "available": bool(processes),
         "processes": processes[:50],
         "note": (
-            "Raport Android obținut în aceeași sesiune root cu CPU și GPU."
+            "Android report obtained in the same root session as CPU and GPU."
             if processes
-            else "Android nu a raportat momentan procese cu activitate CPU."
+            else "Android currently reported no processes with CPU activity."
         ),
     }
 

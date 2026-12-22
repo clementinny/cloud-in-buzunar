@@ -136,18 +136,18 @@ let alertsRefreshInProgress = false;
 let latestProcesses = [];
 
 const stateLabels = {
-    healthy: "Funcționează",
-    warning: "Atenție",
-    critical: "Critic",
+    healthy: "Working",
+    warning: "Warning",
+    critical: "Critical",
     offline: "Offline",
-    idle: "Oprit intenționat",
-    unavailable: "Indisponibil",
+    idle: "Stopped on purpose",
+    unavailable: "Unavailable",
 };
 
 const overallTitles = {
-    healthy: "Sistem funcțional",
-    warning: "Atenție necesară",
-    critical: "Intervenție necesară",
+    healthy: "System operational",
+    warning: "Attention needed",
+    critical: "Action required",
 };
 
 async function readJsonResponse(response) {
@@ -162,7 +162,7 @@ async function readJsonResponse(response) {
     if (!response.ok) {
         throw new Error(
             payload.error ||
-            `Verificarea a eșuat: HTTP ${response.status}`,
+            `The check failed: HTTP ${response.status}`,
         );
     }
 
@@ -220,13 +220,13 @@ function renderStatus(payload) {
 
     overallIndicator.className = `status-indicator is-${overall}`;
     overallTitle.textContent =
-        overallTitles[overall] || "Stare necunoscută";
+        overallTitles[overall] || "Unknown status";
     overallSummary.textContent = payload.summary || "—";
 
     const generatedAt = new Date(payload.generated_at);
     lastUpdated.textContent = Number.isNaN(generatedAt.getTime())
-        ? "Actualizat acum"
-        : `Actualizat la ${generatedAt.toLocaleTimeString("ro-RO", {
+        ? "Updated just now"
+        : `Updated at ${generatedAt.toLocaleTimeString("en-GB", {
             hour: "2-digit",
             minute: "2-digit",
             second: "2-digit",
@@ -244,7 +244,7 @@ async function loadSystemStatus() {
 
     refreshInProgress = true;
     refreshButton.disabled = true;
-    refreshButton.textContent = "Se verifică...";
+    refreshButton.textContent = "Checking...";
     statusError.hidden = true;
 
     try {
@@ -262,7 +262,7 @@ async function loadSystemStatus() {
     } finally {
         refreshInProgress = false;
         refreshButton.disabled = false;
-        refreshButton.textContent = "Reîncarcă";
+        refreshButton.textContent = "Refresh";
     }
 }
 
@@ -270,7 +270,7 @@ function formatBytes(byteCount) {
     const bytes = Number(byteCount);
 
     if (!Number.isFinite(bytes) || bytes < 0) {
-        return "Dimensiune necunoscută";
+        return "Unknown size";
     }
 
     if (bytes < 1024) {
@@ -293,10 +293,10 @@ function formatBackupDate(dateValue) {
     const date = new Date(dateValue);
 
     if (Number.isNaN(date.getTime())) {
-        return "Dată necunoscută";
+        return "Unknown date";
     }
 
-    return date.toLocaleString("ro-RO", {
+    return date.toLocaleString("en-GB", {
         dateStyle: "medium",
         timeStyle: "medium",
     });
@@ -309,7 +309,7 @@ function formatDuration(secondsValue) {
     const minutes = Math.floor((seconds % 3600) / 60);
 
     if (days > 0) {
-        return `${days}z ${hours}h`;
+        return `${days}d ${hours}h`;
     }
 
     if (hours > 0) {
@@ -327,7 +327,7 @@ function formatFrequency(hertz) {
     const value = Number(hertz);
 
     if (!Number.isFinite(value) || value <= 0) {
-        return "Frecvență indisponibilă";
+        return "Frequency unavailable";
     }
 
     return value >= 1_000_000_000
@@ -338,8 +338,8 @@ function formatFrequency(hertz) {
 function formatGpuDetail(gpu) {
     const current = formatFrequency(gpu.current_frequency_hz);
     const maximum = formatFrequency(gpu.maximum_frequency_hz);
-    const hasCurrent = current !== "Frecvență indisponibilă";
-    const hasMaximum = maximum !== "Frecvență indisponibilă";
+    const hasCurrent = current !== "Frequency unavailable";
+    const hasMaximum = maximum !== "Frequency unavailable";
 
     if (hasCurrent && hasMaximum) {
         return `${current} / max ${maximum}${gpu.source === "root" ? " · root" : ""}`;
@@ -349,7 +349,7 @@ function formatGpuDetail(gpu) {
         return `${current}${gpu.source === "root" ? " · root" : ""}`;
     }
 
-    return gpu.note || "Frecvență indisponibilă";
+    return gpu.note || "Frequency unavailable";
 }
 
 function createResourceCard(label, value, detail, state = "normal") {
@@ -384,7 +384,7 @@ function optionalNumber(value, digits = 1, suffix = "") {
     const number = Number(value);
     return value !== null && value !== undefined && Number.isFinite(number)
         ? `${number.toFixed(digits)}${suffix}`
-        : "Indisponibil";
+        : "Unavailable";
 }
 
 function renderPower(payload) {
@@ -396,49 +396,49 @@ function renderPower(payload) {
         battery.full_capacity_ah !== null &&
         battery.full_capacity_ah !== undefined
     )
-        ? `${optionalNumber(battery.full_capacity_ah, 2, " Ah")} actual`
-        : "Capacitate neraportată";
+        ? `${optionalNumber(battery.full_capacity_ah, 2, " Ah")} now`
+        : "Capacity not reported";
     const metrics = [
         createBatteryMetric(
-            "Încărcare",
+            "Charging",
             optionalNumber(battery.percentage, 0, "%"),
-            battery.status || "Stare necunoscută",
+            battery.status || "Unknown status",
         ),
         createBatteryMetric(
-            "Temperatură baterie",
+            "Battery temperature",
             optionalNumber(battery.temperature_c, 1, " °C"),
-            battery.health || "Sănătate necunoscută",
+            battery.health || "Unknown health",
         ),
         createBatteryMetric(
-            "Putere baterie",
+            "Battery power",
             optionalNumber(battery.power_w, 2, " W"),
             `${optionalNumber(battery.voltage_v, 3, " V")} · ` +
             `${optionalNumber(battery.current_a, 3, " A")}`,
         ),
         createBatteryMetric(
-            "Sănătate estimată",
+            "Estimated health",
             optionalNumber(battery.health_percent, 1, "%"),
             capacityDetail,
         ),
         createBatteryMetric(
-            "Cicluri",
+            "Cycles",
             optionalNumber(battery.cycle_count, 0),
-            battery.technology || "Neraportat",
+            battery.technology || "Not reported",
         ),
         createBatteryMetric(
-            "CPU termic",
+            "CPU thermal",
             optionalNumber(thermal.cpu_temperature_c, 1, " °C"),
-            thermal.severity_label || "Nivel indisponibil",
+            thermal.severity_label || "Level unavailable",
         ),
         createBatteryMetric(
-            "GPU termic",
+            "GPU thermal",
             optionalNumber(thermal.gpu_temperature_c, 1, " °C"),
-            "Senzor driver",
+            "Driver sensor",
         ),
         createBatteryMetric(
-            "Carcasă",
+            "Case",
             optionalNumber(thermal.skin_temperature_c, 1, " °C"),
-            "Senzor skin",
+            "Skin sensor",
         ),
     ];
     batteryMetrics.replaceChildren(...metrics);
@@ -446,15 +446,15 @@ function renderPower(payload) {
     const level = guardian.level || "unknown";
     guardianState.className = `guardian-state is-${level}`;
     guardianTitle.textContent = {
-        normal: "Protecție activă · normal",
-        warning: "Protecție activă · avertizare",
-        critical: "Protecție activă · critic",
-        recovering: "Telefonul se răcește",
-        disabled: "Protecție dezactivată",
-        unknown: "Date termice indisponibile",
-    }[level] || "Guardian în așteptare";
+        normal: "Protection active · normal",
+        warning: "Protection active · warning",
+        critical: "Protection active · critical",
+        recovering: "The phone is cooling down",
+        disabled: "Protection disabled",
+        unknown: "Thermal data unavailable",
+    }[level] || "Guardian waiting";
     const guardianDetails = [
-        guardian.message || "Nu există încă o citire.",
+        guardian.message || "There is no reading yet.",
     ];
     const suspendedServices = Array.isArray(guardian.suspended_services)
         ? guardian.suspended_services
@@ -462,12 +462,12 @@ function renderPower(payload) {
 
     if (suspendedServices.length > 0) {
         guardianDetails.push(
-            `Suspendate: ${suspendedServices.join(", ")}.`,
+            `Suspended: ${suspendedServices.join(", ")}.`,
         );
     }
 
     if (guardian.last_error) {
-        guardianDetails.push(`Eroare: ${guardian.last_error}`);
+        guardianDetails.push(`Error: ${guardian.last_error}`);
     }
 
     guardianDetail.textContent = guardianDetails.join(" ");
@@ -489,7 +489,7 @@ function renderPower(payload) {
 
     if (sensors.length === 0) {
         const item = document.createElement("span");
-        item.textContent = "Android nu a expus senzori termici.";
+        item.textContent = "Android exposed no thermal sensors.";
         thermalSensors.append(item);
     }
 
@@ -501,9 +501,9 @@ function renderPower(payload) {
         ? chargeControl.allowed_limits.map(Number)
         : [];
     chargeLimitNote.textContent = [
-        chargeControl.note || "Suport indisponibil.",
+        chargeControl.note || "Support unavailable.",
         Number.isFinite(currentLimit)
-            ? `Limita curentă: ${currentLimit}%.`
+            ? `Current limit: ${currentLimit}%.`
             : "",
     ].filter(Boolean).join(" ");
 
@@ -581,8 +581,8 @@ function drawHistoryChart(svg, metrics, series, minimum, maximum, suffix) {
 
     const startLabel = svgElement("text", { x: left, y: 232, class: "chart-axis-label" });
     const endLabel = svgElement("text", { x: right, y: 232, class: "chart-axis-label", "text-anchor": "end" });
-    startLabel.textContent = new Date(firstTime).toLocaleString("ro-RO", { hour: "2-digit", minute: "2-digit" });
-    endLabel.textContent = new Date(lastTime).toLocaleString("ro-RO", { hour: "2-digit", minute: "2-digit" });
+    startLabel.textContent = new Date(firstTime).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    endLabel.textContent = new Date(lastTime).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" });
     svg.append(startLabel, endLabel);
 }
 
@@ -634,7 +634,7 @@ async function loadPowerCenter() {
 
     powerRefreshInProgress = true;
     refreshPowerButton.disabled = true;
-    refreshPowerButton.textContent = "Se măsoară...";
+    refreshPowerButton.textContent = "Measuring...";
     powerError.hidden = true;
 
     try {
@@ -652,7 +652,7 @@ async function loadPowerCenter() {
     } finally {
         powerRefreshInProgress = false;
         refreshPowerButton.disabled = false;
-        refreshPowerButton.textContent = "Actualizează temperaturile";
+        refreshPowerButton.textContent = "Refresh temperatures";
     }
 }
 
@@ -689,7 +689,7 @@ async function saveThermalPolicy(event) {
 async function applyChargeLimit() {
     const limit = Number(chargeLimitSelect.value);
 
-    if (!window.confirm(`Setezi limita de încărcare la ${limit}%?`)) {
+    if (!window.confirm(`Set the charge limit to ${limit}%?`)) {
         return;
     }
 
@@ -750,34 +750,34 @@ function renderResourceSummary(payload) {
     const cpuIsEstimate = cpu.source === "termux_estimate";
     const cards = [
         createResourceCard(
-            cpuIsEstimate ? "CPU Termux estimat" : "CPU total",
-            cpu.available ? `${cpuPercent.toFixed(1)}%` : "Indisponibil",
+            cpuIsEstimate ? "Estimated Termux CPU" : "Total CPU",
+            cpu.available ? `${cpuPercent.toFixed(1)}%` : "Unavailable",
             cpu.available
-                ? `${cpu.logical_cores || "?"} nuclee · ${cpu.note || ""}`
-                : (cpu.note || "Android nu a expus utilizarea"),
+                ? `${cpu.logical_cores || "?"} cores · ${cpu.note || ""}`
+                : (cpu.note || "Android did not expose the usage"),
             usageState(cpuPercent),
         ),
         createResourceCard(
             "RAM",
-            memory.available ? `${memoryPercent.toFixed(1)}%` : "Indisponibil",
+            memory.available ? `${memoryPercent.toFixed(1)}%` : "Unavailable",
             memory.available
-                ? `${formatBytes(memory.used_bytes)} din ` +
+                ? `${formatBytes(memory.used_bytes)} of ` +
                   `${formatBytes(memory.total_bytes)}`
-                : "Android nu a expus memoria",
+                : "Android did not expose the memory",
             usageState(memoryPercent),
         ),
         createResourceCard(
-            "Stocare",
+            "Storage",
             storage.available
                 ? `${storagePercent.toFixed(1)}%`
-                : "Indisponibil",
+                : "Unavailable",
             storage.available
-                ? `${formatBytes(storage.free_bytes)} liberi`
-                : "Spațiul nu poate fi citit",
+                ? `${formatBytes(storage.free_bytes)} free`
+                : "The storage could not be read",
             usageState(storagePercent, 85, 95),
         ),
         createResourceCard(
-            "Rețea acum",
+            "Network now",
             `↓ ${formatBytes(networkDown)}/s`,
             `↑ ${formatBytes(networkUp)}/s · LAN + internet`,
         ),
@@ -785,18 +785,18 @@ function renderResourceSummary(payload) {
             "GPU",
             gpuHasUsage
                 ? `${gpuPercent.toFixed(1)}%`
-                : "Utilizare indisponibilă",
+                : "Usage unavailable",
             gpu.available
                 ? formatGpuDetail(gpu)
-                : (gpu.note || "Restricționat de Android"),
+                : (gpu.note || "Restricted by Android"),
             gpuHasUsage ? usageState(gpuPercent) : "unknown",
         ),
         createResourceCard(
-            "Temperatură",
+            "Temperature",
             temperature.available && Number.isFinite(temperatureCelsius)
                 ? `${temperatureCelsius.toFixed(1)} °C`
-                : "Indisponibil",
-            temperature.health || "Temperatura bateriei",
+                : "Unavailable",
+            temperature.health || "Battery temperature",
             temperatureCelsius >= 45
                 ? "critical"
                 : temperatureCelsius >= 40
@@ -816,7 +816,7 @@ function sortedProcesses() {
     } else if (processSort.value === "name") {
         processes.sort((left, right) => left.name.localeCompare(
             right.name,
-            "ro",
+            "en",
         ));
     } else {
         processes.sort((left, right) => (
@@ -879,8 +879,8 @@ function renderAndroidProcesses(androidCpu) {
     androidProcessListEmpty.hidden = processes.length !== 0;
     androidProcessNote.textContent = androidCpu.note || (
         androidCpu.available
-            ? "Procese raportate de Android prin root."
-            : "Lista completă nu este disponibilă."
+            ? "Processes reported by Android through root."
+            : "The full list is not available."
     );
 }
 
@@ -888,7 +888,7 @@ async function setManagedService(service, enabled) {
     if (
         !enabled &&
         !window.confirm(
-            `Oprești ${service.name}? ${service.impact}`,
+            `Stop ${service.name}? ${service.impact}`,
         )
     ) {
         return;
@@ -938,10 +938,10 @@ function renderManagedServices(services) {
         detail.textContent = service.impact;
         state.className = service.running ? "is-running" : "is-stopped";
         state.textContent = service.running
-            ? (service.enabled ? "Pornit" : "Pornit manual")
-            : (service.enabled ? "Așteaptă repornirea" : "Oprit");
+            ? (service.enabled ? "On" : "Started manually")
+            : (service.enabled ? "Waiting to restart" : "Off");
         button.type = "button";
-        button.textContent = service.running ? "Oprește" : "Pornește";
+        button.textContent = service.running ? "Stop" : "Start";
         button.className = service.running ? "danger-button" : "";
         button.addEventListener("click", () => {
             setManagedService(service, !service.running);
@@ -972,8 +972,8 @@ function renderResources(payload) {
 
     const generatedAt = new Date(payload.generated_at);
     resourceUpdated.textContent = Number.isNaN(generatedAt.getTime())
-        ? "Actualizat acum"
-        : `Măsurat la ${generatedAt.toLocaleTimeString("ro-RO", {
+        ? "Updated just now"
+        : `Measured at ${generatedAt.toLocaleTimeString("en-GB", {
             hour: "2-digit",
             minute: "2-digit",
             second: "2-digit",
@@ -987,7 +987,7 @@ async function loadResources() {
 
     resourceRefreshInProgress = true;
     refreshResourcesButton.disabled = true;
-    refreshResourcesButton.textContent = "Se măsoară...";
+    refreshResourcesButton.textContent = "Measuring...";
     resourceError.hidden = true;
 
     try {
@@ -1002,7 +1002,7 @@ async function loadResources() {
     } finally {
         resourceRefreshInProgress = false;
         refreshResourcesButton.disabled = false;
-        refreshResourcesButton.textContent = "Actualizează";
+        refreshResourcesButton.textContent = "Update";
     }
 }
 
@@ -1063,15 +1063,15 @@ function createBackupRow(backup) {
     properties.className = "backup-properties";
 
     const propertyLabels = [
-        backup.checksum_available ? "SHA-256 disponibil" : "SHA-256 lipsește",
-        backup.uploads_included === true ? "Seifuri incluse" : "Fără seifuri",
+        backup.checksum_available ? "SHA-256 available" : "SHA-256 missing",
+        backup.uploads_included === true ? "Vaults included" : "No vaults",
         backup.message_encryption_key_included === true
-            ? "Cheia mesajelor inclusă"
-            : "Fără cheia mesajelor",
+            ? "Message key included"
+            : "No message key",
     ];
 
     if (backup.manifest_invalid) {
-        propertyLabels.push("Manifest invalid");
+        propertyLabels.push("Invalid manifest");
     }
 
     for (const labelText of propertyLabels) {
@@ -1087,16 +1087,16 @@ function createBackupRow(backup) {
 
     const verifyButton = document.createElement("button");
     verifyButton.type = "button";
-    verifyButton.textContent = "Verifică";
+    verifyButton.textContent = "Verify";
     verifyButton.addEventListener("click", async () => {
         setBackupActionsDisabled(true);
-        showBackupActionStatus(`Se verifică ${backup.name}...`);
+        showBackupActionStatus(`Checking ${backup.name}...`);
 
         try {
             const payload = await requestBackupAction(backup.name, "verify");
             const shortChecksum = payload.backup.sha256.slice(0, 12);
             showBackupActionStatus(
-                `Backup valid. SHA-256 începe cu ${shortChecksum}.`,
+                `Valid backup. SHA-256 starts with ${shortChecksum}.`,
             );
         } catch (error) {
             showBackupActionStatus(error.message, true);
@@ -1108,11 +1108,11 @@ function createBackupRow(backup) {
     const restoreButton = document.createElement("button");
     restoreButton.type = "button";
     restoreButton.className = "danger-button";
-    restoreButton.textContent = "Restaurează";
+    restoreButton.textContent = "Restore";
     restoreButton.addEventListener("click", async () => {
         const confirmation = window.prompt(
-            "Restaurarea înlocuiește datele curente. " +
-            "Scrie exact numele backupului pentru a continua:\n\n" +
+            "Restoring replaces the current data. " +
+            "Type the exact name of the backup to continue:\n\n" +
             backup.name,
         );
 
@@ -1122,7 +1122,7 @@ function createBackupRow(backup) {
 
         if (confirmation !== backup.name) {
             showBackupActionStatus(
-                "Numele introdus nu corespunde. Restaurarea a fost anulată.",
+                "The name you typed does not match. Restoring was cancelled.",
                 true,
             );
             return;
@@ -1130,7 +1130,7 @@ function createBackupRow(backup) {
 
         setBackupActionsDisabled(true);
         showBackupActionStatus(
-            "Se verifică arhiva și se creează backupul de siguranță...",
+            "Verifying the archive and creating the safety backup...",
         );
 
         try {
@@ -1140,8 +1140,8 @@ function createBackupRow(backup) {
                 confirmation,
             );
             showBackupActionStatus(
-                `Restaurare reușită. Backup de siguranță: ` +
-                `${payload.safety_backup}. Serverul se reîncarcă...`,
+                `Restored successfully. Safety backup: ` +
+                `${payload.safety_backup}. The server is reloading...`,
             );
             window.setTimeout(() => window.location.reload(), 3500);
         } catch (error) {
@@ -1163,7 +1163,7 @@ async function loadBackups() {
 
     backupRefreshInProgress = true;
     refreshBackupsButton.disabled = true;
-    refreshBackupsButton.textContent = "Se încarcă...";
+    refreshBackupsButton.textContent = "Loading...";
 
     try {
         const response = await fetch("/api/admin/backups", {
@@ -1184,7 +1184,7 @@ async function loadBackups() {
     } finally {
         backupRefreshInProgress = false;
         refreshBackupsButton.disabled = false;
-        refreshBackupsButton.textContent = "Reîncarcă lista";
+        refreshBackupsButton.textContent = "Refresh list";
     }
 }
 
@@ -1218,7 +1218,7 @@ function createMigrationRow(migration) {
         formatBytes(migration.size_bytes),
         migration.sha256
             ? `SHA-256: ${migration.sha256.slice(0, 12)}…`
-            : "Checksum lipsă",
+            : "Checksum missing",
     ].join(" · ");
     information.append(name, metadata);
 
@@ -1228,14 +1228,14 @@ function createMigrationRow(migration) {
     const download = document.createElement("a");
     download.className = "migration-download-link";
     download.href = `/api/admin/migrations/${encodedName}/download`;
-    download.textContent = "Descarcă";
+    download.textContent = "Download";
     const checksum = document.createElement("a");
     checksum.className = "migration-download-link";
     checksum.href = `/api/admin/migrations/${encodedName}/checksum`;
     checksum.textContent = "SHA-256";
     const restore = document.createElement("button");
     restore.type = "button";
-    restore.textContent = "Restaurează";
+    restore.textContent = "Restore";
     restore.addEventListener("click", () => stageMigrationRestore(migration));
     actions.append(download, checksum, restore);
     row.append(information, actions);
@@ -1269,8 +1269,8 @@ async function loadMigrations() {
 
 async function createMigration() {
     createMigrationButton.disabled = true;
-    createMigrationButton.textContent = "Se creează...";
-    showMigrationStatus("Se creează și se verifică arhiva portabilă...");
+    createMigrationButton.textContent = "Creating...";
+    showMigrationStatus("Creating and verifying the portable archive...");
 
     try {
         const response = await fetch("/api/admin/migrations", {
@@ -1287,21 +1287,21 @@ async function createMigration() {
         });
         const payload = await readJsonResponse(response);
         showMigrationStatus(
-            `Arhiva ${payload.migration.name} a fost creată și verificată.`,
+            `Archive ${payload.migration.name} was created and verified.`,
         );
         await loadMigrations();
     } catch (error) {
         showMigrationStatus(error.message, true);
     } finally {
         createMigrationButton.disabled = false;
-        createMigrationButton.textContent = "Creează arhiva";
+        createMigrationButton.textContent = "Create archive";
     }
 }
 
 async function uploadMigration() {
     const archive = migrationImportFile.files[0];
     if (!archive) {
-        showMigrationStatus("Selectează mai întâi arhiva portabilă.", true);
+        showMigrationStatus("Select the portable archive first.", true);
         return;
     }
 
@@ -1313,9 +1313,9 @@ async function uploadMigration() {
     }
 
     uploadMigrationButton.disabled = true;
-    uploadMigrationButton.textContent = "Se încarcă...";
+    uploadMigrationButton.textContent = "Loading...";
     showMigrationStatus(
-        "Arhiva se încarcă și este verificată integral. Nu închide pagina.",
+        "The archive is being uploaded and fully verified. Do not close the page.",
     );
     try {
         const response = await fetch("/api/admin/migrations/imports", {
@@ -1325,7 +1325,7 @@ async function uploadMigration() {
         });
         const payload = await readJsonResponse(response);
         showMigrationStatus(
-            `Arhiva ${payload.migration.name} este validă. Confirmă restaurarea mai jos.`,
+            `Archive ${payload.migration.name} is valid. Confirm the restore below.`,
         );
         stageMigrationRestore(payload.migration);
         await loadMigrations();
@@ -1333,31 +1333,31 @@ async function uploadMigration() {
         showMigrationStatus(error.message, true);
     } finally {
         uploadMigrationButton.disabled = false;
-        uploadMigrationButton.textContent = "Încarcă și verifică";
+        uploadMigrationButton.textContent = "Upload and verify";
     }
 }
 
 async function restoreMigration() {
     if (!selectedMigrationName) {
-        showMigrationStatus("Alege mai întâi arhiva de restaurat.", true);
+        showMigrationStatus("Choose the archive to restore first.", true);
         return;
     }
     const confirmation = migrationRestoreConfirmation.value.trim();
     if (confirmation !== selectedMigrationName) {
-        showMigrationStatus("Numele introdus nu corespunde exact arhivei.", true);
+        showMigrationStatus("The name you typed does not match the archive exactly.", true);
         migrationRestoreConfirmation.focus();
         return;
     }
     if (!window.confirm(
-        "Datele acestui telefon vor fi înlocuite. Backupul de siguranță se creează automat. Continui?",
+        "The data on this phone will be replaced. The safety backup is created automatically. Continue?",
     )) {
         return;
     }
 
     restoreMigrationButton.disabled = true;
-    restoreMigrationButton.textContent = "Se restaurează...";
+    restoreMigrationButton.textContent = "Restoring...";
     showMigrationStatus(
-        "Se creează backupul de siguranță și se restaurează datele. Nu închide pagina.",
+        "Creating the safety backup and restoring the data. Do not close the page.",
     );
     try {
         const encodedName = encodeURIComponent(selectedMigrationName);
@@ -1374,7 +1374,7 @@ async function restoreMigration() {
         );
         await readJsonResponse(response);
         showMigrationStatus(
-            "Restaurarea s-a încheiat. Serverul repornește; pagina se va reconecta automat.",
+            "Restoring is complete. The server is restarting; the page will reconnect automatically.",
         );
         window.setTimeout(() => {
             window.location.assign("/");
@@ -1382,7 +1382,7 @@ async function restoreMigration() {
     } catch (error) {
         showMigrationStatus(error.message, true);
         restoreMigrationButton.disabled = false;
-        restoreMigrationButton.textContent = "Restaurează pe acest telefon";
+        restoreMigrationButton.textContent = "Restore on this phone";
     }
 }
 
@@ -1396,10 +1396,10 @@ function formatAlertDate(value) {
     const date = new Date(value);
 
     if (Number.isNaN(date.getTime())) {
-        return "Dată necunoscută";
+        return "Unknown date";
     }
 
-    return date.toLocaleString("ro-RO", {
+    return date.toLocaleString("en-GB", {
         dateStyle: "short",
         timeStyle: "medium",
     });
@@ -1416,14 +1416,14 @@ function createAlertRow(alert, active = false) {
     const information = document.createElement("div");
     const title = document.createElement("h4");
     const message = document.createElement("p");
-    title.textContent = alert.title || "Alertă";
+    title.textContent = alert.title || "Alert";
     message.textContent = alert.message || "—";
     information.append(title, message);
 
     const time = document.createElement("time");
     time.dateTime = active ? alert.first_seen_at : alert.created_at;
     time.textContent = active
-        ? `Activă din ${formatAlertDate(alert.first_seen_at)}`
+        ? `Active since ${formatAlertDate(alert.first_seen_at)}`
         : formatAlertDate(alert.created_at);
 
     row.append(indicator, information, time);
@@ -1458,8 +1458,8 @@ function renderAlerts(payload) {
         ...[...history].reverse().map((alert) => createAlertRow(alert)),
     );
     activeAlertCount.textContent = activeAlerts.length === 1
-        ? "1 problemă"
-        : `${activeAlerts.length} probleme`;
+        ? "1 problem"
+        : `${activeAlerts.length} problems`;
     activeAlertEmpty.hidden = activeAlerts.length !== 0;
     alertHistoryEmpty.hidden = history.length !== 0;
 }
@@ -1481,6 +1481,51 @@ async function loadAlerts() {
         showAlertsMessage(error.message, true);
     } finally {
         alertsRefreshInProgress = false;
+    }
+}
+
+const honeypotPanel = document.querySelector("#honeypot-panel");
+
+function createHoneypotRow(event) {
+    const details = [
+        event.username ? `username “${event.username}”` : "",
+        event.agent,
+    ].filter(Boolean).join(" · ");
+    return createAlertRow({
+        severity: event.kind === "canary" ? "critical" : "warning",
+        title: event.kind === "canary"
+            ? `${event.ip} · decoy credentials used`
+            : `${event.ip} · ${event.method} ${event.target}`,
+        message: details || event.kind,
+        created_at: event.created_at,
+    });
+}
+
+async function loadHoneypot() {
+    try {
+        const response = await fetch("/api/system/honeypot", {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+        });
+        if (!response.ok) {
+            return;
+        }
+        const data = await response.json();
+        if (!data.enabled) {
+            return;
+        }
+        document.querySelector("#honeypot-day").textContent = data.last_24_hours;
+        document.querySelector("#honeypot-week").textContent = data.last_7_days;
+        document.querySelector("#honeypot-addresses").textContent = data.addresses_7_days;
+        document.querySelector("#honeypot-sources").textContent = data.sources.length
+            ? `Most active: ${data.sources.map((s) => `${s.ip} (${s.count})`).join(", ")}`
+            : "Nobody has touched the decoys. That is good news.";
+        document.querySelector("#honeypot-events").replaceChildren(
+            ...data.events.map(createHoneypotRow),
+        );
+        honeypotPanel.hidden = false;
+    } catch (error) {
+        console.error("Honeypot:", error);
     }
 }
 
@@ -1523,7 +1568,7 @@ async function saveAlertSettings(event) {
 
 async function runAlertCheck() {
     checkAlertsButton.disabled = true;
-    checkAlertsButton.textContent = "Se verifică...";
+    checkAlertsButton.textContent = "Checking...";
     alertsMessage.hidden = true;
 
     try {
@@ -1533,14 +1578,14 @@ async function runAlertCheck() {
         });
         const payload = await readJsonResponse(response);
         showAlertsMessage(
-            `Verificare completă: ${payload.active_alerts.length} probleme active.`,
+            `Check complete: ${payload.active_alerts.length} active problems.`,
         );
         await loadAlerts();
     } catch (error) {
         showAlertsMessage(error.message, true);
     } finally {
         checkAlertsButton.disabled = false;
-        checkAlertsButton.textContent = "Verifică acum";
+        checkAlertsButton.textContent = "Check now";
     }
 }
 
@@ -1554,7 +1599,7 @@ async function sendTestAlert() {
             headers: { Accept: "application/json" },
         });
         await readJsonResponse(response);
-        showAlertsMessage("Alerta de test a fost creată.");
+        showAlertsMessage("The test alert was created.");
         await loadAlerts();
     } catch (error) {
         showAlertsMessage(error.message, true);
@@ -1584,6 +1629,12 @@ refreshTimer = window.setInterval(() => {
     }
 }, refreshIntervalMilliseconds);
 
+window.setInterval(() => {
+    if (document.visibilityState === "visible") {
+        loadHoneypot();
+    }
+}, 60_000);
+
 window.addEventListener("pagehide", () => {
     window.clearInterval(refreshTimer);
     window.clearInterval(resourceRefreshTimer);
@@ -1595,3 +1646,4 @@ loadMigrations();
 loadResources();
 loadPowerCenter();
 loadAlerts();
+loadHoneypot();

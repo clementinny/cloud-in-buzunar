@@ -107,9 +107,9 @@ fn run(db: &Connection, data: &Path) -> Result<(), Box<dyn std::error::Error>> {
     };
     if !plain.is_empty() {
         ensure_message_key(data)?;
-        let keys = crate::messages::load_keys(data).ok_or("Cheia de criptare a mesajelor este invalidă.")?;
+        let keys = crate::messages::load_keys(data).ok_or("The message encryption key is invalid.")?;
         for (message, content) in plain {
-            let encrypted = crate::messages::encrypt(&content, &keys).ok_or("Mesajul nu a putut fi criptat.")?;
+            let encrypted = crate::messages::encrypt(&content, &keys).ok_or("The message could not be encrypted.")?;
             db.execute("UPDATE private_messages SET content = ?1 WHERE id = ?2", params![encrypted, message])?;
         }
     }

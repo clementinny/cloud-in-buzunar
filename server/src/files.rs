@@ -81,8 +81,11 @@ pub(crate) fn query_param(query: Option<&str>, name: &str) -> Option<Option<Stri
     Some(None)
 }
 
+/// Seiful unui utilizator; ca `get_user_upload_dir`, îl creează la prima folosire (cont nou).
 fn canonical_root(uploads: &Path, user_id: i64) -> Option<PathBuf> {
-    std::fs::canonicalize(uploads.join(user_id.to_string())).ok()
+    let root = uploads.join(user_id.to_string());
+    std::fs::create_dir_all(&root).ok()?;
+    std::fs::canonicalize(root).ok()
 }
 
 /// `resolve_user_path`: rezultatul trebuie să fie seiful sau un descendent al lui.

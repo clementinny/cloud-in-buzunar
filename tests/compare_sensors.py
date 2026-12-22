@@ -98,7 +98,7 @@ def main():
                     problems.append(f"servicii: {services(p)} != {services(r)}")
                 names = lambda d: {(x["name"], x["service_id"]) for x in d["processes"] if x["service_id"] != "other"}
                 missing = names(p) ^ names(r)
-                if missing - {("Proces Python", "python")}:
+                if missing - {("Python process", "python")}:
                     problems.append(f"procese diferite: {missing}")
             else:
                 sensors = lambda d: len(d["thermal"]["sensors"])

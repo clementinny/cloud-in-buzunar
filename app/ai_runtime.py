@@ -31,15 +31,15 @@ MAX_IDLE_TIMEOUT_MINUTES = 24 * 60
 MODEL_PROFILES = {
     "rapid": {
         "label": "Qwen2.5 1.5B Instruct Q4_K_M",
-        "short_label": "Rapid · 1.5B",
-        "description": "Răspuns mai rapid și consum redus de resurse.",
+        "short_label": "Fast · 1.5B",
+        "description": "Faster answers and low resource usage.",
         "model_id": "qwen2.5-1.5b-instruct",
         "filename": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
     },
     "quality": {
         "label": "Qwen2.5 3B Instruct Q4_K_M",
-        "short_label": "Calitate · 3B",
-        "description": "Răspunsuri mai bune, dar generate mai lent.",
+        "short_label": "Quality · 3B",
+        "description": "Better answers, but generated more slowly.",
         "model_id": "qwen2.5-3b-instruct",
         "filename": "qwen2.5-3b-instruct-q4_k_m.gguf",
     },

@@ -712,7 +712,7 @@ async fn torrent_reply(files: &Files, data: &Path, _user: i64, spooled: &Path, b
         return bad("Missing torrent file");
     };
     if filename.is_empty() || !crate::html_text::lower(&filename).ends_with(".torrent") {
-        return bad("Trebuie selectat un fișier cu extensia .torrent");
+        return bad("You must select a file with the .torrent extension");
     }
     // `int(owner_id_value)`: mesajul `TypeError`/`ValueError` ajunge la client.
     let owner_id = match crate::multipart::python_int(fields.get("owner_id").map(String::as_str)) {
@@ -733,7 +733,7 @@ async fn torrent_reply(files: &Files, data: &Path, _user: i64, spooled: &Path, b
         return bad("Torrent file is empty");
     }
     if size > TORRENT_LIMIT {
-        return Some(error(StatusCode::PAYLOAD_TOO_LARGE, "Fișierul torrent depășește limita de 10 MB."));
+        return Some(error(StatusCode::PAYLOAD_TOO_LARGE, "The torrent file exceeds the 10 MB limit."));
     }
     let contents = crate::files::read_at(&mut std::fs::File::open(spooled).ok()?, start, size as usize)?;
     let params = json!({"metainfo": base64_standard(&contents), "download_dir": directory.to_str()?, "paused": false});

@@ -204,7 +204,7 @@ function selectFile(file) {
         clearSelectedFile();
 
         uploadMessage.textContent =
-            "Fișierul depășește limita de 100 MB.";
+            "The file exceeds the 100 MB limit.";
         uploadMessage.classList.add("is-error");
         uploadMessage.hidden = false;
 
@@ -224,7 +224,7 @@ function getVaultApiBase() {
 
     if (selectedVaultUserId === null) {
         throw new Error(
-            "Nu a fost selectat niciun seif.",
+            "No vault is selected.",
         );
     }
 
@@ -255,7 +255,7 @@ async function renameEntry(relativePath, newName) {
 
     if (!response.ok) {
         let message =
-            `Redenumirea a eșuat: HTTP ${response.status}`;
+            `Renaming failed: HTTP ${response.status}`;
 
         const data = await response
             .json()
@@ -265,10 +265,10 @@ async function renameEntry(relativePath, newName) {
             message = data.error;
         } else if (response.status === 409) {
             message =
-                "Există deja un fișier sau folder cu acest nume.";
+                "A file or folder with this name already exists.";
         } else if (response.status === 404) {
             message =
-                "Fișierul sau folderul nu mai există.";
+                "The file or folder no longer exists.";
         }
 
         throw new Error(message);
@@ -328,7 +328,7 @@ function renderFolderNavigation(path, parentPath) {
         folderBreadcrumbs.append(button);
     }
 
-    addBreadcrumb("Acasă", "");
+    addBreadcrumb("Home", "");
 
     if (!path) {
         return;
@@ -365,7 +365,7 @@ async function loadAdminVaults() {
 
     if (!response.ok) {
         throw new Error(
-            `Lista seifurilor nu poate fi încărcată: HTTP ${response.status}`,
+            `The vault list could not be loaded: HTTP ${response.status}`,
         );
     }
 
@@ -376,7 +376,7 @@ async function loadAdminVaults() {
     for (const vault of data.vaults) {
         const option = document.createElement("option");
         const entryLabel =
-            vault.entry_count === 1 ? "element" : "elemente";
+            vault.entry_count === 1 ? "item" : "items";
 
         option.value = String(vault.user.id);
         option.textContent =
@@ -421,18 +421,18 @@ async function loginUser(username, password) {
     if (!response.ok) {
         if (response.status === 429) {
             throw new Error(
-                "Prea multe încercări. Încearcă din nou peste 10 minute.",
+                "Too many attempts. Try again in 10 minutes.",
             );
         }
 
         if (response.status === 401) {
             throw new Error(
-                "Utilizatorul sau parola sunt incorecte.",
+                "The username or password is incorrect.",
             );
         }
 
         throw new Error(
-            `Autentificarea a eșuat: HTTP ${response.status}`,
+            `Sign-in failed: HTTP ${response.status}`,
         );
     }
     const data = await response.json();
@@ -445,14 +445,14 @@ function renderUnreadMessages(count) {
     const normalizedCount = Math.max(0, Number(count) || 0);
     const hasUnread = normalizedCount > 0;
     const label = normalizedCount === 1
-        ? "mesaj necitit"
-        : "mesaje necitite";
+        ? "unread message"
+        : "unread messages";
 
     messagesUnreadBadge.textContent = String(normalizedCount);
     messagesUnreadBadge.hidden = !hasUnread;
     messagesSummary.textContent = hasUnread
-        ? `Ai ${normalizedCount} ${label}.`
-        : "Nu ai mesaje necitite.";
+        ? `You have ${normalizedCount} ${label}.`
+        : "You have no unread messages.";
     messagesService.classList.toggle("has-unread", hasUnread);
     document.title = hasUnread
         ? `(${normalizedCount}) CloudInBuzunar`
@@ -477,7 +477,7 @@ async function loadUnreadMessages({quiet = false} = {}) {
 
         if (!response.ok) {
             throw new Error(
-                `Mesajele nu pot fi verificate: HTTP ${response.status}`,
+                `Messages could not be checked: HTTP ${response.status}`,
             );
         }
 
@@ -509,7 +509,7 @@ async function registerUser(username, password) {
     if (!response.ok) {
         throw new Error(
             data?.error ??
-            `Cererea nu a putut fi trimisă: HTTP ${response.status}`,
+            `The request could not be sent: HTTP ${response.status}`,
         );
     }
 
@@ -521,10 +521,10 @@ function formatRegistrationDate(value) {
     const parsedDate = new Date(value);
 
     if (Number.isNaN(parsedDate.getTime())) {
-        return "dată necunoscută";
+        return "unknown date";
     }
 
-    return parsedDate.toLocaleString("ro-RO", {
+    return parsedDate.toLocaleString("en-GB", {
         dateStyle: "short",
         timeStyle: "short",
     });
@@ -550,7 +550,7 @@ async function runRegistrationAction(
     if (!response.ok) {
         throw new Error(
             data?.error ??
-            `Acțiunea a eșuat: HTTP ${response.status}`,
+            `The action failed: HTTP ${response.status}`,
         );
     }
 
@@ -566,18 +566,18 @@ async function runRegistrationAction(
 function renderRegistrationRequests(registrations) {
     registrationRequestsList.replaceChildren();
     const requestLabel = registrations.length === 1
-        ? "cerere în așteptare"
-        : "cereri în așteptare";
+        ? "pending request"
+        : "pending requests";
 
     registrationRequestsCount.textContent =
         `${registrations.length} ${requestLabel}`;
     accountApprovalsSummary.textContent = registrations.length === 0
-        ? "Nu există cereri noi."
+        ? "There are no new requests."
         : `${registrations.length} ${requestLabel}.`;
 
     if (registrations.length === 0) {
         registrationRequestsMessage.textContent =
-            "Nu există cereri noi.";
+            "There are no new requests.";
         registrationRequestsMessage.hidden = false;
         return;
     }
@@ -598,12 +598,12 @@ function renderRegistrationRequests(registrations) {
         actions.className = "registration-request-actions";
         username.textContent = registration.username;
         createdAt.textContent =
-            `Solicitat: ${formatRegistrationDate(registration.created_at)}`;
+            `Requested: ${formatRegistrationDate(registration.created_at)}`;
         approveButton.type = "button";
-        approveButton.textContent = "Aprobă";
+        approveButton.textContent = "Approve";
         rejectButton.type = "button";
         rejectButton.className = "registration-reject-button";
-        rejectButton.textContent = "Respinge";
+        rejectButton.textContent = "Reject";
 
         for (const [button, action] of [
             [approveButton, "approve"],
@@ -613,7 +613,7 @@ function renderRegistrationRequests(registrations) {
                 if (
                     action === "reject"
                     && !window.confirm(
-                        `Respingi cererea lui ${registration.username}?`,
+                        `Reject the request from ${registration.username}?`,
                     )
                 ) {
                     return;
@@ -663,7 +663,7 @@ async function loadRegistrationRequests() {
         if (!response.ok) {
             throw new Error(
                 data?.error ??
-                `Cererile nu pot fi încărcate: HTTP ${response.status}`,
+                `The requests could not be loaded: HTTP ${response.status}`,
             );
         }
 
@@ -736,21 +736,21 @@ function uploadFile(file, path) {
                 return;
             }
 
-            let message = `Upload eșuat: HTTP ${request.status}`;
+            let message = `Upload failed: HTTP ${request.status}`;
 
             if (request.status === 409) {
-                message = "Există deja un fișier cu acest nume.";
+                message = "A file with this name already exists.";
             } else if (request.status === 401) {
-                message = "Sesiunea nu mai este autorizată.";
+                message = "The session is no longer authorized.";
             } else if (request.status === 413) {
-                message = "Fișierul depășește limita serverului.";
+                message = "The file exceeds the server limit.";
             }
 
             reject(new Error(message));
         });
 
         request.addEventListener("error", () => {
-            reject(new Error("Conexiunea cu serverul a eșuat."));
+            reject(new Error("The connection to the server failed."));
         });
 
         request.send(formData);
@@ -769,7 +769,7 @@ async function openFile(relativePath) {
 
     if (!previewWindow) {
         throw new Error(
-            "Browserul a blocat deschiderea unui tab nou.",
+            "The browser blocked opening a new tab.",
         );
     }
 
@@ -782,7 +782,7 @@ async function openFile(relativePath) {
 
         if (!response.ok) {
             throw new Error(
-                `Fișierul nu poate fi deschis: HTTP ${response.status}`,
+                `The file could not be opened: HTTP ${response.status}`,
             );
         }
 
@@ -810,7 +810,7 @@ async function downloadFile(relativePath, filename) {
 
     if (!response.ok) {
         throw new Error(
-            `Fișierul nu poate fi descărcat: HTTP ${response.status}`,
+            `The file could not be downloaded: HTTP ${response.status}`,
         );
     }
 
@@ -844,7 +844,7 @@ async function deleteFile(relativePath) {
 
     if (!response.ok) {
         throw new Error(
-            `Fișierul nu poate fi șters: HTTP ${response.status}`,
+            `The file could not be deleted: HTTP ${response.status}`,
         );
     }
 
@@ -864,13 +864,13 @@ async function deleteFolder(relativePath) {
 
     if (!response.ok) {
         let message =
-            `Folderul nu poate fi șters: HTTP ${response.status}`;
+            `The folder could not be deleted: HTTP ${response.status}`;
 
         if (response.status === 404) {
-            message = "Folderul nu mai există.";
+            message = "The folder no longer exists.";
         } else if (response.status === 400) {
             message =
-                "Folderul nu poate fi șters din această locație.";
+                "The folder cannot be deleted from this location.";
         }
 
         throw new Error(message);
@@ -909,7 +909,7 @@ async function createTemporaryShare(entry, expiryHours, maxDownloads) {
     if (!response.ok) {
         throw new Error(
             data?.error ??
-            `Linkul nu a putut fi creat: HTTP ${response.status}`,
+            `The link could not be created: HTTP ${response.status}`,
         );
     }
 
@@ -920,10 +920,10 @@ function formatShareDate(value) {
     const date = new Date(value);
 
     if (Number.isNaN(date.getTime())) {
-        return "dată necunoscută";
+        return "unknown date";
     }
 
-    return date.toLocaleString("ro-RO", {
+    return date.toLocaleString("en-GB", {
         dateStyle: "short",
         timeStyle: "short",
     });
@@ -933,11 +933,11 @@ function renderShares(shares) {
     sharesList.replaceChildren();
 
     if (shares.length === 0) {
-        sharesMessage.textContent = "Nu există linkuri pentru acest seif.";
+        sharesMessage.textContent = "There are no links for this vault.";
         return;
     }
 
-    sharesMessage.textContent = `${shares.length} linkuri create.`;
+    sharesMessage.textContent = `${shares.length} links created.`;
 
     for (const share of shares) {
         const row = document.createElement("li");
@@ -948,7 +948,7 @@ function renderShares(shares) {
         const actions = document.createElement("div");
         const revokeButton = document.createElement("button");
         const limit = share.max_downloads === null
-            ? "nelimitat"
+            ? "unlimited"
             : `${share.download_count}/${share.max_downloads}`;
         const inactive = share.revoked || share.expired || share.exhausted;
 
@@ -959,22 +959,22 @@ function renderShares(shares) {
         actions.className = "share-actions";
         name.textContent = share.file_name;
         details.textContent =
-            `Expiră: ${formatShareDate(share.expires_at)} · ` +
-            `descărcări: ${limit}`;
+            `Expires: ${formatShareDate(share.expires_at)} · ` +
+            `downloads: ${limit}`;
         state.textContent = share.revoked
-            ? "Revocat"
+            ? "Revoked"
             : share.expired
-                ? "Expirat"
+                ? "Expired"
                 : share.exhausted
-                    ? "Limită atinsă"
-                    : "Activ";
+                    ? "Limit reached"
+                    : "Active";
         revokeButton.type = "button";
         revokeButton.className = "share-revoke-button";
-        revokeButton.textContent = inactive ? "Indisponibil" : "Revocă";
+        revokeButton.textContent = inactive ? "Unavailable" : "Revoke";
         revokeButton.disabled = inactive;
 
         revokeButton.addEventListener("click", async () => {
-            if (!window.confirm(`Revoci linkul pentru „${share.file_name}”?`)) {
+            if (!window.confirm(`Revoke the link for “${share.file_name}”?`)) {
                 return;
             }
 
@@ -986,7 +986,7 @@ function renderShares(shares) {
                 });
 
                 if (!response.ok) {
-                    throw new Error(`Revocarea a eșuat: HTTP ${response.status}`);
+                    throw new Error(`Revoking failed: HTTP ${response.status}`);
                 }
 
                 await loadShares();
@@ -1017,7 +1017,7 @@ async function loadShares() {
     if (!response.ok) {
         throw new Error(
             data?.error ??
-            `Linkurile nu pot fi încărcate: HTTP ${response.status}`,
+            `The links could not be loaded: HTTP ${response.status}`,
         );
     }
 
@@ -1029,7 +1029,7 @@ function renderFiles(entries) {
 
     if (entries.length === 0) {
         filesMessage.textContent =
-            "Folderul este gol.";
+            "The folder is empty.";
         filesMessage.classList.remove("is-error");
         filesMessage.hidden = false;
         return;
@@ -1055,12 +1055,12 @@ function renderFiles(entries) {
         if (entry.type === "folder") {
             name.textContent = `📁 ${entry.name}`;
             details.textContent = "Folder";
-            openButton.textContent = "Deschide";
+            openButton.textContent = "Open";
         } else {
             name.textContent = `📄 ${entry.name}`;
             details.textContent =
                 formatBytes(entry.size_bytes);
-            openButton.textContent = "Deschide";
+            openButton.textContent = "Open";
         }
 
         openButton.type = "button";
@@ -1071,8 +1071,8 @@ function renderFiles(entries) {
                 openButton.disabled = true;
                 openButton.textContent =
                     entry.type === "folder"
-                        ? "Se deschide..."
-                        : "Se încarcă...";
+                        ? "Opening..."
+                        : "Loading...";
 
                 try {
                     if (entry.type === "folder") {
@@ -1089,7 +1089,7 @@ function renderFiles(entries) {
                     filesMessage.hidden = false;
                 } finally {
                     openButton.disabled = false;
-                    openButton.textContent = "Deschide";
+                    openButton.textContent = "Open";
                 }
             },
         );
@@ -1103,7 +1103,7 @@ if (entry.type === "file") {
 
     downloadButton.className =
         "file-open-button download-button";
-    downloadButton.textContent = "Descarcă";
+    downloadButton.textContent = "Download";
     downloadButton.type = "button";
 
     downloadButton.addEventListener(
@@ -1111,7 +1111,7 @@ if (entry.type === "file") {
         async () => {
             downloadButton.disabled = true;
             downloadButton.textContent =
-                "Se descarcă...";
+                "Downloading...";
 
             try {
                 await downloadFile(
@@ -1128,7 +1128,7 @@ if (entry.type === "file") {
             } finally {
                 downloadButton.disabled = false;
                 downloadButton.textContent =
-                    "Descarcă";
+                    "Download";
             }
         },
     );
@@ -1138,7 +1138,7 @@ if (entry.type === "file") {
     const shareButton = document.createElement("button");
 
     shareButton.className = "file-open-button share-button";
-    shareButton.textContent = "Partajează";
+    shareButton.textContent = "Share";
     shareButton.type = "button";
     shareButton.addEventListener("click", () => {
         entryBeingShared = entry;
@@ -1159,7 +1159,7 @@ const renameButton =
 
 renameButton.className =
     "file-open-button rename-button";
-renameButton.textContent = "Redenumește";
+renameButton.textContent = "Rename";
 renameButton.type = "button";
 
 renameButton.addEventListener(
@@ -1168,7 +1168,7 @@ renameButton.addEventListener(
         entryBeingRenamed = entry;
 
         renameCurrentName.textContent =
-            `Nume actual: ${entry.name}`;
+            `Current name: ${entry.name}`;
 
         renameNameInput.value = entry.name;
 
@@ -1187,7 +1187,7 @@ actions.append(renameButton);
     document.createElement("button");
 
 deleteButton.className = "delete-button";
-deleteButton.textContent = "Șterge";
+deleteButton.textContent = "Delete";
 deleteButton.type = "button";
 
 deleteButton.addEventListener(
@@ -1196,13 +1196,13 @@ deleteButton.addEventListener(
         const confirmationMessage =
             entry.type === "folder"
                 ? (
-                    `Ștergi folderul „${entry.name}” ` +
-                    "și TOT conținutul lui? " +
-                    "Acțiunea nu poate fi anulată."
+                    `Delete the folder “${entry.name}” ` +
+                    "and ALL of its contents? " +
+                    "This action cannot be undone."
                 )
                 : (
-                    `Ștergi definitiv fișierul ` +
-                    `„${entry.name}”?`
+                    `Permanently delete the file ` +
+                    `“${entry.name}”?`
                 );
 
         const confirmed =
@@ -1213,7 +1213,7 @@ deleteButton.addEventListener(
         }
 
         deleteButton.disabled = true;
-        deleteButton.textContent = "Se șterge...";
+        deleteButton.textContent = "Deleting...";
 
         try {
             if (entry.type === "folder") {
@@ -1226,8 +1226,8 @@ deleteButton.addEventListener(
 
             filesMessage.textContent =
                 entry.type === "folder"
-                    ? `Folderul ${entry.name} a fost șters.`
-                    : `${entry.name} a fost șters.`;
+                    ? `Folder ${entry.name} was deleted.`
+                    : `${entry.name} was deleted.`;
 
             filesMessage.classList.remove(
                 "is-error",
@@ -1242,7 +1242,7 @@ deleteButton.addEventListener(
             filesMessage.hidden = false;
 
             deleteButton.disabled = false;
-            deleteButton.textContent = "Șterge";
+            deleteButton.textContent = "Delete";
         }
     },
 );
@@ -1284,11 +1284,11 @@ function showDisconnectedState() {
     folderBreadcrumbs.replaceChildren();
     newFolderButton.hidden = false;
 
-    connectionStatus.textContent = "Neconectat";
-    loginButton.textContent = "Conectare";
+    connectionStatus.textContent = "Not signed in";
+    loginButton.textContent = "Sign in";
 
     filesMessage.textContent =
-        "Conectează-te pentru a vedea fișierele.";
+        "Sign in to see your files.";
     filesMessage.hidden = false;
 
     fileList.replaceChildren();
@@ -1303,7 +1303,7 @@ function showDisconnectedState() {
 
 function showConnectedState(fileCount) {
     const label =
-        fileCount === 1 ? "element" : "elemente";
+        fileCount === 1 ? "item" : "items";
 
     systemStatusService.hidden = currentUser.role !== "admin";
     webWatchersService.hidden = currentUser.role !== "admin";
@@ -1318,10 +1318,10 @@ function showConnectedState(fileCount) {
     if (vaultMode === "admin") {
         const ownerName =
             selectedVaultOwner?.username ??
-            "utilizator necunoscut";
+            "unknown user";
 
         connectionStatus.textContent =
-            `Administrezi seiful lui ${ownerName} · ` +
+            `Managing the vault of ${ownerName} · ` +
             `${fileCount} ${label}`;
 
         uploadForm.hidden = false;
@@ -1331,7 +1331,7 @@ function showConnectedState(fileCount) {
         const roleLabel =
             currentUser.role === "admin"
                 ? "administrator"
-                : "utilizator";
+                : "user";
 
         connectionStatus.textContent =
             `${currentUser.username} · ${roleLabel} · ` +
@@ -1342,7 +1342,7 @@ function showConnectedState(fileCount) {
         adminVaultControls.hidden = true;
     }
 
-    loginButton.textContent = "Deconectare";
+    loginButton.textContent = "Sign out";
 }
 
 async function loadFiles(path = currentPath) {
@@ -1355,7 +1355,7 @@ async function loadFiles(path = currentPath) {
     if (vaultMode === "admin") {
         if (selectedVaultUserId === null) {
             throw new Error(
-                "Nu a fost selectat niciun seif.",
+                "No vault is selected.",
             );
         }
 
@@ -1457,7 +1457,7 @@ adminVaultButton.addEventListener(
                 uploadForm.hidden = true;
 
                 filesMessage.textContent =
-                    "Nu există seifuri.";
+                    "There are no vaults.";
                 filesMessage.hidden = false;
                 return;
             }
@@ -1503,7 +1503,7 @@ loginButton.addEventListener("click", async () => {
             showDisconnectedState();
         } catch (error) {
             connectionStatus.textContent =
-                "Deconectarea a eșuat.";
+                "Signing out failed.";
         }
 
         return;
@@ -1553,7 +1553,7 @@ registrationForm.addEventListener("submit", async (event) => {
         registrationPasswordInput.value
         !== registrationPasswordConfirmation.value
     ) {
-        registrationMessage.textContent = "Parolele nu coincid.";
+        registrationMessage.textContent = "The passwords do not match.";
         registrationMessage.hidden = false;
         return;
     }
@@ -1678,7 +1678,7 @@ folderForm.addEventListener(
             await loadFiles(currentPath);
 
             filesMessage.textContent =
-                `Folderul „${createdFolder.name}” a fost creat.`;
+                `Folder “${createdFolder.name}” was created.`;
             filesMessage.classList.remove(
                 "is-error",
             );
@@ -1728,7 +1728,7 @@ renameForm.addEventListener(
 
         if (!newName) {
             renameError.textContent =
-                "Numele nu poate fi gol.";
+                "The name cannot be empty.";
             renameError.hidden = false;
             return;
         }
@@ -1744,7 +1744,7 @@ renameForm.addEventListener(
         renameError.hidden = true;
         submitButton.disabled = true;
         submitButton.textContent =
-            "Se salvează...";
+            "Saving...";
 
         let renamedEntry;
 
@@ -1761,7 +1761,7 @@ renameForm.addEventListener(
         } finally {
             submitButton.disabled = false;
             submitButton.textContent =
-                "Salvează numele";
+                "Save name";
         }
 
         renameDialog.close();
@@ -1770,8 +1770,8 @@ renameForm.addEventListener(
             await loadFiles(currentPath);
 
             filesMessage.textContent =
-                `${entryToRename.name} a fost ` +
-                `redenumit în ${renamedEntry.name}.`;
+                `${entryToRename.name} was ` +
+                `renamed to ${renamedEntry.name}.`;
 
             filesMessage.classList.remove(
                 "is-error",
@@ -1797,7 +1797,7 @@ shareForm.addEventListener("submit", async (event) => {
 
     shareError.hidden = true;
     createShareButton.disabled = true;
-    createShareButton.textContent = "Se creează...";
+    createShareButton.textContent = "Creating...";
 
     try {
         const result = await createTemporaryShare(
@@ -1814,7 +1814,7 @@ shareForm.addEventListener("submit", async (event) => {
         shareError.hidden = false;
     } finally {
         createShareButton.disabled = false;
-        createShareButton.textContent = "Creează linkul";
+        createShareButton.textContent = "Create link";
     }
 });
 
@@ -1834,20 +1834,20 @@ shareDialog.addEventListener("close", () => {
 copyShareUrlButton.addEventListener("click", async () => {
     try {
         await navigator.clipboard.writeText(createdShareUrl.value);
-        copyShareUrlButton.textContent = "Copiat";
+        copyShareUrlButton.textContent = "Copied";
     } catch (error) {
         createdShareUrl.select();
-        copyShareUrlButton.textContent = "Selectat";
+        copyShareUrlButton.textContent = "Selected";
     }
 
     window.setTimeout(() => {
-        copyShareUrlButton.textContent = "Copiază";
+        copyShareUrlButton.textContent = "Copy";
     }, 1800);
 });
 
 manageSharesButton.addEventListener("click", async () => {
     sharesList.replaceChildren();
-    sharesMessage.textContent = "Se încarcă...";
+    sharesMessage.textContent = "Loading...";
     sharesDialog.showModal();
 
     try {
@@ -1923,7 +1923,7 @@ uploadForm.addEventListener("submit", async (event) => {
 );
 
         uploadMessage.textContent =
-            `${uploadedFile.name} a fost încărcat.`;
+            `${uploadedFile.name} was uploaded.`;
         uploadMessage.hidden = false;
 
         clearSelectedFile();

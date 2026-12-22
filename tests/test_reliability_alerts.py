@@ -77,7 +77,7 @@ class ReliabilityAlertTest(unittest.TestCase):
             "services": [
                 {
                     "id": "database",
-                    "name": "Bază de date",
+                    "name": "Database",
                     "state": "offline",
                     "impact": "critical",
                     "summary": "Nu răspunde.",
@@ -94,7 +94,7 @@ class ReliabilityAlertTest(unittest.TestCase):
                     "name": "Watchdog",
                     "state": "offline",
                     "impact": "warning",
-                    "summary": "Watchdog-ul nu rulează.",
+                    "summary": "The watchdog is not running.",
                 },
             ]
         }

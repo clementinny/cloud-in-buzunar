@@ -65,7 +65,7 @@ def ensure_regular_source(path):
     if path.is_symlink():
         raise MigrationError(f"Linkurile simbolice nu sunt acceptate: {path}")
     if not path.is_file():
-        raise MigrationError(f"Sursa nu este un fișier obișnuit: {path}")
+        raise MigrationError(f"The source is not a regular file: {path}")
 
 
 def iter_tree_files(root):
@@ -82,7 +82,7 @@ def iter_tree_files(root):
         if path.is_file():
             yield path
         elif not path.is_dir():
-            raise MigrationError(f"Fișier special neacceptat: {path}")
+            raise MigrationError(f"Special file not accepted: {path}")
 
 
 def build_source_list(core_backup, core_checksum, include):
@@ -107,7 +107,7 @@ def build_source_list(core_backup, core_checksum, include):
 
     archive_names = [archive_name for _, archive_name in sources]
     if len(archive_names) != len(set(archive_names)):
-        raise MigrationError("Exportul ar conține căi duplicate.")
+        raise MigrationError("The export would contain duplicate paths.")
     return sources
 
 
@@ -117,7 +117,7 @@ def manifest_for_sources(sources, include):
         ensure_regular_source(source)
         size = source.stat().st_size
         if size > MAX_FILE_SIZE:
-            raise MigrationError(f"Fișier prea mare pentru export: {source}")
+            raise MigrationError(f"File too large to export: {source}")
         files.append(
             {
                 "path": archive_name,
@@ -195,7 +195,7 @@ def create_export(output_path, include, force=False, dry_run=False):
     output_path = output_path.expanduser().resolve()
     if output_path.exists() and not force:
         raise MigrationError(
-            f"Destinația există deja: {output_path}. Folosește --force explicit."
+            f"The destination already exists: {output_path}. Use --force explicitly."
         )
 
     if dry_run:
@@ -228,12 +228,12 @@ def create_export(output_path, include, force=False, dry_run=False):
 
 def validate_member_name(name):
     if not name or "\\" in name:
-        raise MigrationError("Arhiva conține o cale invalidă.")
+        raise MigrationError("The archive contains an invalid path.")
     path = PurePosixPath(name)
     if path.is_absolute() or ".." in path.parts:
-        raise MigrationError("Arhiva încearcă traversarea în afara destinației.")
+        raise MigrationError("The archive attempts to traverse outside the destination.")
     if name != "manifest.json" and not name.startswith("payload/"):
-        raise MigrationError(f"Fișier neașteptat în arhivă: {name}")
+        raise MigrationError(f"Unexpected file in archive: {name}")
     return path
 
 
@@ -241,23 +241,23 @@ def read_manifest(archive):
     try:
         member = archive.getmember("manifest.json")
     except KeyError as error:
-        raise MigrationError("Manifestul migrării lipsește.") from error
+        raise MigrationError("The migration manifest is missing.") from error
     if not member.isfile() or member.size > 1024 * 1024:
-        raise MigrationError("Manifestul migrării este invalid.")
+        raise MigrationError("The migration manifest is invalid.")
     source = archive.extractfile(member)
     if source is None:
-        raise MigrationError("Manifestul migrării nu poate fi citit.")
+        raise MigrationError("The migration manifest cannot be read.")
     try:
         manifest = json.loads(source.read().decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise MigrationError("Manifestul migrării este invalid.") from error
+        raise MigrationError("The migration manifest is invalid.") from error
     if (
         not isinstance(manifest, dict)
         or manifest.get("format") != FORMAT_NAME
         or manifest.get("version") != FORMAT_VERSION
         or not isinstance(manifest.get("files"), list)
     ):
-        raise MigrationError("Format de migrare necunoscut sau incompatibil.")
+        raise MigrationError("Unknown or incompatible migration format.")
     return manifest
 
 
@@ -268,17 +268,17 @@ def validate_manifest_files(manifest):
     if not isinstance(optional, dict) or any(
         not isinstance(optional.get(name), bool) for name in OPTIONAL_TREES
     ):
-        raise MigrationError("Manifestul nu declară corect conținutul opțional.")
+        raise MigrationError("The manifest does not declare the optional content correctly.")
 
     for entry in manifest["files"]:
         if not isinstance(entry, dict):
-            raise MigrationError("Manifestul conține o intrare invalidă.")
+            raise MigrationError("The manifest contains an invalid entry.")
         path = entry.get("path")
         size = entry.get("size")
         checksum = entry.get("sha256")
         validate_member_name(path if isinstance(path, str) else "")
         if path == "manifest.json" or path in expected:
-            raise MigrationError("Manifestul conține căi duplicate sau rezervate.")
+            raise MigrationError("The manifest contains duplicate or reserved paths.")
         if (
             not isinstance(size, int)
             or size < 0
@@ -287,10 +287,10 @@ def validate_manifest_files(manifest):
             or len(checksum) != 64
             or any(character not in "0123456789abcdef" for character in checksum)
         ):
-            raise MigrationError(f"Metadate invalide pentru {path}.")
+            raise MigrationError(f"Invalid metadata for {path}.")
         total_size += size
         if total_size > MAX_TOTAL_SIZE:
-            raise MigrationError("Conținutul migrării depășește limita de siguranță.")
+            raise MigrationError("The migration content exceeds the safety limit.")
         expected[path] = entry
 
     config_paths = {f"payload/config/{name}" for name in CONFIG_FILES}
@@ -302,14 +302,14 @@ def validate_manifest_files(manifest):
         if path.startswith("payload/core/"):
             relative = path.removeprefix("payload/core/")
             if "/" in relative:
-                raise MigrationError(f"Cale principală invalidă: {path}")
+                raise MigrationError(f"Invalid core path: {path}")
             if relative.endswith(".tar.gz"):
                 core_archives.append(relative)
                 continue
             if relative.endswith(".tar.gz.sha256"):
                 core_checksums.append(relative)
                 continue
-            raise MigrationError(f"Fișier principal neașteptat: {path}")
+            raise MigrationError(f"Unexpected core file: {path}")
 
         matched_optional = False
         for name, (_, archive_root) in OPTIONAL_TREES.items():
@@ -317,39 +317,39 @@ def validate_manifest_files(manifest):
             if path.startswith(prefix) and len(path) > len(prefix):
                 if not optional[name]:
                     raise MigrationError(
-                        f"Arhiva conține {name}, dar manifestul nu îl declară."
+                        f"The archive contains {name}, but the manifest does not declare it."
                     )
                 matched_optional = True
                 break
         if not matched_optional:
-            raise MigrationError(f"Fișier nepermis în migrare: {path}")
+            raise MigrationError(f"File not allowed in migration: {path}")
 
     if len(core_archives) != 1 or core_checksums != [f"{core_archives[0]}.sha256"]:
-        raise MigrationError("Migrarea trebuie să conțină exact backupul principal și checksumul său.")
+        raise MigrationError("The migration must contain exactly the core backup and its checksum.")
     return expected
 
 
 def validate_archive_structure(archive, expected):
     members = archive.getmembers()
     if len(members) > MAX_MEMBERS:
-        raise MigrationError("Arhiva conține prea multe intrări.")
+        raise MigrationError("The archive contains too many entries.")
     names = set()
     actual_files = set()
     for member in members:
         validate_member_name(member.name)
         if member.name in names:
-            raise MigrationError(f"Cale duplicată în arhivă: {member.name}")
+            raise MigrationError(f"Duplicate path in archive: {member.name}")
         names.add(member.name)
         if not member.isfile():
-            raise MigrationError("Arhiva conține linkuri, directoare sau fișiere speciale.")
+            raise MigrationError("The archive contains links, directories or special files.")
         if member.name != "manifest.json":
             actual_files.add(member.name)
             entry = expected.get(member.name)
             if entry is None or member.size != entry["size"]:
-                raise MigrationError(f"Dimensiune sau fișier neașteptat: {member.name}")
+                raise MigrationError(f"Unexpected size or file: {member.name}")
     if actual_files != set(expected):
         missing = sorted(set(expected) - actual_files)
-        raise MigrationError(f"Fișiere lipsă din arhivă: {', '.join(missing[:3])}")
+        raise MigrationError(f"Files missing from archive: {', '.join(missing[:3])}")
 
 
 def extract_verified(archive, expected, destination):
@@ -360,11 +360,11 @@ def extract_verified(archive, expected, destination):
         path = validate_member_name(member.name)
         target = destination.joinpath(*path.parts).resolve()
         if destination_root not in target.parents:
-            raise MigrationError("Destinație de extragere nesigură.")
+            raise MigrationError("Unsafe extraction destination.")
         target.parent.mkdir(parents=True, exist_ok=True)
         source = archive.extractfile(member)
         if source is None:
-            raise MigrationError(f"Fișierul nu poate fi citit: {member.name}")
+            raise MigrationError(f"The file cannot be read: {member.name}")
         digest = hashlib.sha256()
         written = 0
         with source, target.open("xb") as output:
@@ -374,19 +374,19 @@ def extract_verified(archive, expected, destination):
                     break
                 written += len(chunk)
                 if written > expected[member.name]["size"]:
-                    raise MigrationError(f"Fișier supradimensionat: {member.name}")
+                    raise MigrationError(f"Oversized file: {member.name}")
                 digest.update(chunk)
                 output.write(chunk)
         if written != expected[member.name]["size"] or not hmac.compare_digest(
             digest.hexdigest(), expected[member.name]["sha256"]
         ):
-            raise MigrationError(f"Checksum invalid pentru {member.name}.")
+            raise MigrationError(f"Invalid checksum for {member.name}.")
 
 
 def verify_archive(archive_path, extract_to=None):
     archive_path = archive_path.expanduser().resolve()
     if not archive_path.is_file() or archive_path.is_symlink():
-        raise MigrationError(f"Arhiva exactă nu există sau nu este sigură: {archive_path}")
+        raise MigrationError(f"The exact archive does not exist or is not safe: {archive_path}")
     try:
         with tarfile.open(archive_path, "r:gz") as archive:
             manifest = read_manifest(archive)
@@ -400,7 +400,7 @@ def verify_archive(archive_path, extract_to=None):
     except (tarfile.TarError, OSError) as error:
         if isinstance(error, MigrationError):
             raise
-        raise MigrationError("Arhiva nu poate fi deschisă în siguranță.") from error
+        raise MigrationError("The archive cannot be opened safely.") from error
     return {"archive": str(archive_path), "manifest": manifest}
 
 
@@ -434,7 +434,7 @@ def require_confirmation(archive_path, yes, confirmation):
     if yes:
         if confirmation != expected:
             raise MigrationError(
-                f"Cu --yes trebuie și --confirm {expected!r}."
+                f"With --yes you also need --confirm {expected!r}."
             )
         return
     typed = input(f"Scrie exact IMPORT {expected} pentru restaurare: ").strip()
@@ -450,11 +450,11 @@ def locate_core_backup(extracted, manifest):
         and entry["path"].endswith(".tar.gz")
     ]
     if len(entries) != 1:
-        raise MigrationError("Migrarea nu conține exact un backup principal.")
+        raise MigrationError("The migration does not contain exactly one core backup.")
     backup = extracted.joinpath(*PurePosixPath(entries[0]).parts)
     checksum = Path(f"{backup}.sha256")
     if not checksum.is_file():
-        raise MigrationError("Checksumul backupului principal lipsește.")
+        raise MigrationError("The core backup checksum is missing.")
     return backup, checksum
 
 
@@ -462,7 +462,7 @@ def restore_export(archive_path, yes=False, confirmation=None, dry_run=False):
     archive_path = archive_path.expanduser().resolve()
     if not (DATA_DIR / "cloud-in-buzunar.sqlite3").is_file():
         raise MigrationError(
-            "Inițializează mai întâi instalarea; baza locală necesară backupului de siguranță lipsește."
+            "Initialize the installation first; the local database needed for the safety backup is missing."
         )
     with tempfile.TemporaryDirectory(
         prefix="migration-import-", dir=DATA_DIR
@@ -492,7 +492,7 @@ def restore_export(archive_path, yes=False, confirmation=None, dry_run=False):
         installed_checksum = Path(f"{installed_backup}.sha256")
         if installed_backup.exists() and sha256_file(installed_backup) != sha256_file(core_backup):
             raise MigrationError(
-                f"Există deja un backup diferit cu numele {core_backup.name}."
+                f"A different backup named {core_backup.name} already exists."
             )
         atomic_copy_file(core_backup, installed_backup)
         atomic_copy_file(core_checksum, installed_checksum)
@@ -519,11 +519,11 @@ def restore_export(archive_path, yes=False, confirmation=None, dry_run=False):
 
 def parse_arguments(argv=None):
     parser = argparse.ArgumentParser(
-        description="Exportă, verifică și importă în siguranță CloudInBuzunar."
+        description="Safely export, verify and import CloudInBuzunar."
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    export_parser = commands.add_parser("export", help="Creează o arhivă portabilă")
+    export_parser = commands.add_parser("export", help="Create a portable archive")
     export_parser.add_argument("--output", type=Path)
     export_parser.add_argument("--include-models", action="store_true")
     export_parser.add_argument("--include-media", action="store_true")
@@ -531,10 +531,10 @@ def parse_arguments(argv=None):
     export_parser.add_argument("--force", action="store_true")
     export_parser.add_argument("--dry-run", action="store_true")
 
-    verify_parser = commands.add_parser("verify", help="Verifică arhiva fără modificări")
+    verify_parser = commands.add_parser("verify", help="Verify the archive without changes")
     verify_parser.add_argument("archive", type=Path)
 
-    import_parser = commands.add_parser("import", help="Restaurează o migrare verificată")
+    import_parser = commands.add_parser("import", help="Restore a verified migration")
     import_parser.add_argument("archive", type=Path)
     import_parser.add_argument("--yes", action="store_true")
     import_parser.add_argument("--confirm")
@@ -573,7 +573,7 @@ def main(argv=None):
                 dry_run=arguments.dry_run,
             )
     except (MigrationError, FileNotFoundError, ValueError) as error:
-        print(f"Eroare: {error}", file=sys.stderr)
+        print(f"Error: {error}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0

@@ -91,32 +91,32 @@ fn unsplit(scheme: &str, netloc: &str, path: &str, query: &str, fragment: &str) 
 pub(crate) fn validate(value: &str) -> Result<Target, Problem> {
     let normalized = strip(value);
     if !(1..=2048).contains(&normalized.chars().count()) {
-        return Err("Adresa paginii este invalidă.".into());
+        return Err("The page address is invalid.".into());
     }
     // `urlsplit` poate ridica `ValueError` (IPv6 între paranteze greșite, NFKC): mesajul ajunge la client.
     let parsed = crate::urlsplit::urlsplit(normalized).map_err(Problem::Message)?;
     let hostname = parsed.hostname();
     let Some(hostname) = hostname.filter(|_| matches!(parsed.scheme.as_str(), "http" | "https")) else {
-        return Err("Folosește o adresă completă HTTP sau HTTPS.".into());
+        return Err("Use a complete HTTP or HTTPS address.".into());
     };
     if parsed.has_userinfo() {
-        return Err("Adresele care conțin autentificare nu sunt permise.".into());
+        return Err("Addresses containing credentials are not allowed.".into());
     }
     let host = casefold(hostname.trim_end_matches('.'));
     if host == "localhost" || host.ends_with(".local") {
-        return Err("Adresele locale nu sunt permise.".into());
+        return Err("Local addresses are not allowed.".into());
     }
     let default = if parsed.scheme == "https" { 443 } else { 80 };
     let port = match parsed.port() {
         Ok(Some(0) | None) => default,
         Ok(Some(port)) => port,
-        Err(()) => return Err("Portul din adresă este invalid.".into()),
+        Err(()) => return Err("The port in the address is invalid.".into()),
     };
     // `getaddrinfo` primește numele codificat IDNA; un nume care nu se poate codifica nu se găsește.
     let literal = host.split('%').next().unwrap_or("").parse::<IpAddr>().is_ok();
-    let lookup = if literal { host.clone() } else { crate::urlsplit::idna(&host).ok_or(Problem::Message("Adresa nu poate fi găsită.".into()))? };
+    let lookup = if literal { host.clone() } else { crate::urlsplit::idna(&host).ok_or(Problem::Message("The address cannot be found.".into()))? };
     if !literal && lookup.split('.').any(|label| label.is_empty() || label.len() > 63) {
-        return Err("Adresa nu poate fi găsită.".into());
+        return Err("The address cannot be found.".into());
     }
     let url_host = if literal && host.contains(':') { format!("[{host}]") } else { lookup.clone() };
     let explicit_port = parsed.port().ok().flatten().map(|p| format!(":{p}")).unwrap_or_default();
@@ -175,15 +175,15 @@ pub(crate) async fn resolve(target: &Target) -> Result<Vec<IpAddr>, String> {
     let found = tokio::time::timeout(Duration::from_secs(30), tokio::net::lookup_host((target.host.as_str(), target.port))).await;
     let mut addresses: Vec<IpAddr> = match found {
         Ok(Ok(list)) => list.map(|a| a.ip()).collect(),
-        _ => return Err("Adresa nu poate fi găsită.".into()),
+        _ => return Err("The address cannot be found.".into()),
     };
     addresses.sort();
     addresses.dedup();
     if addresses.is_empty() {
-        return Err("Adresa nu poate fi găsită.".into());
+        return Err("The address cannot be found.".into());
     }
     if !addresses.iter().all(|a| is_global(*a)) {
-        return Err("Sunt permise numai pagini publice; adresele locale sunt blocate.".into());
+        return Err("Only public pages are allowed; local addresses are blocked.".into());
     }
     Ok(addresses)
 }
@@ -481,11 +481,11 @@ fn python_repr(text: &str) -> String {
 pub(crate) async fn fetch(url: &str) -> Result<String, Problem> {
     let (mut target, mut addresses) = validate_public(url).await?;
     let mut visited: HashMap<String, u32> = HashMap::new();
-    let unreachable = || Problem::Message("Pagina nu a putut fi contactată.".into());
+    let unreachable = || Problem::Message("The page could not be reached.".into());
     loop {
         let reply = request(&target, &addresses).await.ok_or_else(unreachable)?;
         let code = reply.status;
-        let http_error = || Problem::Message(format!("Pagina a răspuns cu HTTP {code}."));
+        let http_error = || Problem::Message(format!("The page responded with HTTP {code}."));
         if (200..300).contains(&code) {
             let kind = content_type(reply.header("Content-Type"));
             if let Some(declared) = reply.header("Content-Length").filter(|v| !v.is_empty()) {
@@ -495,7 +495,7 @@ pub(crate) async fn fetch(url: &str) -> Result<String, Problem> {
                     return Err(Problem::Message(format!("invalid literal for int() with base 10: {}", python_repr(declared))));
                 }
                 if !trimmed.starts_with('-') && (digits.len() > 18 || digits.parse::<u64>().unwrap_or(u64::MAX) > MAX_RESPONSE_BYTES as u64) {
-                    return Err("Pagina depășește limita de 1 MB.".into());
+                    return Err("The page exceeds the 1 MB limit.".into());
                 }
             }
             let textual = kind.starts_with("text/")
@@ -504,16 +504,16 @@ pub(crate) async fn fetch(url: &str) -> Result<String, Problem> {
                     "application/json" | "application/xml" | "application/xhtml+xml" | "application/rss+xml" | "application/atom+xml"
                 );
             if !textual {
-                return Err("Pagina nu conține text care poate fi urmărit.".into());
+                return Err("The page does not contain text that can be watched.".into());
             }
             if reply.too_big || reply.body.len() > MAX_RESPONSE_BYTES {
-                return Err("Pagina depășește limita de 1 MB.".into());
+                return Err("The page exceeds the 1 MB limit.".into());
             }
             let encoding = charset(reply.header("Content-Type")).filter(|c| !c.is_empty()).unwrap_or_else(|| "utf-8".into());
             let text = decode(&reply.body, &encoding);
             let normalized = crate::html_text::normalize(&text, &kind);
             if normalized.is_empty() {
-                return Err("Pagina nu conține text vizibil.".into());
+                return Err("The page contains no visible text.".into());
             }
             return Ok(normalized);
         }

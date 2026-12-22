@@ -424,7 +424,7 @@ def register_account():
 
     if not isinstance(username, str) or not isinstance(password, str):
         return jsonify(
-            {"error": "Utilizatorul și parola sunt obligatorii."}
+            {"error": "Username and password are required."}
         ), 400
 
     client_ip = request.remote_addr or "unknown"
@@ -436,8 +436,8 @@ def register_account():
         return jsonify(
             {
                 "error": (
-                    "Prea multe cereri. Încearcă din nou "
-                    "peste 10 minute."
+                    "Too many requests. Try again "
+                    "in 10 minutes."
                 )
             }
         ), 429
@@ -459,8 +459,8 @@ def register_account():
             "id": request_id,
             "status": "pending",
             "message": (
-                "Cererea a fost trimisă. Te poți conecta "
-                "după aprobarea unui administrator."
+                "The request was sent. You can sign in "
+                "after an administrator approves it."
             ),
         }
     ), 201

@@ -113,7 +113,7 @@ class BackupRestoreTest(unittest.TestCase):
 
         with self.assertRaisesRegex(
             self.backup.BackupValidationError,
-            "Checksumul",
+            "checksum",
         ):
             self.backup.verify_backup(archive.name)
 
@@ -170,7 +170,7 @@ class BackupRestoreTest(unittest.TestCase):
 
         with self.assertRaisesRegex(
             self.backup.BackupValidationError,
-            "în afara zonei permise",
+            "outside the allowed area",
         ):
             self.backup.verify_backup(archive.name)
 

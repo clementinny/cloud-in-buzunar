@@ -1405,8 +1405,8 @@ def sync_system_alert_conditions(conditions, cooldown_minutes, now=None):
                 "alert_key": alert_key,
                 "category": previous["category"],
                 "severity": "info",
-                "title": f"Rezolvat: {previous['title']}",
-                "message": "Problema nu mai este detectată.",
+                "title": f"Resolved: {previous['title']}",
+                "message": "The problem is no longer detected.",
             }
             connection.execute(
                 """
@@ -1863,7 +1863,7 @@ def validate_registration_username(username):
 
     if not 3 <= len(normalized_username) <= 32:
         raise ValueError(
-            "Numele trebuie să aibă între 3 și 32 de caractere."
+            "The name must have between 3 and 32 characters."
         )
 
     allowed_characters = set(
@@ -1877,8 +1877,8 @@ def validate_registration_username(username):
         for character in normalized_username
     ):
         raise ValueError(
-            "Numele poate conține doar litere, cifre, punct, "
-            "cratimă și underscore."
+            "The name can contain only letters, digits, dots, "
+            "hyphens and underscores."
         )
 
     return normalized_username
@@ -1889,12 +1889,12 @@ def create_registration_request(username, password):
 
     if len(password) < 12:
         raise ValueError(
-            "Parola trebuie să conțină cel puțin 12 caractere."
+            "The password must have at least 12 characters."
         )
 
     if len(password) > 128:
         raise ValueError(
-            "Parola nu poate depăși 128 de caractere."
+            "The password cannot exceed 128 characters."
         )
 
     password_hash = generate_password_hash(password)
@@ -1914,7 +1914,7 @@ def create_registration_request(username, password):
 
         if existing_user is not None:
             raise RegistrationConflictError(
-                "Numele de utilizator nu este disponibil."
+                "The username is not available."
             )
 
         pending_count = connection.execute(
@@ -1923,8 +1923,8 @@ def create_registration_request(username, password):
 
         if pending_count >= 100:
             raise ValueError(
-                "Sunt prea multe cereri în așteptare. "
-                "Încearcă mai târziu."
+                "There are too many pending requests. "
+                "Try again later."
             )
 
         cursor = connection.execute(
@@ -1947,7 +1947,7 @@ def create_registration_request(username, password):
         return cursor.lastrowid
     except sqlite3.IntegrityError as error:
         raise RegistrationConflictError(
-            "Există deja o cerere pentru acest utilizator."
+            "There is already a request for this user."
         ) from error
     finally:
         connection.close()
@@ -2035,7 +2035,7 @@ def approve_registration_request(request_id):
         ).fetchone()
 
         if registration is None:
-            raise ValueError("Cererea nu mai există.")
+            raise ValueError("The request no longer exists.")
 
         cursor = connection.execute(
             """
@@ -2066,7 +2066,7 @@ def approve_registration_request(request_id):
         }
     except sqlite3.IntegrityError as error:
         raise RegistrationConflictError(
-            "Numele de utilizator este deja folosit."
+            "The username is already in use."
         ) from error
     finally:
         connection.close()
@@ -2082,7 +2082,7 @@ def reject_registration_request(request_id):
         )
 
         if cursor.rowcount == 0:
-            raise ValueError("Cererea nu mai există.")
+            raise ValueError("The request no longer exists.")
 
         connection.commit()
     finally:
@@ -2226,19 +2226,19 @@ def count_unread_messages(user_id):
 
 def create_private_message(sender_id, recipient_id, content):
     if sender_id == recipient_id:
-        raise ValueError("Nu îți poți trimite mesaje singur.")
+        raise ValueError("You cannot send messages to yourself.")
 
     if not isinstance(content, str):
-        raise ValueError("Mesajul trebuie să fie text.")
+        raise ValueError("The message must be text.")
 
     normalized_content = content.strip()
 
     if not normalized_content:
-        raise ValueError("Mesajul nu poate fi gol.")
+        raise ValueError("The message cannot be empty.")
 
     if len(normalized_content) > 2000:
         raise ValueError(
-            "Mesajul nu poate depăși 2000 de caractere."
+            "The message cannot exceed 2000 characters."
         )
 
     connection = open_database()
@@ -2255,7 +2255,7 @@ def create_private_message(sender_id, recipient_id, content):
         ).fetchone()
 
         if recipient is None:
-            raise ValueError("Utilizatorul nu este disponibil.")
+            raise ValueError("The user is not available.")
 
         created_at = datetime.now(timezone.utc).isoformat()
         cursor = connection.execute(
@@ -2306,7 +2306,7 @@ def get_private_conversation(
     limit=100,
 ):
     if user_id == contact_id:
-        raise ValueError("Conversația nu este disponibilă.")
+        raise ValueError("The conversation is not available.")
 
     connection = open_database()
 
@@ -2325,7 +2325,7 @@ def get_private_conversation(
         ).fetchone()
 
         if contact is None:
-            raise ValueError("Utilizatorul nu este disponibil.")
+            raise ValueError("The user is not available.")
 
         connection.execute(
             """

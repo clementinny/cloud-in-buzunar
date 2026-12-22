@@ -133,7 +133,7 @@ class ResourceMonitorTest(unittest.TestCase):
         process_before = {
             12: {
                 "pid": 12,
-                "name": "AI local",
+                "name": "Local AI",
                 "service_id": "ai",
                 "rss_bytes": 200 * 1024 * 1024,
                 "cpu_ticks": 100,

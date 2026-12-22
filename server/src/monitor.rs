@@ -193,7 +193,7 @@ fn control(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
             if active_source(&tx)?.is_some() {
                 error(
                     StatusCode::CONFLICT,
-                    "Oprește sesiunea curentă și verifică dacă aplicația de pe A70 este actualizată.",
+                    "Stop the current session and check that the app on the A70 is up to date.",
                 )
             } else {
                 error(StatusCode::NOT_FOUND, "No armed source available")

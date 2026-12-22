@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta
@@ -8,7 +8,7 @@
     >
     <meta name="theme-color" content="#0f172a">
 
-    <title>Sursă monitor · CloudInBuzunar</title>
+    <title>Monitor source · CloudInBuzunar</title>
 
     <link
         rel="stylesheet"
@@ -21,10 +21,10 @@
 
     <script
         defer
-        src="{{ url_for('static', filename='js/monitor-source.js') }}?v=2"
+        src="{{ url_for('static', filename='js/monitor-source.js') }}?v=3"
     ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
 </head>
 
 <body class="monitor-page monitor-source-page">
@@ -34,20 +34,19 @@
         </a>
 
         <p class="monitor-label">
-            CloudInBuzunar · Sursă locală
+            CloudInBuzunar · Local source
         </p>
-        <h1>Telefon pregătit</h1>
+        <h1>Phone ready</h1>
         <p>
-            Armează pagina o singură dată, apoi pornești și oprești
-            camera din dashboardul deschis pe PC.
+            Arm the page once, then start and stop the camera from the dashboard open on your PC.
         </p>
     </header>
 
     <main class="monitor-main">
         <section class="monitor-status-panel">
             <div>
-                <h2>Stare</h2>
-                <p id="source-status">Se verifică sesiunea...</p>
+                <h2>Status</h2>
+                <p id="source-status">Checking session...</p>
             </div>
 
             <span
@@ -55,22 +54,22 @@
                 class="monitor-live-badge monitor-capture-badge"
                 hidden
             >
-                CAMERĂ / MICROFON ACTIVE
+                CAMERA / MICROPHONE ACTIVE
             </span>
         </section>
 
         <section class="monitor-video-panel">
             <div class="source-settings">
                 <label for="camera-facing-select">
-                    Camera folosită
+                    Camera in use
                 </label>
 
                 <select id="camera-facing-select">
                     <option value="environment">
-                        Camera din spate
+                        Rear camera
                     </option>
                     <option value="user">
-                        Camera frontală
+                        Front camera
                     </option>
                 </select>
             </div>
@@ -84,7 +83,7 @@
                 ></video>
 
                 <p id="source-placeholder">
-                    Previzualizarea va apărea după pornire.
+                    The preview appears after starting.
                 </p>
             </div>
 
@@ -100,7 +99,7 @@
                     id="start-source-button"
                     type="button"
                 >
-                    Armează controlul de la distanță
+                    Arm remote control
                 </button>
 
                 <button
@@ -109,7 +108,7 @@
                     type="button"
                     disabled
                 >
-                    Oprește camera
+                    Stop camera
                 </button>
 
                 <button
@@ -118,7 +117,7 @@
                     type="button"
                     disabled
                 >
-                    Oprește microfonul
+                    Stop microphone
                 </button>
 
                 <button
@@ -127,16 +126,12 @@
                     type="button"
                     disabled
                 >
-                    Dezarmează sursa
+                    Disarm source
                 </button>
             </div>
 
             <p class="monitor-privacy-note">
-                Lasă Brave deschis pe această pagină și telefonul la
-                încărcat. Cât timp sursa este doar armată, camera și
-                microfonul sunt oprite. Indicatorul roșu apare când
-                captura este activă, iar Android afișează propriul
-                indicator pentru cameră și microfon.
+                Keep Brave open on this page and the phone charging. While the source is only armed, the camera and microphone are off. The red indicator appears when capture is active, and Android shows its own camera and microphone indicator.
             </p>
         </section>
     </main>

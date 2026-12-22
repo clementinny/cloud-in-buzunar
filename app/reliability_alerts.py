@@ -113,13 +113,13 @@ def require_alert_device(view_function):
 
 def validate_alert_settings(payload):
     if not isinstance(payload, dict) or set(payload) != ALL_SETTING_FIELDS:
-        raise ValueError("Configurația alertelor este incompletă sau invalidă.")
+        raise ValueError("The alert configuration is incomplete or invalid.")
 
     result = {}
 
     for field in BOOLEAN_SETTING_FIELDS:
         if type(payload[field]) is not bool:
-            raise ValueError(f"Câmpul {field} trebuie să fie boolean.")
+            raise ValueError(f"The {field} field must be a boolean.")
 
         result[field] = payload[field]
 
@@ -128,7 +128,7 @@ def validate_alert_settings(payload):
 
         if type(value) is not int or not minimum <= value <= maximum:
             raise ValueError(
-                f"Câmpul {field} trebuie să fie între {minimum} și {maximum}."
+                f"The {field} field must be between {minimum} and {maximum}."
             )
 
         result[field] = value
@@ -138,7 +138,7 @@ def validate_alert_settings(payload):
 
         if type(value) not in {int, float} or not minimum <= value <= maximum:
             raise ValueError(
-                f"Câmpul {field} trebuie să fie între {minimum} și {maximum}."
+                f"The {field} field must be between {minimum} and {maximum}."
             )
 
         result[field] = float(value)
@@ -192,8 +192,8 @@ def build_alert_conditions(status, resources, power, settings, network=None):
                         f"server:{service_id}",
                         "server",
                         severity,
-                        f"Problemă server: {service.get('name', service_id)}",
-                        service.get("summary") or "Serviciul nu răspunde normal.",
+                        f"Server problem: {service.get('name', service_id)}",
+                        service.get("summary") or "The service is not responding normally.",
                     )
                 )
 
@@ -219,8 +219,8 @@ def build_alert_conditions(status, resources, power, settings, network=None):
                             if service.get("impact") == "critical"
                             else "warning"
                         ),
-                        f"Serviciu indisponibil: {service.get('name', service_id)}",
-                        service.get("summary") or "Serviciul necesită atenție.",
+                        f"Service unavailable: {service.get('name', service_id)}",
+                        service.get("summary") or "The service needs attention.",
                     )
                 )
 
@@ -237,8 +237,8 @@ def build_alert_conditions(status, resources, power, settings, network=None):
                 "battery:low",
                 "battery",
                 "critical" if battery_percent <= 10 else "warning",
-                "Baterie descărcată",
-                f"Nivelul bateriei este {battery_percent:.0f}%.",
+                "Low battery",
+                f"The battery level is {battery_percent:.0f}%.",
             )
         )
 
@@ -266,8 +266,8 @@ def build_alert_conditions(status, resources, power, settings, network=None):
                 "charger:unplugged",
                 "charger",
                 "warning",
-                "Încărcător deconectat",
-                "Telefonul-server nu mai este conectat la alimentare.",
+                "Charger disconnected",
+                "The server phone is no longer connected to power.",
             )
         )
     elif (
@@ -281,8 +281,8 @@ def build_alert_conditions(status, resources, power, settings, network=None):
                 "charger:not-charging",
                 "charger",
                 "warning",
-                "Telefonul nu se încarcă",
-                "Alimentarea este conectată, dar bateria nu raportează încărcare.",
+                "The phone is not charging",
+                "Power is connected, but the battery does not report charging.",
             )
         )
 
@@ -309,7 +309,7 @@ def build_alert_conditions(status, resources, power, settings, network=None):
             or (thermal_severity is not None and thermal_severity >= 4)
         )
         temperature_text = (
-            f" Temperatura maximă citită este {highest_temperature:.1f} °C."
+            f" The highest temperature read is {highest_temperature:.1f} °C."
             if highest_temperature is not None
             else ""
         )
@@ -318,8 +318,8 @@ def build_alert_conditions(status, resources, power, settings, network=None):
                 "thermal:high",
                 "thermal",
                 "critical" if critical else "warning",
-                "Temperatură ridicată",
-                "Telefonul-server a depășit pragul termic configurat."
+                "High temperature",
+                "The server phone exceeded the configured thermal threshold."
                 + temperature_text,
             )
         )
@@ -338,8 +338,8 @@ def build_alert_conditions(status, resources, power, settings, network=None):
                 "storage:full",
                 "storage",
                 "critical" if storage_percent >= 97 else "warning",
-                "Spațiu de stocare redus",
-                f"Stocarea este ocupată în proporție de {storage_percent:.1f}%.",
+                "Low storage space",
+                f"Storage usage is {storage_percent:.1f}%.",
             )
         )
 
@@ -406,10 +406,10 @@ def system_alerts_api():
     try:
         limit = int(request.args.get("limit", 100))
     except (TypeError, ValueError):
-        return jsonify({"error": "Limita este invalidă."}), 400
+        return jsonify({"error": "The limit is invalid."}), 400
 
     if not 1 <= limit <= 500:
-        return jsonify({"error": "Limita trebuie să fie între 1 și 500."}), 400
+        return jsonify({"error": "The limit must be between 1 and 500."}), 400
 
     return jsonify(
         {
@@ -431,7 +431,7 @@ def system_alert_settings_api():
     return jsonify(
         {
             "settings": update_system_alert_settings(settings),
-            "message": "Configurația alertelor a fost salvată.",
+            "message": "The alert configuration was saved.",
         }
     )
 
@@ -449,8 +449,8 @@ def system_alert_test_api():
         "test:manual",
         "test",
         "info",
-        "Alertă de test CloudInBuzunar",
-        "Canalul de notificări funcționează și dispozitivul poate prelua alerta.",
+        "CloudInBuzunar test alert",
+        "The notification channel works and the device can receive the alert.",
     )
     event_id = record_system_alert_event(condition, event_type="test")
     return jsonify({"id": event_id, **condition}), 201
@@ -462,10 +462,10 @@ def system_alert_feed_api():
     try:
         limit = int(request.args.get("limit", 50))
     except (TypeError, ValueError):
-        return jsonify({"error": "Limita este invalidă."}), 400
+        return jsonify({"error": "The limit is invalid."}), 400
 
     if not 1 <= limit <= 100:
-        return jsonify({"error": "Limita trebuie să fie între 1 și 100."}), 400
+        return jsonify({"error": "The limit must be between 1 and 100."}), 400
 
     settings = get_system_alert_settings()
     alerts = list_system_alert_events(
@@ -492,7 +492,7 @@ def system_alert_feed_ack_api():
     payload = request.get_json(silent=True)
 
     if not isinstance(payload, dict) or set(payload) != {"event_ids"}:
-        return jsonify({"error": "Lista evenimentelor este invalidă."}), 400
+        return jsonify({"error": "The event list is invalid."}), 400
 
     event_ids = payload["event_ids"]
 
@@ -501,7 +501,7 @@ def system_alert_feed_ack_api():
         or len(event_ids) > 100
         or any(type(event_id) is not int or event_id < 1 for event_id in event_ids)
     ):
-        return jsonify({"error": "Lista evenimentelor este invalidă."}), 400
+        return jsonify({"error": "The event list is invalid."}), 400
 
     acknowledged = acknowledge_system_alert_events(
         g.alert_device["id"],
@@ -516,22 +516,22 @@ def system_alert_device_event_api():
     payload = request.get_json(silent=True)
 
     if not isinstance(payload, dict) or set(payload) != {"type", "score"}:
-        return jsonify({"error": "Evenimentul dispozitivului este invalid."}), 400
+        return jsonify({"error": "The device event is invalid."}), 400
 
     if payload["type"] != "movement":
-        return jsonify({"error": "Tipul evenimentului nu este acceptat."}), 400
+        return jsonify({"error": "The event type is not accepted."}), 400
 
     score = payload["score"]
     if type(score) not in (int, float) or not 0 <= score <= 50:
-        return jsonify({"error": "Intensitatea mișcării este invalidă."}), 400
+        return jsonify({"error": "The motion intensity is invalid."}), 400
 
     device = g.alert_device
     condition = alert_condition(
         f"device:{device['id']}:movement",
         "device",
         "warning",
-        "Telefonul monitor a fost mișcat",
-        f"{device['device_name']} a detectat mutarea de pe poziția stabilă.",
+        "The monitor phone was moved",
+        f"{device['device_name']} detected that it was moved from its stable position.",
     )
     event_id = record_system_alert_event(condition, event_type="triggered")
     return jsonify({"id": event_id, **condition}), 201

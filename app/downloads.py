@@ -574,7 +574,7 @@ def control_transmission_service():
         or type(payload.get("enabled")) is not bool
     ):
         return jsonify(
-            {"error": "Câmpul enabled trebuie să fie boolean."}
+            {"error": "The enabled field must be a boolean."}
         ), 400
 
     try:
@@ -588,9 +588,9 @@ def control_transmission_service():
         {
             "enabled": enabled,
             "message": (
-                "Transmission a fost pornit."
+                "Transmission was started."
                 if enabled
-                else "Transmission a fost oprit."
+                else "Transmission was stopped."
             ),
         }
     )
@@ -695,8 +695,8 @@ def create_torrent_download():
         return jsonify(
             {
                 "error": (
-                    "Trebuie selectat un fișier "
-                    "cu extensia .torrent"
+                    "You must select a file "
+                    "with the .torrent extension"
                 )
             }
         ), 400
@@ -731,8 +731,8 @@ def create_torrent_download():
         return jsonify(
             {
                 "error": (
-                    "Fișierul torrent depășește "
-                    "limita de 10 MB."
+                    "The torrent file exceeds "
+                    "the 10 MB limit."
                 )
             }
         ), 413

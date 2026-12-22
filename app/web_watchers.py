@@ -83,20 +83,20 @@ def resolve_public_addresses(hostname, port):
             )
         }
     except socket.gaierror as error:
-        raise ValueError("Adresa nu poate fi găsită.") from error
+        raise ValueError("The address cannot be found.") from error
 
     if not addresses:
-        raise ValueError("Adresa nu poate fi găsită.")
+        raise ValueError("The address cannot be found.")
 
     for address in addresses:
         try:
             parsed = ipaddress.ip_address(address.split("%", 1)[0])
         except ValueError as error:
-            raise ValueError("Adresa serverului este invalidă.") from error
+            raise ValueError("The server address is invalid.") from error
 
         if not parsed.is_global:
             raise ValueError(
-                "Sunt permise numai pagini publice; adresele locale sunt blocate."
+                "Only public pages are allowed; local addresses are blocked."
             )
 
     return addresses
@@ -104,30 +104,30 @@ def resolve_public_addresses(hostname, port):
 
 def validate_public_url(value):
     if not isinstance(value, str):
-        raise ValueError("Adresa paginii este invalidă.")
+        raise ValueError("The page address is invalid.")
 
     normalized = value.strip()
 
     if not 1 <= len(normalized) <= 2048:
-        raise ValueError("Adresa paginii este invalidă.")
+        raise ValueError("The page address is invalid.")
 
     parsed = urlsplit(normalized)
 
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("Folosește o adresă completă HTTP sau HTTPS.")
+        raise ValueError("Use a complete HTTP or HTTPS address.")
 
     if parsed.username is not None or parsed.password is not None:
-        raise ValueError("Adresele care conțin autentificare nu sunt permise.")
+        raise ValueError("Addresses containing credentials are not allowed.")
 
     hostname = parsed.hostname.rstrip(".").casefold()
 
     if hostname == "localhost" or hostname.endswith(".local"):
-        raise ValueError("Adresele locale nu sunt permise.")
+        raise ValueError("Local addresses are not allowed.")
 
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
     except ValueError as error:
-        raise ValueError("Portul din adresă este invalid.") from error
+        raise ValueError("The port in the address is invalid.") from error
 
     resolve_public_addresses(hostname, port)
     return normalized
@@ -160,7 +160,7 @@ def fetch_page(url):
             declared_length = response.headers.get("Content-Length")
 
             if declared_length and int(declared_length) > MAX_RESPONSE_BYTES:
-                raise ValueError("Pagina depășește limita de 1 MB.")
+                raise ValueError("The page exceeds the 1 MB limit.")
 
             if not (
                 content_type.startswith("text/")
@@ -173,30 +173,30 @@ def fetch_page(url):
                     "application/atom+xml",
                 }
             ):
-                raise ValueError("Pagina nu conține text care poate fi urmărit.")
+                raise ValueError("The page does not contain text that can be watched.")
 
             raw = response.read(MAX_RESPONSE_BYTES + 1)
 
             if len(raw) > MAX_RESPONSE_BYTES:
-                raise ValueError("Pagina depășește limita de 1 MB.")
+                raise ValueError("The page exceeds the 1 MB limit.")
 
             charset = response.headers.get_content_charset() or "utf-8"
             text = raw.decode(charset, errors="replace")
             normalized = normalize_page_content(text, content_type)
 
             if not normalized:
-                raise ValueError("Pagina nu conține text vizibil.")
+                raise ValueError("The page contains no visible text.")
 
             return normalized
     except HTTPError as error:
-        raise ValueError(f"Pagina a răspuns cu HTTP {error.code}.") from error
+        raise ValueError(f"The page responded with HTTP {error.code}.") from error
     except (URLError, TimeoutError, OSError, ssl.SSLError) as error:
-        raise ValueError("Pagina nu a putut fi contactată.") from error
+        raise ValueError("The page could not be reached.") from error
 
 
 def validate_watcher_payload(payload):
     if not isinstance(payload, dict):
-        raise ValueError("Datele urmăririi sunt invalide.")
+        raise ValueError("The watcher data is invalid.")
 
     name = payload.get("name")
     url = payload.get("url")
@@ -206,21 +206,21 @@ def validate_watcher_payload(payload):
     enabled = payload.get("enabled", True)
 
     if not isinstance(name, str) or not 2 <= len(name.strip()) <= 80:
-        raise ValueError("Numele trebuie să aibă între 2 și 80 de caractere.")
+        raise ValueError("The name must have between 2 and 80 characters.")
 
     if mode not in MODES:
-        raise ValueError("Tipul urmăririi este invalid.")
+        raise ValueError("The watcher type is invalid.")
 
     if type(interval_minutes) is not int or not 15 <= interval_minutes <= 1440:
-        raise ValueError("Intervalul trebuie să fie între 15 minute și 24 de ore.")
+        raise ValueError("The interval must be between 15 minutes and 24 hours.")
 
     if type(enabled) is not bool:
-        raise ValueError("Starea urmăririi este invalidă.")
+        raise ValueError("The watcher state is invalid.")
 
     if mode == "change":
         normalized_needle = None
     elif not isinstance(needle, str) or not 1 <= len(needle.strip()) <= 500:
-        raise ValueError("Textul urmărit trebuie să aibă între 1 și 500 de caractere.")
+        raise ValueError("The watched text must have between 1 and 500 characters.")
     else:
         normalized_needle = needle.strip()
 
@@ -289,8 +289,8 @@ def check_web_watcher(watcher, fetcher=fetch_page, now=None):
                 watcher_alert(
                     watcher,
                     "triggered",
-                    f"Pagină modificată: {watcher['name']}",
-                    "Conținutul paginii urmărite s-a schimbat.",
+                    f"Page changed: {watcher['name']}",
+                    "The content of the watched page changed.",
                 )
         else:
             condition_active = (
@@ -313,31 +313,31 @@ def check_web_watcher(watcher, fetcher=fetch_page, now=None):
 
                 if previous_active is not True:
                     title = (
-                        f"Text găsit: {watcher['name']}"
+                        f"Text found: {watcher['name']}"
                         if watcher["mode"] == "contains"
-                        else f"Text dispărut: {watcher['name']}"
+                        else f"Text disappeared: {watcher['name']}"
                     )
                     watcher_alert(
                         watcher,
                         "triggered",
                         title,
-                        f"Condiția urmărită este activă pe {watcher['name']}.",
+                        f"The watched condition is active on {watcher['name']}.",
                         "warning" if watcher["mode"] == "missing" else "info",
                     )
             elif previous_active is True:
                 watcher_alert(
                     watcher,
                     "resolved",
-                    f"Rezolvat: {watcher['name']}",
-                    "Condiția urmărită nu mai este activă.",
+                    f"Resolved: {watcher['name']}",
+                    "The watched condition is no longer active.",
                 )
 
         if previous_failures >= FAILURES_BEFORE_ALERT:
             watcher_alert(
                 watcher,
                 "resolved",
-                f"Verificare restabilită: {watcher['name']}",
-                "Pagina urmărită poate fi contactată din nou.",
+                f"Check recovered: {watcher['name']}",
+                "The watched page can be reached again.",
             )
 
         save_web_watcher_result(
@@ -374,8 +374,8 @@ def check_web_watcher(watcher, fetcher=fetch_page, now=None):
             watcher_alert(
                 watcher,
                 "triggered",
-                f"Urmărire indisponibilă: {watcher['name']}",
-                "Pagina nu a putut fi verificată de trei ori consecutiv.",
+                f"Watcher unavailable: {watcher['name']}",
+                "The page could not be checked three times in a row.",
                 "warning",
             )
 
@@ -447,7 +447,7 @@ def watchers_create_api():
 @require_admin
 def watchers_update_api(watcher_id):
     if find_web_watcher(watcher_id) is None:
-        return jsonify({"error": "Urmărirea nu există."}), 404
+        return jsonify({"error": "The watcher does not exist."}), 404
 
     try:
         values = validate_watcher_payload(request.get_json(silent=True))
@@ -464,10 +464,10 @@ def watchers_enabled_api(watcher_id):
     payload = request.get_json(silent=True)
 
     if not isinstance(payload, dict) or type(payload.get("enabled")) is not bool:
-        return jsonify({"error": "Starea urmăririi este invalidă."}), 400
+        return jsonify({"error": "The watcher state is invalid."}), 400
 
     if not set_web_watcher_enabled(watcher_id, payload["enabled"]):
-        return jsonify({"error": "Urmărirea nu există."}), 404
+        return jsonify({"error": "The watcher does not exist."}), 404
 
     return jsonify(serialize_watcher(find_web_watcher(watcher_id)))
 
@@ -478,7 +478,7 @@ def watchers_check_api(watcher_id):
     watcher = find_web_watcher(watcher_id)
 
     if watcher is None:
-        return jsonify({"error": "Urmărirea nu există."}), 404
+        return jsonify({"error": "The watcher does not exist."}), 404
 
     result = check_web_watcher(watcher)
     return jsonify({**result, "watcher": serialize_watcher(find_web_watcher(watcher_id))})
@@ -488,7 +488,7 @@ def watchers_check_api(watcher_id):
 @require_admin
 def watchers_delete_api(watcher_id):
     if not delete_web_watcher(watcher_id):
-        return jsonify({"error": "Urmărirea nu există."}), 404
+        return jsonify({"error": "The watcher does not exist."}), 404
 
     return jsonify({"deleted": True, "id": watcher_id})
 

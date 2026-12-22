@@ -63,10 +63,10 @@ pub(crate) fn default_export_path(data: &Path, prefix: &str) -> PathBuf {
 fn ensure_regular(path: &Path) -> Result<(), Problem> {
     let meta = std::fs::symlink_metadata(path);
     if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
-        return fail(format!("Linkurile simbolice nu sunt acceptate: {}", path.display()));
+        return fail(format!("Symbolic links are not accepted: {}", path.display()));
     }
     if !meta.is_ok_and(|m| m.is_file()) {
-        return fail(format!("Sursa nu este un fișier obișnuit: {}", path.display()));
+        return fail(format!("The source is not a regular file: {}", path.display()));
     }
     Ok(())
 }
@@ -75,13 +75,13 @@ fn ensure_regular(path: &Path) -> Result<(), Problem> {
 fn tree_files(root: &Path) -> Result<Vec<PathBuf>, Problem> {
     let meta = std::fs::symlink_metadata(root);
     if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
-        return fail(format!("Directorul nu poate fi link simbolic: {}", root.display()));
+        return fail(format!("The directory cannot be a symbolic link: {}", root.display()));
     }
     let Ok(meta) = meta else {
         return Ok(Vec::new());
     };
     if !meta.is_dir() {
-        return fail(format!("Calea nu este director: {}", root.display()));
+        return fail(format!("The path is not a directory: {}", root.display()));
     }
     let mut all = Vec::new();
     fn walk(dir: &Path, all: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -100,12 +100,12 @@ fn tree_files(root: &Path) -> Result<Vec<PathBuf>, Problem> {
     for path in all {
         let meta = std::fs::symlink_metadata(&path).map_err(|e| Problem::Message(e.to_string()))?;
         if meta.file_type().is_symlink() {
-            return fail(format!("Linkurile simbolice nu sunt acceptate: {}", path.display()));
+            return fail(format!("Symbolic links are not accepted: {}", path.display()));
         }
         if meta.is_file() {
             files.push(path);
         } else if !meta.is_dir() {
-            return fail(format!("Fișier special neacceptat: {}", path.display()));
+            return fail(format!("Special file not accepted: {}", path.display()));
         }
     }
     Ok(files)
@@ -136,7 +136,7 @@ fn sources(data: &Path, core: &Path, checksum: &Path, include: &Include) -> Resu
     }
     let mut seen = std::collections::HashSet::new();
     if !list.iter().all(|(_, n)| seen.insert(n.clone())) {
-        return fail("Exportul ar conține căi duplicate.");
+        return fail("The export would contain duplicate paths.");
     }
     Ok(list)
 }
@@ -152,7 +152,7 @@ fn manifest(list: &[(PathBuf, String)], include: &Include) -> Result<String, Pro
         ensure_regular(source)?;
         let size = std::fs::metadata(source).map_err(|e| Problem::Message(e.to_string()))?.len();
         if size > MAX_FILE_SIZE {
-            return fail(format!("Fișier prea mare pentru export: {}", source.display()));
+            return fail(format!("File too large to export: {}", source.display()));
         }
         let sha = sha256_file(source).map_err(|e| Problem::Message(e.to_string()))?;
         files.push(json!({"path": name, "size": size, "sha256": sha}));
@@ -219,7 +219,7 @@ fn absolute(path: &Path) -> PathBuf {
 pub(crate) fn create_export(data: &Path, output: &Path, include: &Include, force: bool, dry_run: bool) -> Result<Value, Problem> {
     let output = absolute(output);
     if output.exists() && !force {
-        return fail(format!("Destinația există deja: {}. Folosește --force explicit.", output.display()));
+        return fail(format!("The destination already exists: {}. Use --force explicitly.", output.display()));
     }
     if dry_run {
         return Ok(json!({"archive": output.to_string_lossy(), "dry_run": true, "optional_content": include_json(include)}));
@@ -242,13 +242,13 @@ pub(crate) fn create_export(data: &Path, output: &Path, include: &Include, force
 /// `validate_member_name(name)`.
 fn validate_name(name: &str) -> Result<(), Problem> {
     if name.is_empty() || name.contains('\\') {
-        return fail("Arhiva conține o cale invalidă.");
+        return fail("The archive contains an invalid path.");
     }
     if name.starts_with('/') || parts(name).contains(&"..") {
-        return fail("Arhiva încearcă traversarea în afara destinației.");
+        return fail("The archive attempts to traverse outside the destination.");
     }
     if name != "manifest.json" && !name.starts_with("payload/") {
-        return fail(format!("Fișier neașteptat în arhivă: {name}"));
+        return fail(format!("Unexpected file in archive: {name}"));
     }
     Ok(())
 }
@@ -270,34 +270,34 @@ fn check_manifest(manifest: &Map<String, Value>) -> Result<Vec<(String, u64, Str
         _ => false,
     };
     if manifest.get("format") != Some(&json!(FORMAT_NAME)) || !version_ok || !manifest.get("files").is_some_and(Value::is_array) {
-        return fail("Format de migrare necunoscut sau incompatibil.");
+        return fail("Unknown or incompatible migration format.");
     }
     let optional = match manifest.get("optional_content") {
         Some(Value::Object(map)) if OPTIONAL.iter().all(|(name, ..)| map.get(*name).is_some_and(Value::is_boolean)) => map,
-        _ => return fail("Manifestul nu declară corect conținutul opțional."),
+        _ => return fail("The manifest does not declare the optional content correctly."),
     };
     let mut expected: Vec<(String, u64, String)> = Vec::new();
     let mut total: u128 = 0;
     for entry in manifest["files"].as_array().into_iter().flatten() {
         let Value::Object(entry) = entry else {
-            return fail("Manifestul conține o intrare invalidă.");
+            return fail("The manifest contains an invalid entry.");
         };
         let path = entry.get("path").and_then(Value::as_str);
         validate_name(path.unwrap_or(""))?;
         let path = path.unwrap_or_default().to_owned();
         if path == "manifest.json" || expected.iter().any(|(p, ..)| *p == path) {
-            return fail("Manifestul conține căi duplicate sau rezervate.");
+            return fail("The manifest contains duplicate or reserved paths.");
         }
         let size = python_int(entry.get("size"));
         let checksum = entry.get("sha256").and_then(Value::as_str);
         let valid = size.is_some_and(|s| (0..=MAX_FILE_SIZE as i128).contains(&s))
             && checksum.is_some_and(|c| c.chars().count() == 64 && c.bytes().all(|b| b"0123456789abcdef".contains(&b)));
         if !valid {
-            return fail(format!("Metadate invalide pentru {path}."));
+            return fail(format!("Invalid metadata for {path}."));
         }
         total += size.unwrap_or(0) as u128;
         if total > MAX_TOTAL_SIZE as u128 {
-            return fail("Conținutul migrării depășește limita de siguranță.");
+            return fail("The migration content exceeds the safety limit.");
         }
         expected.push((path, size.unwrap_or(0) as u64, checksum.unwrap_or_default().to_owned()));
     }
@@ -309,7 +309,7 @@ fn check_manifest(manifest: &Map<String, Value>) -> Result<Vec<(String, u64, Str
         }
         if let Some(relative) = path.strip_prefix("payload/core/") {
             if relative.contains('/') {
-                return fail(format!("Cale principală invalidă: {path}"));
+                return fail(format!("Invalid core path: {path}"));
             }
             if relative.ends_with(".tar.gz") {
                 archives.push(relative.to_owned());
@@ -319,25 +319,25 @@ fn check_manifest(manifest: &Map<String, Value>) -> Result<Vec<(String, u64, Str
                 checksums.push(relative.to_owned());
                 continue;
             }
-            return fail(format!("Fișier principal neașteptat: {path}"));
+            return fail(format!("Unexpected core file: {path}"));
         }
         let mut matched = false;
         for (name, _, root) in OPTIONAL {
             let prefix = format!("{root}/");
             if path.starts_with(&prefix) && path.len() > prefix.len() {
                 if optional.get(name) != Some(&Value::Bool(true)) {
-                    return fail(format!("Arhiva conține {name}, dar manifestul nu îl declară."));
+                    return fail(format!("The archive contains {name}, but the manifest does not declare it."));
                 }
                 matched = true;
                 break;
             }
         }
         if !matched {
-            return fail(format!("Fișier nepermis în migrare: {path}"));
+            return fail(format!("File not allowed in migration: {path}"));
         }
     }
     if archives.len() != 1 || checksums != vec![format!("{}.sha256", archives[0])] {
-        return fail("Migrarea trebuie să conțină exact backupul principal și checksumul său.");
+        return fail("The migration must contain exactly the core backup and its checksum.");
     }
     Ok(expected)
 }
@@ -345,7 +345,7 @@ fn check_manifest(manifest: &Map<String, Value>) -> Result<Vec<(String, u64, Str
 /// `validate_archive_structure(archive, expected)`.
 fn check_structure(members: &[Member], expected: &[(String, u64, String)]) -> Result<(), Problem> {
     if members.len() > MAX_MEMBERS {
-        return fail("Arhiva conține prea multe intrări.");
+        return fail("The archive contains too many entries.");
     }
     let wanted: HashMap<&str, u64> = expected.iter().map(|(p, s, _)| (p.as_str(), *s)).collect();
     let mut names = std::collections::HashSet::new();
@@ -353,22 +353,22 @@ fn check_structure(members: &[Member], expected: &[(String, u64, String)]) -> Re
     for member in members {
         validate_name(&member.name)?;
         if !names.insert(member.name.clone()) {
-            return fail(format!("Cale duplicată în arhivă: {}", member.name));
+            return fail(format!("Duplicate path in archive: {}", member.name));
         }
         if !member.is_file() {
-            return fail("Arhiva conține linkuri, directoare sau fișiere speciale.");
+            return fail("The archive contains links, directories or special files.");
         }
         if member.name != "manifest.json" {
             actual.insert(member.name.as_str());
             if wanted.get(member.name.as_str()) != Some(&member.size) {
-                return fail(format!("Dimensiune sau fișier neașteptat: {}", member.name));
+                return fail(format!("Unexpected size or file: {}", member.name));
             }
         }
     }
     let mut missing: Vec<&str> = wanted.keys().filter(|p| !actual.contains(*p)).copied().collect();
     if !missing.is_empty() {
         missing.sort();
-        return fail(format!("Fișiere lipsă din arhivă: {}", missing.iter().take(3).copied().collect::<Vec<_>>().join(", ")));
+        return fail(format!("Files missing from archive: {}", missing.iter().take(3).copied().collect::<Vec<_>>().join(", ")));
     }
     Ok(())
 }
@@ -378,9 +378,9 @@ pub(crate) fn verify_archive(path: &Path, extract_to: Option<&Path>) -> Result<M
     let path = absolute(path);
     let regular = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
     if !regular {
-        return fail(format!("Arhiva exactă nu există sau nu este sigură: {}", path.display()));
+        return fail(format!("The exact archive does not exist or is not safe: {}", path.display()));
     }
-    let unsafe_archive = || Problem::Message("Arhiva nu poate fi deschisă în siguranță.".into());
+    let unsafe_archive = || Problem::Message("The archive cannot be opened safely.".into());
     let members = match list_members(&path) {
         Ok(members) => members,
         Err(true) => return Err(unsafe_archive()),
@@ -388,10 +388,10 @@ pub(crate) fn verify_archive(path: &Path, extract_to: Option<&Path>) -> Result<M
     };
     // `getmember("manifest.json")`: ultimul membru cu acest nume.
     let Some(index) = members.iter().rposition(|m| m.name == "manifest.json") else {
-        return fail("Manifestul migrării lipsește.");
+        return fail("The migration manifest is missing.");
     };
     if !members[index].is_file() || members[index].size > 1024 * 1024 {
-        return fail("Manifestul migrării este invalid.");
+        return fail("The migration manifest is invalid.");
     }
     let file = std::fs::File::open(&path).map_err(|_| unsafe_archive())?;
     let mut tar = tar::Archive::new(flate2::read::MultiGzDecoder::new(file));
@@ -405,11 +405,11 @@ pub(crate) fn verify_archive(path: &Path, extract_to: Option<&Path>) -> Result<M
     }
     let manifest = match std::str::from_utf8(&raw).ok().map(serde_json::from_str::<Value>) {
         Some(Ok(Value::Object(map))) => map,
-        Some(Ok(_)) => return fail("Format de migrare necunoscut sau incompatibil."),
+        Some(Ok(_)) => return fail("Unknown or incompatible migration format."),
         Some(Err(_)) if String::from_utf8_lossy(&raw).contains("NaN") || String::from_utf8_lossy(&raw).contains("Infinity") => {
             return Err(Problem::Python);
         }
-        _ => return fail("Manifestul migrării este invalid."),
+        _ => return fail("The migration manifest is invalid."),
     };
     let expected = check_manifest(&manifest)?;
     check_structure(&members, &expected)?;
@@ -446,14 +446,14 @@ pub(crate) fn verify_archive(path: &Path, extract_to: Option<&Path>) -> Result<M
             }
             written += read as u64;
             if written > size {
-                return fail(format!("Fișier supradimensionat: {}", member.name));
+                return fail(format!("Oversized file: {}", member.name));
             }
             digest.update(&buffer[..read]);
             output.write_all(&buffer[..read]).map_err(|_| unsafe_archive())?;
         }
         let actual: String = digest.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if written != size || actual != checksum {
-            return fail(format!("Checksum invalid pentru {}.", member.name));
+            return fail(format!("Invalid checksum for {}.", member.name));
         }
     }
     Ok(manifest)
@@ -492,7 +492,7 @@ fn replace_tree(source: &Path, destination: &Path, work: &Path) -> Result<(), Pr
 pub(crate) fn restore_export(data: &Path, archive: &Path, confirmation: Option<&str>, dry_run: bool) -> Result<Value, Problem> {
     let archive = absolute(archive);
     if !data.join("cloud-in-buzunar.sqlite3").is_file() {
-        return fail("Inițializează mai întâi instalarea; baza locală necesară backupului de siguranță lipsește.");
+        return fail("Initialize the installation first; the local database needed for the safety backup is missing.");
     }
     let temporary = TempDir::new(data, "migration-import-").map_err(|e| Problem::Message(e.to_string()))?;
     let extracted = temporary.0.join("extracted");
@@ -504,7 +504,7 @@ pub(crate) fn restore_export(data: &Path, archive: &Path, confirmation: Option<&
     let expected = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if let Some(given) = confirmation {
         if given != expected {
-            return fail(format!("Cu --yes trebuie și --confirm {}.", python_repr(&expected)));
+            return fail(format!("With --yes you also need --confirm {}.", python_repr(&expected)));
         }
     }
     let optional = manifest.get("optional_content").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -519,19 +519,19 @@ pub(crate) fn restore_export(data: &Path, archive: &Path, confirmation: Option<&
         .filter(|p| p.starts_with("payload/core/") && p.ends_with(".tar.gz"))
         .collect();
     if cores.len() != 1 {
-        return fail("Migrarea nu conține exact un backup principal.");
+        return fail("The migration does not contain exactly one core backup.");
     }
     let core = parts(cores[0]).iter().fold(extracted.clone(), |p, piece| p.join(piece));
     let core_checksum = PathBuf::from(format!("{}.sha256", core.display()));
     if !core_checksum.is_file() {
-        return fail("Checksumul backupului principal lipsește.");
+        return fail("The core backup checksum is missing.");
     }
     let backups = backup_dir(data);
     std::fs::create_dir_all(&backups).map_err(|e| Problem::Message(e.to_string()))?;
     let core_name = core.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let installed = backups.join(&core_name);
     if installed.exists() && sha256_file(&installed).ok() != sha256_file(&core).ok() {
-        return fail(format!("Există deja un backup diferit cu numele {core_name}."));
+        return fail(format!("A different backup named {core_name} already exists."));
     }
     atomic_copy(&core, &installed)?;
     atomic_copy(&core_checksum, &PathBuf::from(format!("{}.sha256", installed.display())))?;
@@ -617,12 +617,12 @@ pub(crate) fn command(data: &Path, arguments: &[String]) -> i32 {
                 None
             } else {
                 let expected = absolute(&archive).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                print!("Scrie exact IMPORT {expected} pentru restaurare: ");
+                print!("Type exactly IMPORT {expected} to restore: ");
                 let _ = std::io::stdout().flush();
                 let mut typed = String::new();
                 let _ = std::io::stdin().read_line(&mut typed);
                 if typed.trim() != format!("IMPORT {expected}") {
-                    eprintln!("Eroare: Confirmarea nu corespunde arhivei exacte.");
+                    eprintln!("Error: The confirmation does not match the exact archive.");
                     return 1;
                 }
                 Some(expected)
@@ -630,7 +630,7 @@ pub(crate) fn command(data: &Path, arguments: &[String]) -> i32 {
             restore_export(data, &archive, confirmation.as_deref(), dry_run)
         }
         _ => {
-            eprintln!("Folosire: cloud-server migrate export [--output CALE] [--include-models] [--include-media] [--include-recordings] [--force] [--dry-run] | verify ARHIVA | import ARHIVA [--yes --confirm NUME] [--dry-run]");
+            eprintln!("Usage: cloud-server migrate export [--output PATH] [--include-models] [--include-media] [--include-recordings] [--force] [--dry-run] | verify ARCHIVE | import ARCHIVE [--yes --confirm NAME] [--dry-run]");
             return 2;
         }
     };
@@ -647,11 +647,11 @@ pub(crate) fn command(data: &Path, arguments: &[String]) -> i32 {
             0
         }
         Err(Problem::Message(message)) => {
-            eprintln!("Eroare: {message}");
+            eprintln!("Error: {message}");
             1
         }
         Err(Problem::Python) => {
-            eprintln!("Eroare: Arhiva nu poate fi deschisă în siguranță.");
+            eprintln!("Error: The archive cannot be opened safely.");
             1
         }
     }

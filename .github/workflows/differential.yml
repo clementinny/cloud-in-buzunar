@@ -77,3 +77,5 @@ jobs:
       - name: Backup and migration parity
         run: python tests/compare_backup.py server/target/release/cloud-server
 
+      - name: Live server tests (honeypot, new accounts)
+        run: python -m unittest discover -s tests -p "test_rust_*.py" -v

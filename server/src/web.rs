@@ -537,7 +537,7 @@ fn monitor_status(db: &mut Connection) -> rusqlite::Result<Option<Value>> {
         "source_error": null,
         "recording": recording,
     });
-    let object = response.as_object_mut().expect("obiect JSON");
+    let object = response.as_object_mut().expect("JSON object");
     for part in [source, session].into_iter().flatten() {
         if let Value::Object(part) = part {
             object.extend(part);

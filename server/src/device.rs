@@ -60,7 +60,7 @@ impl From<rusqlite::Error> for Failure {
     }
 }
 fn unavailable() -> Response {
-    error(StatusCode::SERVICE_UNAVAILABLE, "Baza de date nu răspunde.")
+    error(StatusCode::SERVICE_UNAVAILABLE, "The database is not responding.")
 }
 fn denied() -> Response {
     error(
@@ -282,11 +282,11 @@ fn execute(db: &Connection, hash: &str, action: Action, query: &str, p: &Value) 
                 .parse::<i64>()
                 .ok()
                 .filter(|v| (1..=100).contains(v))
-                .ok_or(Failure::Invalid("Limita este invalidă."))?;
+                .ok_or(Failure::Invalid("The limit is invalid."))?;
             feed(db, device, limit, &now)?
         }
         Action::Ack => {
-            let invalid = || Failure::Invalid("Lista evenimentelor este invalidă.");
+            let invalid = || Failure::Invalid("The event list is invalid.");
             let events = p["event_ids"]
                 .as_array()
                 .filter(|v| v.len() <= 100 && p.as_object().unwrap().len() == 1)
@@ -306,11 +306,11 @@ fn execute(db: &Connection, hash: &str, action: Action, query: &str, p: &Value) 
                     .as_f64()
                     .is_some_and(|v| (0.0..=50.0).contains(&v))
             {
-                return Err(Failure::Invalid("Evenimentul dispozitivului este invalid."));
+                return Err(Failure::Invalid("The device event is invalid."));
             }
             let key = format!("device:{device}:movement");
-            let title = "Telefonul monitor a fost mișcat";
-            let message = format!("{name} a detectat mutarea de pe poziția stabilă.");
+            let title = "The monitor phone was moved";
+            let message = format!("{name} detected that it was moved from its stable position.");
             db.execute("INSERT INTO system_alert_events(alert_key,category,severity,title,message,event_type,created_at)
                 VALUES(?,'device','warning',?,?,'triggered',?)",params![key,title,message,now])?;
             return Ok((

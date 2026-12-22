@@ -33,7 +33,7 @@ def read_boolean_setting(name, default=False):
         return default
     except OSError as error:
         raise ServiceControlError(
-            "Configurația serviciilor nu poate fi citită."
+            "The service configuration cannot be read."
         ) from error
 
     setting_pattern = re.compile(
@@ -62,7 +62,7 @@ def write_boolean_setting(name, enabled):
         existing_text = ""
     except OSError as error:
         raise ServiceControlError(
-            "Configurația serviciilor nu poate fi citită."
+            "The service configuration cannot be read."
         ) from error
 
     replacement = f"{name}={'true' if enabled else 'false'}"
@@ -110,7 +110,7 @@ def write_boolean_setting(name, enabled):
             temporary_path.unlink(missing_ok=True)
 
         raise ServiceControlError(
-            "Configurația serviciilor nu poate fi salvată."
+            "The service configuration cannot be saved."
         ) from error
 
 
@@ -151,9 +151,9 @@ def set_transmission_enabled(enabled):
                 previous_value,
             )
 
-        action = "pornit" if enabled else "oprit"
+        action = "started" if enabled else "stopped"
         raise ServiceControlError(
-            f"Transmission nu a putut fi {action}."
+            f"Transmission could not be {action}."
         ) from error
 
     return enabled
@@ -206,9 +206,9 @@ def set_managed_service_enabled(
         if enabled:
             write_boolean_setting(setting_name, previous_value)
 
-        action = "pornit" if enabled else "oprit"
+        action = "started" if enabled else "stopped"
         raise ServiceControlError(
-            f"{display_name} nu a putut fi {action}."
+            f"{display_name} could not be {action}."
         ) from error
 
     return enabled
@@ -231,6 +231,6 @@ def set_ai_enabled(enabled):
         enabled,
         "ai-start",
         "ai-stop",
-        "AI-ul local",
+        "Local AI",
         False,
     )

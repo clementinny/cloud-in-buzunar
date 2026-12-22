@@ -31,7 +31,7 @@ impl Failure {
     pub(crate) fn message(&self) -> String {
         match self {
             Failure::NotFound(m) | Failure::Invalid(m) | Failure::InProgress(m) | Failure::Restore(m) => m.clone(),
-            Failure::Python => "Arhiva backupului nu poate fi deschisă.".into(),
+            Failure::Python => "The backup archive cannot be opened.".into(),
         }
     }
 }
@@ -229,17 +229,17 @@ pub(crate) fn resolve(data: &Path, name: &str) -> Result<PathBuf, Failure> {
         return Err(Failure::Python);
     }
     if !backup_name(normalized) {
-        return Err(invalid("Numele backupului este invalid."));
+        return Err(invalid("The backup name is invalid."));
     }
     let directory = backup_dir(data);
     let root = std::fs::canonicalize(&directory).unwrap_or(directory);
-    let missing = || Failure::NotFound(format!("Backupul nu există: {normalized}"));
+    let missing = || Failure::NotFound(format!("The backup does not exist: {normalized}"));
     let archive = match std::fs::canonicalize(root.join(normalized)) {
         Ok(path) => path,
         Err(_) => return Err(missing()),
     };
     if archive.parent() != Some(root.as_path()) {
-        return Err(invalid("Calea backupului este invalidă."));
+        return Err(invalid("The backup path is invalid."));
     }
     if !archive.is_file() {
         return Err(missing());
@@ -251,17 +251,17 @@ pub(crate) fn resolve(data: &Path, name: &str) -> Result<PathBuf, Failure> {
 fn verify_checksum(archive: &Path) -> Result<String, Failure> {
     let checksum_path = PathBuf::from(format!("{}.sha256", archive.display()));
     if !checksum_path.is_file() {
-        return Err(invalid("Fișierul SHA-256 al backupului lipsește."));
+        return Err(invalid("The SHA-256 file of the backup is missing."));
     }
     let text = String::from_utf8(std::fs::read(&checksum_path).map_err(|_| Failure::Python)?).map_err(|_| Failure::Python)?;
     let fields: Vec<&str> = text.split(is_space).filter(|f| !f.is_empty()).collect();
     let name = archive.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if fields.len() != 2 || fields[1] != name || fields[0].len() != 64 || !fields[0].bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid("Fișierul SHA-256 al backupului este invalid."));
+        return Err(invalid("The SHA-256 file of the backup is invalid."));
     }
     let actual = sha256_file(archive).map_err(|_| Failure::Python)?;
     if fields[0].to_ascii_lowercase() != actual {
-        return Err(invalid("Checksumul backupului nu corespunde."));
+        return Err(invalid("The backup checksum does not match."));
     }
     Ok(actual)
 }
@@ -317,23 +317,23 @@ pub(crate) fn parts(name: &str) -> Vec<&str> {
 fn validate_member(member: &Member) -> Result<Vec<String>, Failure> {
     let name = &member.name;
     if name.is_empty() || name.contains('\\') {
-        return Err(invalid("Backupul conține o cale invalidă."));
+        return Err(invalid("The backup contains an invalid path."));
     }
     let pieces = parts(name);
     if name.starts_with('/') || pieces.contains(&"..") {
-        return Err(invalid("Backupul încearcă să scrie în afara zonei permise."));
+        return Err(invalid("The backup tries to write outside the allowed area."));
     }
     let Some(top) = pieces.first() else {
         return Err(Failure::Python);
     };
     if !matches!(*top, "manifest.json" | "cloud-in-buzunar.sqlite3" | "message-encryption-key" | "uploads") {
-        return Err(Failure::Invalid(format!("Fișier neașteptat în backup: {name}")));
+        return Err(Failure::Invalid(format!("Unexpected file in backup: {name}")));
     }
     if *top != "uploads" && pieces.len() != 1 {
-        return Err(Failure::Invalid(format!("Cale neașteptată în backup: {name}")));
+        return Err(Failure::Invalid(format!("Unexpected path in backup: {name}")));
     }
     if !(member.is_dir() || member.is_file()) {
-        return Err(invalid("Backupul conține linkuri sau fișiere speciale."));
+        return Err(invalid("The backup contains links or special files."));
     }
     Ok(pieces.into_iter().map(str::to_owned).collect())
 }
@@ -342,14 +342,14 @@ fn validate_member(member: &Member) -> Result<Vec<String>, Failure> {
 fn extract(archive: &Path, destination: &Path) -> Result<(), Failure> {
     let members = match list_members(archive) {
         Ok(members) => members,
-        Err(true) => return Err(invalid("Arhiva backupului nu poate fi deschisă.")),
+        Err(true) => return Err(invalid("The backup archive cannot be opened.")),
         Err(false) => return Err(Failure::Python),
     };
     let mut seen = std::collections::HashSet::new();
     for member in &members {
         validate_member(member)?;
         if !seen.insert(member.name.clone()) {
-            return Err(Failure::Invalid(format!("Cale duplicată în backup: {}", member.name)));
+            return Err(Failure::Invalid(format!("Duplicate path in backup: {}", member.name)));
         }
     }
     let file = std::fs::File::open(archive).map_err(|_| Failure::Python)?;
@@ -423,25 +423,25 @@ fn urlsafe_b64decode(raw: &[u8]) -> Option<Vec<u8>> {
 fn validate_extracted(directory: &Path) -> Result<Validated, Failure> {
     let manifest_path = directory.join("manifest.json");
     if !manifest_path.is_file() {
-        return Err(invalid("Manifestul backupului lipsește."));
+        return Err(invalid("The backup manifest is missing."));
     }
-    let text = String::from_utf8(std::fs::read(&manifest_path).map_err(|_| invalid("Manifestul backupului este invalid."))?)
+    let text = String::from_utf8(std::fs::read(&manifest_path).map_err(|_| invalid("The backup manifest is invalid."))?)
         .map_err(|_| Failure::Python)?;
     let manifest = match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => map,
-        Ok(_) => return Err(invalid("Manifestul nu aparține CloudInBuzunar.")),
+        Ok(_) => return Err(invalid("The manifest does not belong to CloudInBuzunar.")),
         // `json.loads` acceptă și NaN/Infinity, pe care serde_json le refuză: decide Python.
         Err(_) if text.contains("NaN") || text.contains("Infinity") => return Err(Failure::Python),
-        Err(_) => return Err(invalid("Manifestul backupului este invalid.")),
+        Err(_) => return Err(invalid("The backup manifest is invalid.")),
     };
     if manifest.get("service") != Some(&json!("CloudInBuzunar")) || manifest.get("database") != Some(&json!("cloud-in-buzunar.sqlite3")) {
-        return Err(invalid("Manifestul nu aparține CloudInBuzunar."));
+        return Err(invalid("The manifest does not belong to CloudInBuzunar."));
     }
     let database = directory.join("cloud-in-buzunar.sqlite3");
     if !database.is_file() {
-        return Err(invalid("Baza de date lipsește din backup."));
+        return Err(invalid("The database is missing from the backup."));
     }
-    let unreadable = || invalid("Baza de date din backup nu poate fi citită.");
+    let unreadable = || invalid("The database in the backup cannot be read.");
     let (integrity, tables) = {
         let db = rusqlite::Connection::open_with_flags(&database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| unreadable())?;
         let integrity: Option<String> =
@@ -455,10 +455,10 @@ fn validate_extracted(directory: &Path) -> Result<Validated, Failure> {
         (integrity, tables)
     };
     if integrity.as_deref() != Some("ok") {
-        return Err(invalid("Verificarea de integritate SQLite a eșuat."));
+        return Err(invalid("The SQLite integrity check failed."));
     }
     if !tables.iter().any(|t| t == "users") {
-        return Err(invalid("Backupul nu conține tabela de utilizatori."));
+        return Err(invalid("The backup does not contain the users table."));
     }
     let key = directory.join("message-encryption-key");
     let uploads = directory.join("uploads");
@@ -472,21 +472,21 @@ fn validate_extracted(directory: &Path) -> Result<Validated, Failure> {
             )
             .map_err(|_| Failure::Python)?;
         if encrypted {
-            return Err(invalid("Backupul are mesaje criptate, dar cheia lor lipsește."));
+            return Err(invalid("The backup has encrypted messages, but their key is missing."));
         }
     }
     let truthy = |name: &str| manifest.get(name).is_some_and(crate::downloads::truthy);
     if truthy("message_encryption_key_included") {
         if !key.is_file() {
-            return Err(invalid("Manifestul declară o cheie care lipsește."));
+            return Err(invalid("The manifest declares a key that is missing."));
         }
-        let raw = std::fs::read(&key).map_err(|_| invalid("Cheia mesajelor din backup este invalidă."))?;
+        let raw = std::fs::read(&key).map_err(|_| invalid("The message key in the backup is invalid."))?;
         if urlsafe_b64decode(&raw).map(|k| k.len()) != Some(32) {
-            return Err(invalid("Cheia mesajelor din backup este invalidă."));
+            return Err(invalid("The message key in the backup is invalid."));
         }
     }
     if truthy("uploads_included") && !uploads.is_dir() {
-        return Err(invalid("Manifestul declară fișiere încărcate care lipsesc."));
+        return Err(invalid("The manifest declares uploaded files that are missing."));
     }
     Ok(Validated {
         manifest,
@@ -536,7 +536,7 @@ impl RestoreLock {
             .create_new(true)
             .mode(0o600)
             .open(&path)
-            .map_err(|_| Failure::InProgress("O restaurare este deja în desfășurare.".into()))?;
+            .map_err(|_| Failure::InProgress("A restore is already in progress.".into()))?;
         let _ = write!(
             file,
             "{{\"pid\": {}, \"started_at\": {}}}",
@@ -657,7 +657,7 @@ pub(crate) fn restore(data: &Path, name: &str, keep: usize) -> Result<Value, Fai
             if previous.exists() {
                 let _ = std::fs::rename(&previous, &uploads);
             }
-            return Err(Failure::Restore("Restaurarea a eșuat; starea anterioară a fost refăcută.".into()));
+            return Err(Failure::Restore("Restore failed; the previous state was recovered.".into()));
         }
         json!({
             "restored_backup": archive.file_name().and_then(|n| n.to_str()),
@@ -684,7 +684,7 @@ pub(crate) fn reload_gunicorn(project: &Path) -> bool {
 /// `cloud-server backup create [--keep N] | list | verify NUME | restore NUME [--yes] [--no-reload]`.
 pub(crate) fn command(data: &Path, arguments: &[String]) -> i32 {
     let usage = || {
-        eprintln!("Folosire: cloud-server backup create [--keep N] | list | verify NUME | restore NUME [--yes] [--no-reload]");
+        eprintln!("Usage: cloud-server backup create [--keep N] | list | verify NAME | restore NAME [--yes] [--no-reload]");
         2
     };
     match arguments.first().map(String::as_str) {

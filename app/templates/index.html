@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta
@@ -13,110 +13,108 @@
     href="{{ url_for('static', filename='css/app.css') }}?v=23"
 >
 <script
-    src="{{ url_for('static', filename='js/app.js') }}?v=23"
+    src="{{ url_for('static', filename='js/app.js') }}?v=24"
     defer
 ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
 </head>
 
 <body>
     <header>
         <p>CloudInBuzunar</p>
-        <h1>Cloudul meu personal</h1>
-        <p>Fișiere, media, backup și AI direct din buzunar.</p>
+        <h1>My personal cloud</h1>
+        <p>Files, media, backups and AI straight from your pocket.</p>
     </header>
 
     <main>
         <section aria-labelledby="services-title">
-            <h2 id="services-title">Servicii</h2>
+            <h2 id="services-title">Services</h2>
 
             <article>
-                <h3>Fișiere</h3>
-                <p>Încarcă, organizează și descarcă fișierele tale.</p>
-                <a href="#files">Deschide File Manager</a>
+                <h3>Files</h3>
+                <p>Upload, organize and download your files.</p>
+                <a href="#files">Open File Manager</a>
             </article>
 
             <article>
                 <h3>Media</h3>
-                <p>Fotografii, muzică și filme de pe server.</p>
+                <p>Photos, music and movies from the server.</p>
                 <a href="{{ url_for('media.media_page') }}">
-    Deschide Media
+    Open Media
 </a>
             </article>
 <article>
     <h3>Download Manager</h3>
 
     <p>
-        Descarcă fișiere și linkuri magnet direct pe server.
+        Download files and magnet links directly on the server.
     </p>
 
     <a href="{{ url_for('downloads.downloads_page') }}">
-        Deschide Download Manager
+        Open Download Manager
     </a>
 </article>
 
 
             <article>
-                <h3>AI local</h3>
-                <p>Conversații private cu modelul Qwen.</p>
+                <h3>Local AI</h3>
+                <p>Private conversations with the Qwen model.</p>
                 <a href="{{ url_for('ai.ai_page') }}">
-                    Deschide AI local
+                    Open local AI
                 </a>
             </article>
 
             <article id="messages-service" hidden>
                 <div class="message-service-heading">
-                    <h3>Mesagerie</h3>
+                    <h3>Messages</h3>
                     <span id="messages-unread-badge" hidden>0</span>
                 </div>
                 <p id="messages-summary">
-                    Nu ai mesaje necitite.
+                    You have no unread messages.
                 </p>
                 <a href="{{ url_for('messaging.messages_page') }}">
-                    Deschide mesageria
+                    Open messages
                 </a>
             </article>
 
             <article>
-                <h3>Monitor live</h3>
+                <h3>Live monitor</h3>
                 <p>
-                    Cameră și microfon pornite explicit de pe telefon.
+                    Camera and microphone, started explicitly from the phone.
                 </p>
                 <a href="{{ url_for('monitor.monitor_page') }}">
-                    Deschide Monitor
+                    Open Monitor
                 </a>
             </article>
 
             <article id="system-status-service" hidden>
-                <h3>Starea serviciilor</h3>
+                <h3>Service status</h3>
                 <p>
-                    Verifică serverul, stocarea, backupurile și
-                    serviciile locale dintr-un singur panou.
+                    Check the server, storage, backups and local services from a single panel.
                 </p>
                 <a href="{{ url_for('system_status.system_status_page') }}">
-                    Deschide starea sistemului
+                    Open system status
                 </a>
             </article>
 
             <article id="web-watchers-service" hidden>
-                <h3>Urmăriri automate</h3>
+                <h3>Automatic watchers</h3>
                 <p>
-                    Verifică periodic pagini publice și primește alerte
-                    când apare o schimbare importantă.
+                    Periodically checks public pages and alerts you when something important changes.
                 </p>
                 <a href="{{ url_for('web_watchers.watchers_page') }}">
-                    Deschide urmăririle
+                    Open watchers
                 </a>
             </article>
 
             <article id="account-approvals-service" hidden>
-                <h3>Aprobări conturi</h3>
+                <h3>Account approvals</h3>
                 <p id="account-approvals-summary">
-                    Nu există cereri noi.
+                    There are no new requests.
                 </p>
                 <a href="#registration-requests">
-                    Vezi cererile
+                    View requests
                 </a>
             </article>
         </section>
@@ -129,10 +127,10 @@
             <div class="registration-toolbar">
                 <div>
                     <h2 id="registration-requests-title">
-                        Cereri de cont
+                        Account requests
                     </h2>
                     <p id="registration-requests-count">
-                        0 cereri în așteptare
+                        0 pending requests
                     </p>
                 </div>
 
@@ -141,12 +139,12 @@
                     class="secondary-button"
                     type="button"
                 >
-                    Reîncarcă
+                    Refresh
                 </button>
             </div>
 
             <p id="registration-requests-message">
-                Nu există cereri noi.
+                There are no new requests.
             </p>
 
             <ul
@@ -158,12 +156,12 @@
         <section id="files" aria-labelledby="files-title">
     <div class="files-toolbar">
         <div>
-            <h2 id="files-title">Fișierele mele</h2>
-            <p id="connection-status">Neconectat</p>
+            <h2 id="files-title">My files</h2>
+            <p id="connection-status">Not signed in</p>
         </div>
 
         <button id="login-button" type="button">
-            Conectare
+            Sign in
         </button>
     </div>
 
@@ -178,7 +176,7 @@
         class="vault-mode-button is-active"
         type="button"
     >
-        Seiful meu
+        My vault
     </button>
 
     <button
@@ -186,7 +184,7 @@
         class="vault-mode-button"
         type="button"
     >
-        Administrare seifuri
+        Vault administration
     </button>
 </div>
 
@@ -197,14 +195,14 @@
 >
     <div>
         <label for="admin-vault-select">
-            Seiful utilizatorului
+            User vault
         </label>
 
         <select id="admin-vault-select"></select>
     </div>
 
     <p>
-        Mod administrativ complet
+        Full administrator mode
     </p>
 </div>
 
@@ -212,7 +210,7 @@
     <nav
         id="folder-breadcrumbs"
         class="folder-breadcrumbs"
-        aria-label="Folderul curent"
+        aria-label="Current folder"
     ></nav>
 
     <div class="folder-toolbar-actions">
@@ -222,7 +220,7 @@
             type="button"
             hidden
         >
-            Linkuri partajate
+            Shared links
         </button>
 
         <button
@@ -231,11 +229,11 @@
             type="button"
             disabled
         >
-            ← Înapoi
+            ← Back
         </button>
 
         <button id="new-folder-button" type="button">
-            + Folder nou
+            + New folder
         </button>
     </div>
 </div>
@@ -245,7 +243,7 @@
         <input id="file-input" type="file" hidden>
 
         <span class="upload-icon" aria-hidden="true">↑</span>
-        <strong>Alege sau trage un fișier aici</strong>
+        <strong>Choose or drop a file here</strong>
         <span>Maximum 100 MB</span>
     </label>
 
@@ -261,18 +259,18 @@
                 class="secondary-button"
                 type="button"
             >
-                Renunță
+                Cancel
             </button>
 
             <button id="upload-button" type="submit">
-                Încarcă
+                Upload
             </button>
         </div>
     </div>
 
     <div id="upload-progress-wrapper" hidden>
         <div class="progress-label">
-            <span>Se încarcă...</span>
+            <span>Loading...</span>
             <span id="upload-percent">0%</span>
         </div>
 
@@ -287,7 +285,7 @@
 </form>
 
     <p id="files-message">
-        Conectează-te pentru a vedea fișierele.
+        Sign in to see your files.
     </p>
 
     <ul id="file-list" aria-live="polite"></ul>
@@ -297,14 +295,14 @@
 <dialog id="login-dialog">
     <form id="login-form">
         <div>
-            <p class="dialog-label">Acces privat</p>
-            <h2>Conectare la CloudInBuzunar</h2>
+            <p class="dialog-label">Private access</p>
+            <h2>Sign in to CloudInBuzunar</h2>
             <p class="dialog-description">
-                Introdu utilizatorul și parola contului tău.
+                Enter your username and password.
             </p>
         </div>
 
-        <label for="username-input">Utilizator</label>
+        <label for="username-input">User</label>
         <input
             id="username-input"
             name="username"
@@ -315,7 +313,7 @@
             required
         >
 
-        <label for="password-input">Parolă</label>
+        <label for="password-input">Password</label>
         <input
             id="password-input"
             name="password"
@@ -325,7 +323,7 @@
         >
 
         <p id="login-error" class="error-message" hidden>
-            Utilizator sau parolă incorectă.
+            Incorrect username or password.
         </p>
 
         <div class="dialog-actions">
@@ -334,11 +332,11 @@
                 class="secondary-button"
                 type="button"
             >
-                Renunță
+                Cancel
             </button>
 
             <button type="submit">
-                Conectare
+                Sign in
             </button>
         </div>
 
@@ -347,7 +345,7 @@
             class="dialog-link-button"
             type="button"
         >
-            Nu ai cont? Trimite o cerere
+            No account? Send a request
         </button>
     </form>
 </dialog>
@@ -355,15 +353,15 @@
 <dialog id="registration-dialog">
     <form id="registration-form">
         <div>
-            <p class="dialog-label">Cont nou</p>
-            <h2>Solicită acces</h2>
+            <p class="dialog-label">New account</p>
+            <h2>Request access</h2>
             <p class="dialog-description">
-                Contul devine activ după aprobarea unui administrator.
+                The account becomes active once an administrator approves it.
             </p>
         </div>
 
         <label for="registration-username-input">
-            Utilizator
+            User
         </label>
         <input
             id="registration-username-input"
@@ -377,7 +375,7 @@
         >
 
         <label for="registration-password-input">
-            Parolă
+            Password
         </label>
         <input
             id="registration-password-input"
@@ -390,7 +388,7 @@
         >
 
         <label for="registration-password-confirmation">
-            Confirmă parola
+            Confirm password
         </label>
         <input
             id="registration-password-confirmation"
@@ -415,11 +413,11 @@
                 class="secondary-button"
                 type="button"
             >
-                Înapoi
+                Back
             </button>
 
             <button id="submit-registration" type="submit">
-                Trimite cererea
+                Send request
             </button>
         </div>
     </form>
@@ -429,14 +427,14 @@
     <form id="folder-form">
         <div>
             <p class="dialog-label">File Vault</p>
-            <h2>Folder nou</h2>
+            <h2>New folder</h2>
             <p class="dialog-description">
-                Creează un folder în compartimentul curent.
+                Creates a folder in the current location.
             </p>
         </div>
 
         <label for="folder-name-input">
-            Numele folderului
+            Folder name
         </label>
 
         <input
@@ -461,11 +459,11 @@
                 class="secondary-button"
                 type="button"
             >
-                Renunță
+                Cancel
             </button>
 
             <button type="submit">
-                Creează folderul
+                Create folder
             </button>
         </div>
     </form>
@@ -475,17 +473,17 @@
     <form id="rename-form">
         <div>
             <p class="dialog-label">File Vault</p>
-            <h2>Redenumește</h2>
+            <h2>Rename</h2>
 
             <p class="dialog-description">
-                Introdu noul nume al fișierului sau folderului.
+                Enter the new name of the file or folder.
             </p>
         </div>
 
         <p id="rename-current-name"></p>
 
         <label for="rename-name-input">
-            Noul nume
+            New name
         </label>
 
         <input
@@ -510,11 +508,11 @@
                 class="secondary-button"
                 type="button"
             >
-                Renunță
+                Cancel
             </button>
 
             <button type="submit">
-                Salvează numele
+                Save name
             </button>
         </div>
     </form>
@@ -523,23 +521,23 @@
 <dialog id="share-dialog">
     <form id="share-form">
         <div>
-            <p class="dialog-label">Partajare temporară</p>
-            <h2>Creează un link</h2>
+            <p class="dialog-label">Temporary sharing</p>
+            <h2>Create a link</h2>
             <p id="share-file-name" class="dialog-description"></p>
         </div>
 
-        <label for="share-expiry">Linkul expiră după</label>
+        <label for="share-expiry">The link expires after</label>
         <select id="share-expiry" required>
-            <option value="1">1 oră</option>
-            <option value="6">6 ore</option>
-            <option value="24" selected>24 de ore</option>
-            <option value="72">3 zile</option>
-            <option value="168">7 zile</option>
-            <option value="720">30 de zile</option>
+            <option value="1">1 hour</option>
+            <option value="6">6 hours</option>
+            <option value="24" selected>24 hours</option>
+            <option value="72">3 days</option>
+            <option value="168">7 days</option>
+            <option value="720">30 days</option>
         </select>
 
         <label for="share-download-limit">
-            Număr maxim de descărcări (opțional)
+            Maximum number of downloads (optional)
         </label>
         <input
             id="share-download-limit"
@@ -547,19 +545,19 @@
             min="1"
             max="10000"
             inputmode="numeric"
-            placeholder="Nelimitat"
+            placeholder="Unlimited"
         >
 
         <p id="share-error" class="form-error" role="alert" hidden></p>
 
         <div id="created-share" class="created-share" hidden>
-            <label for="created-share-url">Linkul creat</label>
+            <label for="created-share-url">Created link</label>
             <div>
                 <input id="created-share-url" type="text" readonly>
-                <button id="copy-share-url" type="button">Copiază</button>
+                <button id="copy-share-url" type="button">Copy</button>
             </div>
             <small>
-                Linkul este afișat o singură dată. Păstrează-l acum.
+                The link is shown only once. Save it now.
             </small>
         </div>
 
@@ -569,10 +567,10 @@
                 class="secondary-button"
                 type="button"
             >
-                Închide
+                Close
             </button>
             <button id="create-share-button" type="submit">
-                Creează linkul
+                Create link
             </button>
         </div>
     </form>
@@ -583,14 +581,14 @@
         <div class="shares-dialog-heading">
             <div>
                 <p class="dialog-label">File Vault</p>
-                <h2>Linkuri partajate</h2>
+                <h2>Shared links</h2>
             </div>
             <button
                 id="close-shares-button"
                 class="secondary-button"
                 type="button"
             >
-                Închide
+                Close
             </button>
         </div>
         <p id="shares-message" class="dialog-description"></p>
