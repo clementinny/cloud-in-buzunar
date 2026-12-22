@@ -62,6 +62,7 @@
 - **Operations:** CPU, GPU, battery, thermal and process monitoring, automatic thermal protection, alerts on the companion app
 - **Resilience:** daily checksum-verified backups, one-click restore and portable archives to move everything to a new phone
 - **Networking and security:** HTTPS through Caddy, remote access over a private Tailscale VPN, network-wide ad blocking with AdGuard Home, login rate limiting
+- **Intrusion tripwire:** a honeypot built into the Rust server, with decoy pages, canary credentials and fake SSH/Telnet services
 
 ## The Rust rewrite
 
@@ -105,6 +106,11 @@ including the bugs this uncovered, is in the **[case study](docs/CASE_STUDY.md)*
 - **Safe outbound requests.** Page watchers validate every redirect hop against the same
   public-address rules as Python's `ipaddress`, and pin connections to the checked IPs to
   block DNS-rebinding tricks.
+- **A honeypot with canary credentials.** Paths that only scanners ask for (`/.env`,
+  `/wp-login.php`, `/.git/config`) get slow, worthless answers. The fake `.env` holds a random
+  account that exists nowhere else, so if it ever appears on the real sign-in form, the phone
+  gets a critical alert. Input, time, concurrency, storage and alerts are all bounded, typed
+  passwords are never stored, and events use a separate database.
 - **Recoverability built in.** Backups and migration archives are cross-compatible between
   the two implementations. Restores take a safety backup first and roll back automatically
   on failure, tested against 35 deliberately corrupted archives.
@@ -178,7 +184,7 @@ under `~/cloud-in-buzunar-data` and are never committed.
   </tr>
 </table>
 
-> The web interface and the Android app are currently in Romanian; English localization is planned.
+> The web interface is in English. The Android companion app is still in Romanian.
 
 ## Tech stack
 
@@ -263,7 +269,9 @@ service commands, backup restore and migration are covered in the
 - [x] Files, media, downloads, messaging, AI, monitoring and web watchers in Rust
 - [x] Backup, restore and migration in Rust
 - [x] Retire Python from production: Rust answers every request on its own
-- [ ] English localization of the interface
+- [x] English web interface
+- [x] Honeypot with canary credentials
+- [ ] English localization of the Android app
 - [ ] Documented restore drill on a second phone
 
 ## License

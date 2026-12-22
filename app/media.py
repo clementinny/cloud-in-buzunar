@@ -288,7 +288,7 @@ def check_available_space(path, required_bytes):
         < required_bytes + MINIMUM_FREE_SPACE
     ):
         raise OSError(
-            "Nu există suficient spațiu liber."
+            "There is not enough free space."
         )
 
 
@@ -359,8 +359,8 @@ def initialize_large_media_upload():
         return jsonify(
             {
                 "error": (
-                    "Fișierul depășește limita "
-                    "de 50 GB."
+                    "The file exceeds the "
+                    "50 GB limit."
                 )
             }
         ), 413
@@ -390,8 +390,8 @@ def initialize_large_media_upload():
         return jsonify(
             {
                 "error": (
-                    "Există deja un fișier "
-                    "cu acest nume."
+                    "A file with "
+                    "this name already exists."
                 )
             }
         ), 409
@@ -643,8 +643,8 @@ def complete_media_upload(upload_id):
             return jsonify(
                 {
                     "error": (
-                        "Există deja un fișier "
-                        "cu acest nume."
+                        "A file with "
+                        "this name already exists."
                     )
                 }
             ), 409
@@ -712,8 +712,8 @@ def upload_media():
         return jsonify(
             {
                 "error": (
-                    "Fișierul depășește limita "
-                    "de 100 MB."
+                    "The file exceeds the "
+                    "100 MB limit."
                 )
             }
         ), 413
@@ -741,9 +741,9 @@ def upload_media():
         return jsonify(
             {
                 "error": (
-                    "Sunt acceptate numai "
-                    "fotografii, fișiere audio "
-                    "și fișiere video."
+                    "Only "
+                    "photos, audio files "
+                    "and video files are accepted."
                 )
             }
         ), 415
@@ -755,8 +755,8 @@ def upload_media():
         return jsonify(
             {
                 "error": (
-                    "Există deja un fișier "
-                    "cu acest nume."
+                    "A file with "
+                    "this name already exists."
                 )
             }
         ), 409

@@ -171,12 +171,12 @@ def send_message(contact_id):
 
     if contact_id == user["id"]:
         return jsonify(
-            {"error": "Nu îți poți trimite mesaje singur."}
+            {"error": "You cannot send messages to yourself."}
         ), 400
 
     if find_active_message_contact(contact_id) is None:
         return jsonify(
-            {"error": "Utilizatorul nu este disponibil."}
+            {"error": "The user is not available."}
         ), 404
 
     try:

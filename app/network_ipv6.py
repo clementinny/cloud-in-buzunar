@@ -146,7 +146,7 @@ def _run(command):
     )
 
     if result.returncode != 0:
-        raise OSError(f"Comanda {command[0]} a eșuat.")
+        raise OSError(f"The command {command[0]} failed.")
 
     return result.stdout
 
@@ -155,7 +155,7 @@ def _read_interface_addresses(interface):
     ip_command = shutil.which("ip")
 
     if not ip_command:
-        raise OSError("Comanda ip lipsește.")
+        raise OSError("The ip command is missing.")
 
     return _run([ip_command, "-6", "addr", "show", "dev", interface])
 
@@ -189,7 +189,7 @@ def collect_ipv6_snapshot(
     try:
         addresses = parse_interface_addresses(read_addresses(interface))
     except Exception as error:  # noqa: BLE001 - alertele nu trebuie să cadă
-        snapshot["error"] = f"Adresele IPv6 nu au putut fi citite: {error}"
+        snapshot["error"] = f"The IPv6 addresses could not be read: {error}"
         return snapshot
 
     snapshot["addresses"] = addresses
@@ -201,7 +201,7 @@ def collect_ipv6_snapshot(
             interface,
         )
     except Exception as error:  # noqa: BLE001
-        snapshot["error"] = f"DNS-ul anunțat nu a putut fi citit: {error}"
+        snapshot["error"] = f"The announced DNS could not be read: {error}"
 
     state = read_state(state_path)
     snapshot["last_stable_global"] = state.get("last_stable_global")
@@ -222,7 +222,7 @@ def collect_ipv6_snapshot(
                     state_path,
                 )
             except OSError as error:
-                snapshot["error"] = f"Starea IPv6 nu a putut fi salvată: {error}"
+                snapshot["error"] = f"The IPv6 state could not be saved: {error}"
 
     snapshot["available"] = True
     return snapshot
@@ -235,7 +235,7 @@ def build_ipv6_conditions(snapshot):
 
     addresses = snapshot.get("addresses", [])
     stable = snapshot.get("stable_global", [])
-    current_text = ", ".join(stable) if stable else "nicio adresă IPv6 globală"
+    current_text = ", ".join(stable) if stable else "no global IPv6 address"
     own_ids = own_interface_identifiers(addresses)
     own_global = {item["address"] for item in addresses if item["global"]}
     conditions = []
@@ -253,11 +253,11 @@ def build_ipv6_conditions(snapshot):
             (
                 "network:ipv6-dns-stale",
                 "warning",
-                "DNS IPv6 din router este învechit",
+                "The IPv6 DNS in the router is outdated",
                 (
-                    f"Routerul anunță DNS IPv6 {', '.join(stale)}, dar A70 are "
-                    f"acum {current_text}. Actualizează DNS primar în router, "
-                    "la Avansat → IPv6."
+                    f"The router announces IPv6 DNS {', '.join(stale)}, but the A70 "
+                    f"now has {current_text}. Update the primary DNS in the router, "
+                    "under Advanced → IPv6."
                 ),
             )
         )
@@ -269,11 +269,11 @@ def build_ipv6_conditions(snapshot):
             (
                 "network:ipv6-missing",
                 "warning",
-                "IPv6 indisponibil pe A70",
+                "IPv6 unavailable on the A70",
                 (
-                    f"{snapshot.get('interface', LAN_INTERFACE)} nu mai are "
-                    f"adresă IPv6 globală (ultima: {last}). Verifică în router "
-                    "Avansat → IPv6: WAN „Conectat” și prefix LAN."
+                    f"{snapshot.get('interface', LAN_INTERFACE)} no longer has a "
+                    f"global IPv6 address (last: {last}). Check in the router "
+                    "under Advanced → IPv6: WAN “Connected” and LAN prefix."
                 ),
             )
         )

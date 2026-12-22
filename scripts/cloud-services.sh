@@ -157,6 +157,7 @@ start_rust() {
     python_api || standalone=true
     nohup env CLOUD_DATA_DIR="$DATA_DIR" CLOUD_RUST_PORT=8082 CLOUD_API_PORT=8080 \
         CLOUD_RUST_AGENT="$RUST_AGENT" CLOUD_RUST_STANDALONE="$standalone" \
+        CLOUD_HONEYPOT="${HONEYPOT:-true}" CLOUD_HONEYPOT_PORTS="${HONEYPOT_PORTS-2222,2323}" \
         "$RUST_BIN" </dev/null >> "$LOG_DIR/cloud-server.log" 2>&1 &
     pid=$!
     printf '%s\n' "$pid" > "$RUST_PID_FILE"

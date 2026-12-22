@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta
@@ -20,10 +20,10 @@
 
     <script
         defer
-        src="{{ url_for('static', filename='js/media.js') }}?v=3"
+        src="{{ url_for('static', filename='js/media.js') }}?v=4"
     ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
 </head>
 
 <body class="media-page">
@@ -33,10 +33,10 @@
         </a>
 
         <p class="service-label">CloudInBuzunar · Media</p>
-        <h1>Biblioteca mea</h1>
+        <h1>My library</h1>
 
         <p>
-            Fotografii, muzică și filme direct de pe server.
+            Photos, music and movies straight from the server.
         </p>
     </header>
 
@@ -45,7 +45,7 @@
             <div>
                 <h2>Media</h2>
                 <p id="media-user-status">
-                    Se verifică sesiunea...
+                    Checking session...
                 </p>
             </div>
 
@@ -54,7 +54,7 @@
                 type="button"
                 disabled
             >
-                Reîncarcă
+                Refresh
             </button>
         </section>
 
@@ -69,14 +69,14 @@
             class="is-active"
             type="button"
         >
-            Biblioteca mea
+            My library
         </button>
 
         <button
             id="admin-media-button"
             type="button"
         >
-            Administrare media
+            Media administration
         </button>
     </div>
 
@@ -86,12 +86,12 @@
         hidden
     >
         <label for="media-owner-select">
-            Biblioteca utilizatorului
+            User library
         </label>
 
         <select id="media-owner-select"></select>
 
-        <span>Mod administrativ complet</span>
+        <span>Full administrator mode</span>
     </div>
 </section>
 
@@ -113,8 +113,8 @@
                 >
 
                 <span class="media-upload-icon">↑</span>
-                <strong>Alege sau trage un fișier media aici</strong>
-                <span>Fotografie, muzică sau video · Maximum 50 GB</span>
+                <strong>Choose or drop a media file here</strong>
+                <span>Photo, music or video · Maximum 50 GB</span>
             </label>
 
             <div id="media-upload-details" hidden>
@@ -129,21 +129,21 @@
                         class="secondary-button"
                         type="button"
                     >
-                        Renunță
+                        Cancel
                     </button>
 
                     <button
                         id="upload-media-button"
                         type="submit"
                     >
-                        Încarcă
+                        Upload
                     </button>
                 </div>
             </div>
 
             <div id="media-progress-wrapper" hidden>
                 <div class="media-progress-label">
-                    <span>Se încarcă...</span>
+                    <span>Loading...</span>
                     <span id="media-upload-percent">0%</span>
                 </div>
 
@@ -160,8 +160,8 @@
         <section class="media-library">
             <div class="media-library-toolbar">
                 <div>
-                    <h2>Bibliotecă</h2>
-                    <p id="media-count">0 elemente</p>
+                    <h2>Library</h2>
+                    <p id="media-count">0 items</p>
                 </div>
 
                 <div
@@ -174,7 +174,7 @@
                         data-filter="all"
                         type="button"
                     >
-                        Toate
+                        All
                     </button>
 
                     <button
@@ -182,7 +182,7 @@
                         data-filter="image"
                         type="button"
                     >
-                        Fotografii
+                        Photos
                     </button>
 
                     <button
@@ -190,7 +190,7 @@
                         data-filter="audio"
                         type="button"
                     >
-                        Muzică
+                        Music
                     </button>
 
                     <button
@@ -198,13 +198,13 @@
                         data-filter="video"
                         type="button"
                     >
-                        Filme
+                        Movies
                     </button>
                 </div>
             </div>
 
             <p id="media-message">
-                Conectează-te din dashboard pentru a vedea biblioteca.
+                Sign in from the dashboard to see the library.
             </p>
 
             <div

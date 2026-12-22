@@ -84,15 +84,15 @@ function formatSpeed(bytesPerSecond) {
 
 function getStatusLabel(status) {
     const labels = {
-        active: "Se descarcă",
-        waiting: "În așteptare",
-        paused: "Pauză",
-        "seed-paused": "Seed oprit",
-        checking: "Se verifică",
-        seeding: "Se oferă la seed",
-        complete: "Finalizat",
-        error: "Eroare",
-        removed: "Eliminat",
+        active: "Downloading",
+        waiting: "Waiting",
+        paused: "Paused",
+        "seed-paused": "Seeding stopped",
+        checking: "Checking",
+        seeding: "Seeding",
+        complete: "Completed",
+        error: "Error",
+        removed: "Removed",
     };
 
     return labels[status] ?? status;
@@ -111,7 +111,7 @@ async function readJsonResponse(response) {
     if (!response.ok) {
         throw new Error(
             data?.error ??
-            `Cererea a eșuat: HTTP ${response.status}`,
+            `The request failed: HTTP ${response.status}`,
         );
     }
 
@@ -204,8 +204,8 @@ function renderDownloads(downloads) {
     downloadsCount.textContent =
         `${downloads.length} ${
             downloads.length === 1
-                ? "descărcare"
-                : "descărcări"
+                ? "download"
+                : "downloads"
         }`;
 
     const activeSpeed = downloads.reduce(
@@ -218,7 +218,7 @@ function renderDownloads(downloads) {
 
     if (downloads.length === 0) {
         downloadsMessage.textContent =
-            "Nu există descărcări.";
+            "There are no downloads.";
         downloadsMessage.classList.remove(
             "is-error"
         );
@@ -260,7 +260,7 @@ function renderDownloads(downloads) {
         const totalLabel =
             download.total_bytes > 0
                 ? formatBytes(download.total_bytes)
-                : "dimensiune necunoscută";
+                : "unknown size";
 
         const engineLabel =
             download.engine === "transmission"
@@ -270,7 +270,7 @@ function renderDownloads(downloads) {
         details.textContent =
             `${formatBytes(
                 download.completed_bytes
-            )} din ${totalLabel} · ${engineLabel}`;
+            )} of ${totalLabel} · ${engineLabel}`;
 
         progress.max = 100;
         progress.value = download.progress;
@@ -300,7 +300,7 @@ function renderDownloads(downloads) {
         ) {
             actions.append(
                 createActionButton(
-                    "Pauză",
+                    "Paused",
                     "secondary-button",
                     () => runDownloadAction(
                         download,
@@ -313,7 +313,7 @@ function renderDownloads(downloads) {
         if (download.status === "seeding") {
             actions.append(
                 createActionButton(
-                    "Oprește seed-ul",
+                    "Stop seeding",
                     "secondary-button",
                     () => runDownloadAction(
                         download,
@@ -326,7 +326,7 @@ function renderDownloads(downloads) {
         if (download.status === "paused") {
             actions.append(
                 createActionButton(
-                    "Continuă",
+                    "Resume",
                     "secondary-button",
                     () => runDownloadAction(
                         download,
@@ -339,7 +339,7 @@ function renderDownloads(downloads) {
         if (download.status === "seed-paused") {
             actions.append(
                 createActionButton(
-                    "Pornește seed-ul",
+                    "Start seeding",
                     "secondary-button",
                     () => runDownloadAction(
                         download,
@@ -351,7 +351,7 @@ function renderDownloads(downloads) {
 
         actions.append(
             createActionButton(
-                "Elimină",
+                "Remove",
                 "delete-button",
                 () => runDownloadAction(
                     download,
@@ -413,29 +413,29 @@ async function loadDownloads() {
             transmissionActionIsRunning;
         transmissionServiceButton.textContent =
             transmissionIsOnline
-                ? "Oprește Transmission"
-                : "Pornește Transmission";
+                ? "Stop Transmission"
+                : "Start Transmission";
         startTorrentButton.disabled =
             !transmissionIsOnline;
 
         if (transmissionIsOnline) {
             transmissionServiceMessage.textContent =
-                "Transmission rulează. Poți opri separat "
-                + "seed-ul fiecărui torrent.";
+                "Transmission is running. You can separately stop "
+                + "the seeding of each torrent.";
         } else if (data.transmission?.enabled) {
             transmissionServiceMessage.textContent =
-                "Transmission este configurat să ruleze, "
-                + "dar momentan nu răspunde.";
+                "Transmission is set to run, "
+                + "but it is not responding right now.";
         } else {
             transmissionServiceMessage.textContent =
-                "Transmission este oprit intenționat și "
-                + "watchdog-ul nu îl va reporni.";
+                "Transmission is stopped on purpose and "
+                + "the watchdog will not restart it.";
         }
 
         const serviceLabels = {
-            connected: "conectat",
-            unavailable: "indisponibil",
-            stopped: "oprit intenționat",
+            connected: "connected",
+            unavailable: "unavailable",
+            stopped: "stopped on purpose",
         };
         const serviceSummary = Object.entries(
             data.services ?? {}
@@ -445,13 +445,13 @@ async function loadDownloads() {
         );
 
         serviceStatus.textContent =
-            `${serviceSummary.join(" · ")} · actualizare automată`;
+            `${serviceSummary.join(" · ")} · updates automatically`;
         refreshButton.disabled = false;
 
         renderDownloads(data.downloads);
     } catch (error) {
         serviceStatus.textContent =
-            "Serviciile de download nu sunt disponibile";
+            "The download services are not available";
 
         downloadsMessage.textContent =
             error.message;
@@ -500,7 +500,7 @@ downloadForm.addEventListener(
             urlInput.value = "";
 
             newDownloadMessage.textContent =
-                `Download adăugat: ${data.gid}`;
+                `Download added: ${data.gid}`;
             newDownloadMessage.classList.remove(
                 "is-error"
             );
@@ -586,7 +586,7 @@ startTorrentButton.addEventListener(
 
         if (!torrentFile) {
             newDownloadMessage.textContent =
-                "Selectează un fișier .torrent.";
+                "Select a .torrent file.";
             newDownloadMessage.classList.add(
                 "is-error"
             );
@@ -600,7 +600,7 @@ startTorrentButton.addEventListener(
                 .endsWith(".torrent")
         ) {
             newDownloadMessage.textContent =
-                "Fișierul trebuie să aibă extensia .torrent.";
+                "The file must have the .torrent extension.";
             newDownloadMessage.classList.add(
                 "is-error"
             );
@@ -638,7 +638,7 @@ startTorrentButton.addEventListener(
             torrentFileInput.value = "";
 
             newDownloadMessage.textContent =
-                `Torrent pornit: ${data.torrent}`;
+                `Torrent started: ${data.torrent}`;
             newDownloadMessage.classList.remove(
                 "is-error"
             );
@@ -667,7 +667,7 @@ async function initializeDownloadsPage() {
 
         if (data.user.role !== "admin") {
             throw new Error(
-                "Pagina este disponibilă numai administratorului."
+                "This page is available only to the administrator."
             );
         }
 
@@ -683,7 +683,7 @@ async function initializeDownloadsPage() {
             2500,
         );
     } catch (error) {
-        serviceStatus.textContent = "Acces indisponibil";
+        serviceStatus.textContent = "Access unavailable";
         downloadsMessage.textContent = error.message;
         downloadsMessage.classList.add("is-error");
         downloadsMessage.hidden = false;

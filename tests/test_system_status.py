@@ -323,7 +323,7 @@ class SystemStatusRoutesTest(unittest.TestCase):
         self.assertEqual(self.login("admin").status_code, 200)
         response = self.client.get("/status")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Starea serviciilor", response.get_data(as_text=True))
+        self.assertIn("Service status", response.get_data(as_text=True))
 
     def test_intentionally_stopped_transmission_is_not_a_warning(self):
         with patch.object(

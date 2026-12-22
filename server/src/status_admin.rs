@@ -96,19 +96,19 @@ fn validate_alerts(payload: &Map<String, Value>) -> Option<Result<(Vec<bool>, Ve
         .chain(["thermal_warning_c"])
         .collect();
     if payload.len() != fields.len() || payload.keys().any(|key| !fields.contains(key.as_str())) {
-        return Some(Err("Configurația alertelor este incompletă sau invalidă.".into()));
+        return Some(Err("The alert configuration is incomplete or invalid.".into()));
     }
     let wrong: Vec<&str> = BOOLEAN_FIELDS.iter().copied().filter(|f| !payload[*f].is_boolean()).collect();
     match wrong.len() {
         0 => {}
-        _ => return Some(Err(format!("Câmpul {} trebuie să fie boolean.", wrong[0]))),
+        _ => return Some(Err(format!("The {} field must be a boolean.", wrong[0]))),
     }
     let booleans = BOOLEAN_FIELDS.iter().map(|f| payload[*f].as_bool().unwrap_or(false)).collect();
     let mut integers = Vec::new();
     for (name, minimum, maximum) in INTEGER_FIELDS {
         match payload[name].as_i64() {
             Some(value) if payload[name].is_i64() && (minimum..=maximum).contains(&value) => integers.push(value),
-            _ => return Some(Err(format!("Câmpul {name} trebuie să fie între {minimum} și {maximum}."))),
+            _ => return Some(Err(format!("The {name} field must be between {minimum} and {maximum}."))),
         }
     }
     let thermal = match &payload["thermal_warning_c"] {
@@ -116,7 +116,7 @@ fn validate_alerts(payload: &Map<String, Value>) -> Option<Result<(Vec<bool>, Ve
         _ => None,
     };
     let Some(thermal) = thermal else {
-        return Some(Err("Câmpul thermal_warning_c trebuie să fie între 30 și 60.".into()));
+        return Some(Err("The thermal_warning_c field must be between 30 and 60.".into()));
     };
     Some(Ok((booleans, integers, thermal)))
 }
@@ -140,7 +140,7 @@ fn save_alerts(files: &Files, payload: &Map<String, Value>) -> Option<Response> 
     )
     .ok()?;
     let settings = alert_settings(&db)?;
-    Some(Json(json!({"settings": settings, "message": "Configurația alertelor a fost salvată."})).into_response())
+    Some(Json(json!({"settings": settings, "message": "The alert configuration was saved."})).into_response())
 }
 
 fn test_alert(files: &Files) -> Option<Response> {
@@ -148,8 +148,8 @@ fn test_alert(files: &Files) -> Option<Response> {
         "test:manual",
         "test",
         "info",
-        "Alertă de test CloudInBuzunar",
-        "Canalul de notificări funcționează și dispozitivul poate prelua alerta.",
+        "CloudInBuzunar test alert",
+        "The notification channel works and the device can receive the alert.",
     );
     let db = open(&files.db, true).ok()?;
     db.execute(
@@ -256,7 +256,7 @@ fn service_manager() -> PathBuf {
 /// fi citită (Python ar da 500, înainte de orice scriere), deci răspunde Python.
 async fn set_service(data: &Path, service: &str, enabled: bool) -> Result<Option<bool>, String> {
     let (setting, start, stop, display, default, start_timeout) = match service {
-        "ai" => ("START_AI", "ai-start", "ai-stop", "AI-ul local", false, 75),
+        "ai" => ("START_AI", "ai-start", "ai-stop", "Local AI", false, 75),
         "aria2" => ("START_ARIA2", "aria2-start", "aria2-stop", "aria2", true, 75),
         _ => ("START_TRANSMISSION", "transmission-start", "transmission-stop", "Transmission", true, 25),
     };
@@ -264,10 +264,10 @@ async fn set_service(data: &Path, service: &str, enabled: bool) -> Result<Option
     let Some(previous) = read_setting(&config, setting, default) else {
         return Ok(None);
     };
-    let action = if enabled { "pornit" } else { "oprit" };
-    let failed = || format!("{display} nu a putut fi {action}.");
+    let action = if enabled { "started" } else { "stopped" };
+    let failed = || format!("{display} could not be {action}.");
     if write_setting(&config, setting, enabled).is_err() {
-        return Err("Configurația serviciilor nu poate fi salvată.".into());
+        return Err("The service configuration cannot be saved.".into());
     }
     let command = if enabled { start } else { stop };
     let limit = Duration::from_secs(if enabled { start_timeout } else { 25 });
@@ -290,14 +290,14 @@ async fn set_service(data: &Path, service: &str, enabled: bool) -> Result<Option
 
 async fn service(files: &Files, route: &Route, payload: &Map<String, Value>) -> Option<Response> {
     let Some(Value::Bool(enabled)) = payload.get("enabled") else {
-        return Some(error(StatusCode::BAD_REQUEST, "Câmpul enabled trebuie să fie boolean."));
+        return Some(error(StatusCode::BAD_REQUEST, "The enabled field must be a boolean."));
     };
     let id = match route {
         Route::Service(id) => id.as_str(),
         _ => "transmission",
     };
     if !matches!(id, "ai" | "aria2" | "transmission") {
-        return Some(error(StatusCode::NOT_FOUND, "Serviciul nu poate fi controlat de aici."));
+        return Some(error(StatusCode::NOT_FOUND, "The service cannot be controlled from here."));
     }
     let data = files.uploads.parent()?;
     let enabled = match set_service(data, id, *enabled).await {
@@ -306,11 +306,11 @@ async fn service(files: &Files, route: &Route, payload: &Map<String, Value>) -> 
         Err(message) => return Some(error(StatusCode::SERVICE_UNAVAILABLE, &message)),
     };
     let display = match id {
-        "ai" => "AI-ul local",
+        "ai" => "Local AI",
         "aria2" => "aria2",
         _ => "Transmission",
     };
-    let message = format!("{display} a fost {}.", if enabled { "pornit" } else { "oprit" });
+    let message = format!("{display} was {}.", if enabled { "started" } else { "stopped" });
     Some(match route {
         Route::Service(_) => Json(json!({"id": id, "enabled": enabled, "message": message})).into_response(),
         _ => Json(json!({"enabled": enabled, "message": message})).into_response(),
@@ -369,7 +369,7 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
     for name in ["enabled", "stop_ai", "stop_transmission", "stop_aria2_on_critical"] {
         if let Some(value) = payload.get(name) {
             if !value.is_boolean() {
-                return Some(Err(format!("Câmpul {name} trebuie să fie boolean.")));
+                return Some(Err(format!("The {name} field must be a boolean.")));
             }
             policy.insert(name.into(), value.clone());
         }
@@ -382,16 +382,16 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
                 Value::Bool(flag) => f64::from(u8::from(*flag)),
                 Value::String(text) => match python_float(text) {
                     Some(number) => number,
-                    None => return Some(Err(format!("Câmpul {name} trebuie să fie numeric."))),
+                    None => return Some(Err(format!("The {name} field must be numeric."))),
                 },
                 Value::Null | Value::Array(_) | Value::Object(_) => {
-                    return Some(Err(format!("Câmpul {name} trebuie să fie numeric.")));
+                    return Some(Err(format!("The {name} field must be numeric.")));
                 }
             };
             let rounded = crate::downloads::round1(number);
             policy.insert(name.into(), json!(rounded));
             if !(30.0..=55.0).contains(&rounded) {
-                return Some(Err("Pragurile termice trebuie să fie între 30 și 55 °C.".into()));
+                return Some(Err("The thermal thresholds must be between 30 and 55 °C.".into()));
             }
         }
     }
@@ -402,7 +402,7 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
     );
     if !(recovery < warning && warning < critical) {
         return Some(Err(
-            "Pragul de revenire trebuie să fie sub avertizare, iar avertizarea sub pragul critic.".into(),
+            "The recovery threshold must be below the warning, and the warning below the critical threshold.".into(),
         ));
     }
     // După verificarea pragurilor, ca în Python: `int(charge_limit)` și 80/85/100.
@@ -412,8 +412,8 @@ fn validate_policy(data: &Path, payload: &Map<String, Value>) -> Option<Result<M
         } else {
             match crate::files::py_int_value(Some(value)) {
                 Ok(limit) if [80, 85, 100].contains(&limit) => json!(limit),
-                Ok(_) => return Some(Err("Limita de încărcare trebuie să fie 80, 85 sau 100%.".into())),
-                Err(()) => return Some(Err("Limita de încărcare este invalidă.".into())),
+                Ok(_) => return Some(Err("The charge limit must be 80, 85 or 100%.".into())),
+                Err(()) => return Some(Err("The charge limit is invalid.".into())),
             }
         };
         policy.insert("charge_limit_percent".into(), stored);
@@ -480,7 +480,7 @@ fn guardian(data: &Path) -> Value {
     suspended.sort();
     json!({
         "level": state.get("level").cloned().unwrap_or(json!("unknown")),
-        "message": state.get("message").cloned().unwrap_or(json!("Guardianul nu a înregistrat încă nicio verificare.")),
+        "message": state.get("message").cloned().unwrap_or(json!("The guardian has not recorded any check yet.")),
         "checked_at": state.get("checked_at").cloned().unwrap_or(Value::Null),
         "suspended_services": suspended,
         "last_error": state.get("last_error").cloned().unwrap_or(Value::Null),
@@ -506,7 +506,7 @@ async fn power(files: &Files) -> Option<Response> {
 
 async fn charge_limit(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
     if payload.len() != 1 || !payload.contains_key("limit_percent") {
-        return Some(error(StatusCode::BAD_REQUEST, "Limita de încărcare este invalidă."));
+        return Some(error(StatusCode::BAD_REQUEST, "The charge limit is invalid."));
     }
     let limit = match &payload["limit_percent"] {
         Value::Number(n) if n.is_i64() => n.as_i64()?,
@@ -516,7 +516,7 @@ async fn charge_limit(files: &Files, payload: &Map<String, Value>) -> Option<Res
     let snapshot = crate::sensors::power().await;
     let control = &snapshot["battery"]["charge_control"];
     if control["supported"] != json!(true) {
-        return Some(error(StatusCode::CONFLICT, "Kernelul nu expune o limită de încărcare compatibilă."));
+        return Some(error(StatusCode::CONFLICT, "The kernel does not expose a compatible charge limit."));
     }
     let driver = control["driver"].as_str()?.to_owned();
     let applied = match crate::sensors::apply_charge_limit(&driver, limit).await {
@@ -536,7 +536,7 @@ async fn charge_limit(files: &Files, payload: &Map<String, Value>) -> Option<Res
     }
     Some(
         Json(json!({"limit_percent": applied, "policy": policy,
-                    "message": format!("Limita de încărcare a fost setată la {applied}%.")}))
+                    "message": format!("The charge limit was set to {applied}%.")}))
         .into_response(),
     )
 }
@@ -552,7 +552,7 @@ fn save_policy(files: &Files, payload: &Map<String, Value>) -> Option<Response> 
         "stop_aria2_on_critical",
     ];
     if payload.keys().any(|key| !allowed.contains(&key.as_str())) {
-        return Some(error(StatusCode::BAD_REQUEST, "Configurația conține câmpuri necunoscute."));
+        return Some(error(StatusCode::BAD_REQUEST, "The configuration contains unknown fields."));
     }
     let data = files.uploads.parent()?;
     let policy = match validate_policy(data, payload)? {
@@ -584,7 +584,7 @@ fn save_policy(files: &Files, payload: &Map<String, Value>) -> Option<Response> 
         let _ = std::fs::remove_file(&temporary);
         return Some(error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"));
     }
-    Some(Json(json!({"policy": policy, "message": "Protecția a fost salvată."})).into_response())
+    Some(Json(json!({"policy": policy, "message": "The protection was saved."})).into_response())
 }
 
 /// `Err(req)`: cererea merge la Python, neschimbată.

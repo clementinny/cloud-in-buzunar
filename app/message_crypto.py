@@ -40,12 +40,12 @@ def load_master_key():
         )
     except (OSError, ValueError) as error:
         raise RuntimeError(
-            "Cheia de criptare a mesajelor este invalidă."
+            "The message encryption key is invalid."
         ) from error
 
     if len(key) != 32:
         raise RuntimeError(
-            "Cheia de criptare a mesajelor este invalidă."
+            "The message encryption key is invalid."
         )
 
     return key
@@ -102,14 +102,14 @@ def decrypt_message_content(stored_content):
         token = base64.urlsafe_b64decode(encoded_token)
     except (ValueError, TypeError) as error:
         raise MessageDecryptionError(
-            "Mesajul criptat este invalid."
+            "The encrypted message is invalid."
         ) from error
 
     minimum_size = len(TOKEN_VERSION) + NONCE_SIZE + MAC_SIZE
 
     if len(token) < minimum_size or token[:1] != TOKEN_VERSION:
         raise MessageDecryptionError(
-            "Mesajul criptat este invalid."
+            "The encrypted message is invalid."
         )
 
     authenticated_data = token[:-MAC_SIZE]
@@ -128,7 +128,7 @@ def decrypt_message_content(stored_content):
         expected_signature,
     ):
         raise MessageDecryptionError(
-            "Mesajul nu poate fi autentificat cu cheia serverului."
+            "The message cannot be authenticated with the server key."
         )
 
     nonce_start = len(TOKEN_VERSION)
@@ -147,5 +147,5 @@ def decrypt_message_content(stored_content):
         return cipher.decrypt(ciphertext).decode("utf-8")
     except UnicodeDecodeError as error:
         raise MessageDecryptionError(
-            "Conținutul mesajului criptat este invalid."
+            "The content of the encrypted message is invalid."
         ) from error

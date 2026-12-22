@@ -101,7 +101,7 @@ class ServerTests(unittest.TestCase):
             # Fără sesiune: doar formularul neutru de login, fără fișiere statice.
             status, html, _ = self.request("GET", path)
             self.assertEqual(status, 200)
-            self.assertIn(b"<title>Autentificare</title>", html)
+            self.assertIn(b"<title>Sign in</title>", html)
             self.assertNotIn(b"/static/", html)
         for path in ["/", "/monitor", "/monitor/source", "/media", "/downloads", "/ai", "/watchers"]:
             status, html, _ = self.request("GET", path, headers=cookie)

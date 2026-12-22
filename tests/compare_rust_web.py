@@ -197,7 +197,7 @@ def main():
         })
     database.sync_system_alert_conditions([{
         "alert_key": "battery:low", "category": "battery", "severity": "warning",
-        "title": "Baterie scăzută", "message": "Bateria are 10%.",
+        "title": "Battery low", "message": "Bateria are 10%.",
     }], 30)
 
     from app.main import app  # creează cheia sesiunii înainte de pornirea lui Rust
@@ -275,8 +275,8 @@ def main():
             "/api/system/alerts?limit=1", "/api/system/alerts?limit=0", "/status", "/messages",
             "/api/system/status", "/api/ai/status",
         ]
-        volatile = {("web", "PID worker"), ("web", "Uptime dispozitiv"), ("database", "Verificare"), ("memory", "Disponibil"),
-                    ("battery", "Temperatură")}
+        volatile = {("web", "PID worker"), ("web", "Device uptime"), ("database", "Check"), ("memory", "Available"), ("memory", "Swap used"),
+                    ("battery", "Temperature")}
 
         def normalize(path, data):
             if path == "/api/system/status" and isinstance(data, dict) and "services" in data:
@@ -333,7 +333,7 @@ def main():
             """Fără sesiune validă, Rust arată doar formularul neutru de login (schimbare voită)."""
             reply = request(rust_port, path, cookie)
             body = reply[5].decode("utf-8", "replace")
-            ok = (reply[0] == 200 and "<title>Autentificare</title>" in body and "Cloudul meu" not in body
+            ok = (reply[0] == 200 and "<title>Sign in</title>" in body and "My personal cloud" not in body
                   and reply[6].get("cache-control") == "private, no-store")
             print(f"{'identic' if ok else 'DIFERIT':8} {reply[0]} {label:12} {path} (login)")
             if not ok:
@@ -349,7 +349,7 @@ def main():
             login_page_check("fără", path, None)
             login_page_check("expirat", path, cookies.get("expired"))
             reply = request(rust_port, path, cookies["admin"])
-            ok = reply[0] == 200 and "<title>Autentificare</title>" not in reply[5].decode("utf-8", "replace")
+            ok = reply[0] == 200 and "<title>Sign in</title>" not in reply[5].decode("utf-8", "replace")
             print(f"{'identic' if ok else 'DIFERIT':8} {reply[0]} admin        {path} (pagina reală)")
             if not ok:
                 failures.append(("admin", path, "pagina reală lipsește"))
@@ -765,7 +765,7 @@ def main():
                 ("control sursă veche", {"state": "live"}, source_row("sursa-veche-0001", seen=stale)),
                 ("control deja live", {"state": "live", "speaker_only": True},
                  source_row("sursa-live-00001", desired="live", speaker=1)),
-                ("control stare greșită", {"state": "oprit"}, armed),
+                ("control stare greșită", {"state": "stopped"}, armed),
                 ("control stare listă", {"state": ["live"]}, armed),
                 ("control cameră greșită", {"state": "live", "camera_facing": "spate"}, armed),
                 ("control difuzor text", {"state": "live", "speaker_only": "da"}, armed)):
@@ -1726,7 +1726,7 @@ def main():
                     print(f"DIFERIT  fără Flask {label} {path}: {status} != {expected}")
         status = request(rust_port, "/api/files/raport%20final.pdf", cookies["admin"])[0]
         if status != 200:
-            failures.append(("descărcare", "/api/files", f"fără Flask: {status}"))
+            failures.append(("download", "/api/files", f"fără Flask: {status}"))
         status = request(rust_port, f"/s/{good}")[0]
         if status != 200:
             failures.append(("link public", "/s/", f"fără Flask: {status}"))
@@ -1736,7 +1736,7 @@ def main():
             failures.append(("încărcare", "/api/files", f"fără Flask: {status}"))
             print(f"DIFERIT  fără Flask încărcare: {status} != 201")
         for label, method, path, body, expected in (
-                ("descărcări", "GET", "/api/downloads", None, 200),
+                ("downloads", "GET", "/api/downloads", None, 200),
                 ("AI istoric", "GET", "/api/ai/history", None, 200),
                 ("backup listă", "GET", "/api/admin/backups", None, 200),
                 ("migrare descărcare", "GET", "/api/admin/migrations/cloud-in-buzunar-migration-20260912T155030Z.tar.gz/download", None, 200),

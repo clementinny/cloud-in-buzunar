@@ -89,7 +89,7 @@ async function readJsonResponse(response) {
     if (!response.ok) {
         throw new Error(
             data?.error
-            ?? `Cererea a eșuat: HTTP ${response.status}`,
+            ?? `The request failed: HTTP ${response.status}`,
         );
     }
 
@@ -125,14 +125,14 @@ function formatBytes(bytes) {
 
 function recordingModeLabel(mode) {
     if (mode === "audio") {
-        return "Se înregistrează numai sunetul";
+        return "Only sound is recorded";
     }
 
     if (mode === "video") {
-        return "Se înregistrează video și sunet la 480p";
+        return "Video and sound are recorded at 480p";
     }
 
-    return "Înregistrarea este oprită";
+    return "Recording is off";
 }
 
 
@@ -153,11 +153,11 @@ function appendReanalyzeButton(activity, entry) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "monitor-speech-reanalyze";
-    button.textContent = "Reanalizează";
-    button.title = "Repetă detectarea cu setările actuale";
+    button.textContent = "Analyze again";
+    button.title = "Repeat the detection with the current settings";
     button.addEventListener("click", async () => {
         button.disabled = true;
-        button.textContent = "Se pornește...";
+        button.textContent = "Starting...";
 
         try {
             const response = await fetch(
@@ -169,7 +169,7 @@ function appendReanalyzeButton(activity, entry) {
         } catch (error) {
             showError(error.message);
             button.disabled = false;
-            button.textContent = "Reanalizează";
+            button.textContent = "Analyze again";
         }
     });
     activity.append(button);
@@ -181,20 +181,20 @@ function createSpeechActivity(entry, player) {
     activity.className = "monitor-speech-activity";
 
     if (["pending", "processing"].includes(entry.speech_status)) {
-        activity.textContent = "Se verifică dacă se aude vorbire...";
+        activity.textContent = "Checking for speech...";
         return activity;
     }
 
     if (entry.speech_status === "unavailable") {
         activity.textContent =
-            "Analiza vorbirii necesită FFmpeg pe server.";
+            "Speech analysis requires FFmpeg on the server.";
         appendReanalyzeButton(activity, entry);
         return activity;
     }
 
     if (entry.speech_status === "failed") {
         activity.textContent =
-            "Înregistrarea nu a putut fi analizată.";
+            "The recording could not be analyzed.";
         appendReanalyzeButton(activity, entry);
         return activity;
     }
@@ -205,13 +205,13 @@ function createSpeechActivity(entry, player) {
 
     if (events.length === 0) {
         activity.classList.add("is-quiet");
-        activity.textContent = "Nu s-a detectat vorbire.";
+        activity.textContent = "No speech was detected.";
         appendReanalyzeButton(activity, entry);
         return activity;
     }
 
     const label = document.createElement("strong");
-    label.textContent = "Vorbire probabilă: ";
+    label.textContent = "Probable speech: ";
     activity.append(label);
 
     for (const timestamp of events.slice(0, 12)) {
@@ -219,7 +219,7 @@ function createSpeechActivity(entry, player) {
         jumpButton.type = "button";
         jumpButton.className = "monitor-speech-time";
         jumpButton.textContent = formatRecordingOffset(timestamp);
-        jumpButton.title = "Redă de la acest moment";
+        jumpButton.title = "Play from this moment";
         jumpButton.addEventListener("click", () => {
             player.currentTime = timestamp;
             player.play().catch(() => {});
@@ -251,7 +251,7 @@ function renderRecordingControls(data) {
 
     if (!data.armed) {
         recordingStatus.textContent =
-            "Armează aplicația Android pentru a înregistra.";
+            "Arm the Android app to record.";
         recordingModeSelect.disabled = true;
         recordingRetentionSelect.disabled = true;
         recordingCameraFacingSelect.disabled = true;
@@ -271,12 +271,12 @@ function renderRecordingControls(data) {
 
     if (data.active && !data.speaker_only && settings.desired_mode !== "off") {
         recordingStatus.textContent = settings.desired_mode === "audio"
-            ? "LIVE · sunetul transmis este arhivat în browser"
-            : "LIVE · transmisia video și audio este arhivată în browser";
+            ? "LIVE · the streamed sound is archived in the browser"
+            : "LIVE · the video and audio stream is archived in the browser";
     } else if (settings.desired_mode !== settings.actual_mode) {
         recordingStatus.textContent = settings.desired_mode === "off"
-            ? "Se oprește și se salvează segmentul curent..."
-            : "Telefonul pregătește înregistrarea...";
+            ? "Stopping and saving the current segment..."
+            : "The phone is preparing the recording...";
     } else {
         recordingStatus.textContent = recordingModeLabel(
             settings.actual_mode,
@@ -301,7 +301,7 @@ function renderRecordings(entries) {
     if (entries.length === 0) {
         const empty = document.createElement("p");
         empty.className = "monitor-recording-empty";
-        empty.textContent = "Nu există încă înregistrări.";
+        empty.textContent = "There are no recordings yet.";
         recordingList.append(empty);
         return;
     }
@@ -315,13 +315,13 @@ function renderRecordings(entries) {
         const startedAt = new Date(entry.started_at);
         const endedAt = new Date(entry.ended_at);
         title.textContent = entry.mode === "audio"
-            ? "Microfon"
-            : "Video + microfon · 480p";
+            ? "Microphone"
+            : "Video + microphone · 480p";
 
         const details = document.createElement("p");
         details.textContent = (
-            `${startedAt.toLocaleString("ro-RO")} – `
-            + `${endedAt.toLocaleTimeString("ro-RO")} · `
+            `${startedAt.toLocaleString("en-GB")} – `
+            + `${endedAt.toLocaleTimeString("en-GB")} · `
             + formatBytes(entry.size_bytes)
         );
         information.append(title, details);
@@ -366,7 +366,7 @@ function renderRecordings(entries) {
 
                 if (!response.ok) {
                     throw new Error(
-                        `Înregistrarea nu a putut fi încărcată: HTTP ${response.status}`,
+                        `The recording could not be loaded: HTTP ${response.status}`,
                     );
                 }
 
@@ -408,9 +408,9 @@ function renderRecordings(entries) {
         const deleteButton = document.createElement("button");
         deleteButton.type = "button";
         deleteButton.className = "danger-button";
-        deleteButton.textContent = "Șterge";
+        deleteButton.textContent = "Delete";
         deleteButton.addEventListener("click", async () => {
-            if (!window.confirm("Ștergi această înregistrare?")) {
+            if (!window.confirm("Delete this recording?")) {
                 return;
             }
 
@@ -478,9 +478,9 @@ async function loadRecordings({skipWhilePlaying = false} = {}) {
         return;
     }
 
-    const label = data.count === 1 ? "înregistrare" : "înregistrări";
+    const label = data.count === 1 ? "recording" : "recordings";
     recordingCount.textContent = `${data.count} ${label}`;
-    recordingStorage.textContent = `${formatBytes(data.size_bytes)} ocupați`;
+    recordingStorage.textContent = `${formatBytes(data.size_bytes)} used`;
     const recordingsKey = JSON.stringify(data.recordings);
     if (recordingsKey !== renderedRecordingsKey) {
         renderRecordings(data.recordings);
@@ -550,8 +550,8 @@ function maybeStartBrowserRecording() {
 
     if (typeof MediaRecorder === "undefined") {
         showError(
-            "Browserul nu poate arhiva transmisia live. "
-            + "Înregistrarea locală va continua după oprirea live-ului.",
+            "The browser cannot archive the live stream. "
+            + "Local recording will continue after the live stream stops.",
         );
         return;
     }
@@ -609,7 +609,7 @@ function maybeStartBrowserRecording() {
     } catch (error) {
         browserMediaRecorder = null;
         browserRecordingMode = "off";
-        showError(`Arhivarea transmisiei nu a pornit: ${error.message}`);
+        showError(`Stream archiving did not start: ${error.message}`);
     }
 }
 
@@ -723,8 +723,8 @@ function updateSpeakerControls() {
     speakerMicButton.disabled = !ready || outgoingAudio?.kind === "file";
     speakerFileButton.disabled = !ready || Boolean(outgoingAudio);
     speakerMicButton.textContent = outgoingAudio?.kind === "mic"
-        ? "Oprește microfonul meu"
-        : "Pornește microfonul meu";
+        ? "Stop my microphone"
+        : "Start my microphone";
 }
 
 
@@ -759,14 +759,14 @@ async function sendSpeakerAudio(kind, file = null) {
     try {
         if (kind === "mic") {
             if (!navigator.mediaDevices?.getUserMedia) {
-                throw new Error("Deschide pagina prin HTTPS pentru a folosi microfonul.");
+                throw new Error("Open the page over HTTPS to use the microphone.");
             }
             const stream = await navigator.mediaDevices.getUserMedia({
                 audio: {echoCancellation: true, noiseSuppression: true},
             });
             audio.track = stream.getAudioTracks()[0];
             if (!audio.track) {
-                throw new Error("Microfonul nu a furnizat o pistă audio.");
+                throw new Error("The microphone provided no audio track.");
             }
             audio.track.addEventListener("ended", () => {
                 if (outgoingAudio === audio) {
@@ -775,13 +775,13 @@ async function sendSpeakerAudio(kind, file = null) {
             });
         } else {
             if (!file || file.size > 10 * 1024 * 1024) {
-                throw new Error("Alege un fișier audio de cel mult 10 MB.");
+                throw new Error("Choose an audio file of at most 10 MB.");
             }
             audio.context = new AudioContext();
             await audio.context.resume();
             const decoded = await audio.context.decodeAudioData(await file.arrayBuffer());
             if (decoded.duration > 60) {
-                throw new Error("Alege un sunet de cel mult 60 de secunde.");
+                throw new Error("Choose a sound of at most 60 seconds.");
             }
             const destination = audio.context.createMediaStreamDestination();
             destination.channelCount = 1;
@@ -869,7 +869,7 @@ async function sendViewerHeartbeat() {
 
     if (!data.active) {
         closeViewerConnection(
-            "Sesiunea de vizualizare s-a încheiat.",
+            "The viewing session has ended.",
         );
     }
 }
@@ -885,22 +885,22 @@ function updateConnectionState() {
 
     if (state === "connected") {
         connectionStatus.textContent =
-            speakerSender ? "Difuzor A70 conectat." :
-                "Conectat direct la camera telefonului.";
+            speakerSender ? "A70 speaker connected." :
+                "Connected directly to the phone camera.";
         liveBadge.hidden = false;
         maybeStartBrowserRecording();
         return;
     }
 
     if (state === "connecting") {
-        connectionStatus.textContent = "Se stabilește conexiunea...";
+        connectionStatus.textContent = "Connecting...";
         return;
     }
 
     if (["failed", "disconnected", "closed"].includes(state)) {
         const stoppingSpeaker = Boolean(speakerSender);
         closeViewerConnection(
-            "Conexiunea cu sursa s-a încheiat.",
+            "The connection to the source has ended.",
         );
         if (stoppingSpeaker) {
             availableSession = null;
@@ -918,7 +918,7 @@ async function connectToSource() {
 
     clearError();
     connectButton.disabled = true;
-    connectionStatus.textContent = "Se pregătește conexiunea...";
+    connectionStatus.textContent = "Preparing the connection...";
 
     const requestedSession = availableSession;
     const connection = new RTCPeerConnection({
@@ -957,7 +957,7 @@ async function connectToSource() {
 
         remoteVideo.play().catch(() => {
             connectionStatus.textContent =
-                "Conectat. Apasă Play pentru a activa sunetul.";
+                "Connected. Press Play to enable sound.";
         });
         maybeStartBrowserRecording();
     });
@@ -975,7 +975,7 @@ async function connectToSource() {
                 (transceiver) => transceiver.receiver.track.kind === "audio",
             );
             if (!audio) {
-                throw new Error("Aplicația A70 nu a oferit o conexiune audio.");
+                throw new Error("The A70 app offered no audio connection.");
             }
             audio.direction = "sendonly";
             speakerSender = audio.sender;
@@ -1005,7 +1005,7 @@ async function connectToSource() {
         }
         connectWhenReady = false;
         connectionStatus.textContent =
-            "Răspuns trimis. Se așteaptă fluxul...";
+            "Answer sent. Waiting for the stream...";
 
         viewerHeartbeatTimer = window.setInterval(() => {
             sendViewerHeartbeat().catch((error) => {
@@ -1017,7 +1017,7 @@ async function connectToSource() {
             return;
         }
         closeViewerConnection(
-            "Conexiunea nu a putut fi stabilită.",
+            "The connection could not be established.",
         );
         showError(error.message);
     }
@@ -1033,7 +1033,7 @@ async function loadMonitorStatus() {
         || !data.speaker_supported || data.desired_state !== "armed"
         || data.source_state !== "armed" || connectWhenReady;
     stopSourceButton.textContent = data.speaker_only
-        ? "Oprește difuzorul" : "Oprește camera și microfonul";
+        ? "Stop speaker" : "Stop camera and microphone";
     renderRecordingControls(data);
 
     if (!data.armed) {
@@ -1042,14 +1042,14 @@ async function loadMonitorStatus() {
         cameraFacingSelect.disabled = true;
         availableSession = null;
         connectWhenReady = false;
-        monitorStatus.textContent = "Nicio sursă armată";
+        monitorStatus.textContent = "No source armed";
         startRemoteButton.disabled = true;
         stopSourceButton.disabled = true;
         connectButton.disabled = true;
 
         if (peerConnection) {
             closeViewerConnection(
-                "Pagina sursă nu mai este disponibilă.",
+                "The source page is no longer available.",
             );
         }
 
@@ -1065,7 +1065,7 @@ async function loadMonitorStatus() {
 
     if (data.source_state === "error") {
         monitorStatus.textContent =
-            `Sursă armată de ${ownerName} · eroare`;
+            `Source armed by ${ownerName} · error`;
         startRemoteButton.disabled = true;
         stopSourceButton.disabled = false;
         cameraFacingSelect.disabled = true;
@@ -1079,14 +1079,14 @@ async function loadMonitorStatus() {
         && !data.active
     ) {
         monitorStatus.textContent =
-            data.speaker_only ? "Difuzorul pornește..." :
-                `Sursă armată de ${ownerName} · camera pornește...`;
+            data.speaker_only ? "The speaker is starting..." :
+                `Source armed by ${ownerName} · the camera is starting...`;
         startRemoteButton.disabled = true;
         stopSourceButton.disabled = false;
         cameraFacingSelect.disabled = true;
     } else if (!data.active) {
         monitorStatus.textContent =
-            `Sursă armată de ${ownerName} · camera este oprită`;
+            `Source armed by ${ownerName} · the camera is off`;
         startRemoteButton.disabled = false;
         stopSourceButton.disabled = true;
         cameraFacingSelect.disabled = false;
@@ -1096,7 +1096,7 @@ async function loadMonitorStatus() {
 
         if (peerConnection) {
             closeViewerConnection(
-                "Camera și microfonul au fost oprite.",
+                "The camera and microphone were stopped.",
             );
         }
 
@@ -1114,20 +1114,20 @@ async function loadMonitorStatus() {
         && connectedSessionId !== data.session_id
     ) {
         closeViewerConnection(
-            "A fost pornită o transmisie nouă.",
+            "A new stream was started.",
         );
     }
 
     availableSession = data;
     monitorStatus.textContent =
-        data.speaker_only ? "Difuzorul A70 este activ" :
-            `Camera este activă · pornită de ${ownerName}`;
+        data.speaker_only ? "The A70 speaker is active" :
+            `The camera is active · started by ${ownerName}`;
     if (data.speaker_only && !speakerSender) {
-        placeholder.textContent = "Apasă Reconectează pentru a folosi difuzorul.";
+        placeholder.textContent = "Press Reconnect to use the speaker.";
     } else {
         placeholder.textContent = speakerSender
-            ? "Pornește microfonul sau alege un fișier audio."
-            : "Nu există momentan o transmisie activă.";
+            ? "Start the microphone or choose an audio file."
+            : "There is no active stream right now.";
     }
     startRemoteButton.disabled = true;
     stopSourceButton.disabled = false;
@@ -1168,9 +1168,9 @@ async function startRemoteCapture() {
     connectWhenReady = true;
     startRemoteButton.disabled = true;
     stopSourceButton.disabled = false;
-    monitorStatus.textContent = "Comandă trimisă către telefon...";
+    monitorStatus.textContent = "Command sent to the phone...";
     connectionStatus.textContent =
-        "Camera pornește; conexiunea se va face automat.";
+        "The camera is starting; it will connect automatically.";
 
     try {
         await setRemoteCaptureState(
@@ -1194,8 +1194,8 @@ async function stopRemoteCapture({confirmAction = true} = {}) {
     if (
         confirmAction && !availableSession?.speaker_only && !speakerSender
         && !window.confirm(
-            "Oprești camera și microfonul de pe telefon? "
-            + "Pagina va rămâne armată.",
+            "Stop the phone’s camera and microphone? "
+            + "The page will stay armed.",
         )
     ) {
         return;
@@ -1212,8 +1212,8 @@ async function stopRemoteCapture({confirmAction = true} = {}) {
         await stopBrowserRecordingSegment();
         availableSession = null;
         closeViewerConnection(
-            stoppingSpeaker ? "Difuzorul a fost oprit." :
-                "Camera și microfonul au fost oprite. Sursa rămâne armată.",
+            stoppingSpeaker ? "The speaker was stopped." :
+                "The camera and microphone were stopped. The source stays armed.",
         );
         await loadMonitorStatus();
     } catch (error) {
@@ -1246,7 +1246,7 @@ startSpeakerButton.addEventListener("click", async () => {
     connectWhenReady = true;
     startSpeakerButton.disabled = true;
     startRemoteButton.disabled = true;
-    connectionStatus.textContent = "Se pregătește difuzorul A70...";
+    connectionStatus.textContent = "Preparing the A70 speaker...";
     try {
         await setRemoteCaptureState("live", null, true);
         await loadMonitorStatus();
@@ -1331,7 +1331,7 @@ createPairingCodeButton.addEventListener("click", async () => {
         pairingCode.textContent = data.code;
         pairingCode.hidden = false;
         pairingCodeStatus.textContent =
-            "Valabil 5 minute · o singură utilizare";
+            "Valid for 5 minutes · single use";
         pairingCodeStatus.hidden = false;
     } catch (error) {
         showError(error.message);
@@ -1350,9 +1350,9 @@ async function initializeMonitorPage() {
             loadRecordings(),
         ]);
     } catch (error) {
-        monitorStatus.textContent = "Acces indisponibil";
+        monitorStatus.textContent = "Access unavailable";
         connectionStatus.textContent =
-            "Autentifică-te ca administrator în dashboard.";
+            "Sign in as an administrator in the dashboard.";
         showError(error.message);
         return;
     }

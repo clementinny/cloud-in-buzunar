@@ -721,8 +721,8 @@ def monitor_control():
         if get_active_monitor_source() is not None:
             return jsonify({
                 "error": (
-                    "Oprește sesiunea curentă și verifică dacă "
-                    "aplicația de pe A70 este actualizată."
+                    "Stop the current session and check that "
+                    "the app on the A70 is up to date."
                 ),
             }), 409
         return jsonify({"error": "No armed source available"}), 404
@@ -772,7 +772,7 @@ def monitor_recording_control():
         return jsonify(
             {
                 "error": (
-                    "Oprește transmisia live înainte de înregistrare"
+                    "Stop the live stream before recording"
                 )
             }
         ), 409

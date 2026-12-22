@@ -156,8 +156,8 @@ def read_android_cpu_processes():
         "available": False,
         "processes": [],
         "note": (
-            "Acordă aplicației Termux acces root pentru a vedea "
-            "procesele întregului telefon."
+            "Grant Termux root access to see "
+            "the processes of the whole phone."
         ),
     }
 
@@ -188,15 +188,15 @@ def read_android_cpu_processes():
     if not processes:
         return {
             **unavailable,
-            "note": "Android nu a raportat momentan procese cu activitate CPU.",
+            "note": "Android currently reported no processes with CPU activity.",
         }
 
     return {
         "available": True,
         "processes": processes[:50],
         "note": (
-            "Raport Android obținut cu root; include aplicațiile, "
-            "serviciile de sistem și procesele Termux."
+            "Android report obtained with root; includes apps, "
+            "system services and Termux processes."
         ),
     }
 
@@ -240,7 +240,7 @@ def parse_process_status(text):
     rss_bytes = int(rss_fields[0]) * 1024
 
     return {
-        "name": values.get("Name", "necunoscut"),
+        "name": values.get("Name", "unknown"),
         "uid": uid,
         "rss_bytes": rss_bytes,
     }
@@ -268,7 +268,7 @@ def identify_process(name, command):
     normalized_name = name.lower()
 
     if "llama-server" in normalized or normalized_name == "llama-server":
-        return "AI local", "ai"
+        return "Local AI", "ai"
 
     if (
         "transmission-daemon" in normalized
@@ -280,22 +280,22 @@ def identify_process(name, command):
         return "aria2", "aria2"
 
     if normalized_name == "cloud-server" or normalized.endswith("/cloud-server"):
-        return "Server web (Rust)", "web"
+        return "Web server (Rust)", "web"
 
     if "gunicorn" in normalized and "app.main:app" in normalized:
-        return "Server web (Gunicorn)", "web"
+        return "Web server (Gunicorn)", "web"
 
     if "cloud-services.sh" in normalized and "watchdog" in normalized:
         return "Watchdog CloudInBuzunar", "watchdog"
 
     if normalized_name == "sshd" or "/sshd" in normalized:
-        return "Acces SSH", "ssh"
+        return "SSH access", "ssh"
 
     if "ffmpeg" in normalized or normalized_name == "ffmpeg":
-        return "Analiză audio/video (FFmpeg)", "ffmpeg"
+        return "Audio/video analysis (FFmpeg)", "ffmpeg"
 
     if normalized_name.startswith("python"):
-        return "Proces Python", "python"
+        return "Python process", "python"
 
     return name, "other"
 
@@ -417,7 +417,7 @@ def read_gpu_status(root_values=ROOT_VALUES_UNSET):
         "maximum_frequency_hz": None,
         "source": None,
         "note": (
-            "Android nu expune statisticile GPU acestui proces Termux."
+            "Android does not expose GPU statistics to this Termux process."
         ),
     }
 
@@ -434,7 +434,7 @@ def read_gpu_status(root_values=ROOT_VALUES_UNSET):
         )
         result["available"] = True
         result["source"] = "android"
-        result["note"] = "Utilizare GPU raportată de driverul Android."
+        result["note"] = "GPU usage reported by the Android driver."
     except (OSError, ValueError, IndexError):
         pass
 
@@ -506,8 +506,8 @@ def read_gpu_status(root_values=ROOT_VALUES_UNSET):
             result["available"] = True
             result["source"] = "root"
             result["note"] = (
-                "Utilizare și frecvență GPU citite din driverul Adreno "
-                "cu permisiune root."
+                "GPU usage and frequency read from the Adreno driver "
+                "with root permission."
             )
 
     return result
@@ -550,7 +550,7 @@ def build_network_summary(first, second, elapsed_seconds):
         "received_bytes": sum(item["received_bytes"] for item in interfaces),
         "sent_bytes": sum(item["sent_bytes"] for item in interfaces),
         "interfaces": interfaces,
-        "note": "Include traficul LAN și internet; loopback-ul este exclus.",
+        "note": "Includes LAN and internet traffic; loopback is excluded.",
     }
 
 
@@ -562,24 +562,24 @@ def get_managed_services(processes):
     return [
         {
             "id": "ai",
-            "name": "AI local",
+            "name": "Local AI",
             "enabled": ai_is_enabled(),
             "running": "ai" in running_services,
-            "impact": "Oprirea eliberează cel mai mult RAM și CPU.",
+            "impact": "Stopping it frees the most RAM and CPU.",
         },
         {
             "id": "transmission",
             "name": "Transmission",
             "enabled": transmission_is_enabled(),
             "running": "transmission" in running_services,
-            "impact": "Oprirea întrerupe descărcarea și seeding-ul.",
+            "impact": "Stopping it interrupts downloading and seeding.",
         },
         {
             "id": "aria2",
             "name": "aria2",
             "enabled": aria2_is_enabled(),
             "running": "aria2" in running_services,
-            "impact": "Oprirea întrerupe descărcările aria2 active.",
+            "impact": "Stopping it interrupts the active aria2 downloads.",
         },
     ]
 
@@ -736,13 +736,13 @@ def collect_resource_usage(
                 1,
             ),
             "note": {
-                "android": "Utilizare totală raportată direct de Android.",
-                "root": "Utilizare totală citită cu permisiune root.",
+                "android": "Total usage reported directly by Android.",
+                "root": "Total usage read with root permission.",
                 "termux_estimate": (
-                    "Estimare din procesele vizibile în Termux; "
-                    "procesele Android din alte aplicații nu sunt incluse."
+                    "Estimate from the processes visible in Termux; "
+                    "Android processes from other apps are not included."
                 ),
-            }.get(cpu_source, "Utilizarea CPU nu poate fi citită."),
+            }.get(cpu_source, "CPU usage cannot be read."),
         },
         "memory": {
             "available": total_memory > 0,
@@ -776,8 +776,8 @@ def collect_resource_usage(
                     "available": False,
                     "processes": [],
                     "note": (
-                        "Lista completă Android este colectată numai la "
-                        "actualizarea manuală a panoului."
+                        "The full Android list is collected only when "
+                        "the panel is refreshed manually."
                     ),
                 }
             )
@@ -785,7 +785,7 @@ def collect_resource_usage(
         "processes": processes[:50],
         "managed_services": get_managed_services(processes),
         "process_note": (
-            "Sunt afișate procesele vizibile utilizatorului Termux. "
-            "CPU proces folosește convenția top: un nucleu ocupat = 100%."
+            "Shows the processes visible to the Termux user. "
+            "Process CPU uses the top convention: one busy core = 100%."
         ),
     }

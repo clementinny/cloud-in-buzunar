@@ -279,7 +279,7 @@ def ai_chat():
         start_selected_model()
     except AiRuntimeError as error:
         return jsonify(
-            {"error": f"Modelul AI nu a putut porni: {error}"}
+            {"error": f"The AI model could not start: {error}"}
         ), 503
 
     append_ai_message(

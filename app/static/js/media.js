@@ -131,7 +131,7 @@ function selectFile(file) {
         clearSelectedFile();
 
         uploadMessage.textContent =
-            "Fișierul depășește limita de 50 GB.";
+            "The file exceeds the 50 GB limit.";
         uploadMessage.classList.add("is-error");
         uploadMessage.hidden = false;
         return;
@@ -190,7 +190,7 @@ function createPreview(file) {
 
 async function deleteMedia(file) {
     const confirmed = window.confirm(
-        `Ștergi definitiv „${file.name}”?`,
+        `Permanently delete “${file.name}”?`,
     );
 
     if (!confirmed) {
@@ -206,14 +206,14 @@ async function deleteMedia(file) {
 
     if (!response.ok) {
         throw new Error(
-            `Ștergerea a eșuat: HTTP ${response.status}`,
+            `Deleting failed: HTTP ${response.status}`,
         );
     }
 
     await loadMedia();
 
     mediaMessage.textContent =
-        `${file.name} a fost șters.`;
+        `${file.name} was deleted.`;
     mediaMessage.classList.remove("is-error");
     mediaMessage.hidden = false;
 }
@@ -233,8 +233,8 @@ function renderMedia() {
     mediaCount.textContent =
         `${mediaFiles.length} ${
             mediaFiles.length === 1
-                ? "element"
-                : "elemente"
+                ? "item"
+                : "items"
         }`;
 
     filters.hidden = mediaFiles.length === 0;
@@ -242,8 +242,8 @@ function renderMedia() {
     if (visibleFiles.length === 0) {
         mediaMessage.textContent =
             mediaFiles.length === 0
-                ? "Biblioteca este goală."
-                : "Nu există elemente în această categorie.";
+                ? "The library is empty."
+                : "There are no items in this category.";
 
         mediaMessage.classList.remove("is-error");
         mediaMessage.hidden = false;
@@ -275,19 +275,19 @@ function renderMedia() {
             file.path,
             true,
         );
-        downloadLink.textContent = "Descarcă";
+        downloadLink.textContent = "Download";
         downloadLink.className = "media-download-button";
         downloadLink.setAttribute("download", file.name);
 
         deleteButton.type = "button";
-        deleteButton.textContent = "Șterge";
+        deleteButton.textContent = "Delete";
         deleteButton.className = "delete-button";
 
         deleteButton.addEventListener(
             "click",
             async () => {
                 deleteButton.disabled = true;
-                deleteButton.textContent = "Se șterge...";
+                deleteButton.textContent = "Deleting...";
 
                 try {
                     await deleteMedia(file);
@@ -300,7 +300,7 @@ function renderMedia() {
                     mediaMessage.hidden = false;
 
                     deleteButton.disabled = false;
-                    deleteButton.textContent = "Șterge";
+                    deleteButton.textContent = "Delete";
                 }
             },
         );
@@ -323,13 +323,13 @@ async function loadMedia() {
 
         if (response.status === 401) {
             throw new Error(
-                "Conectează-te din dashboard.",
+                "Sign in from the dashboard.",
             );
         }
 
         if (!response.ok) {
             throw new Error(
-                `Biblioteca nu poate fi încărcată: HTTP ${response.status}`,
+                `The library could not be loaded: HTTP ${response.status}`,
             );
         }
 
@@ -358,7 +358,7 @@ async function readJsonResponse(response) {
     if (!response.ok) {
         throw new Error(
             data?.error ??
-            `Cererea a eșuat: HTTP ${response.status}`,
+            `The request failed: HTTP ${response.status}`,
         );
     }
 
@@ -418,7 +418,7 @@ function updateMediaStatus() {
         && selectedOwnerName
     ) {
         userStatus.textContent =
-            `Administrezi biblioteca lui ` +
+            `Managing the library of ` +
             `${selectedOwnerName}`;
         return;
     }
@@ -427,7 +427,7 @@ function updateMediaStatus() {
         `${currentUser.username} · ${
             currentUser.role === "admin"
                 ? "administrator"
-                : "utilizator"
+                : "user"
         }`;
 }
 
@@ -492,7 +492,7 @@ async function uploadMedia(file) {
 
     if (upload.resumed && offset > 0) {
         uploadMessage.textContent =
-            `Upload reluat de la ${formatBytes(offset)}.`;
+            `Upload resumed at ${formatBytes(offset)}.`;
         uploadMessage.classList.remove("is-error");
         uploadMessage.hidden = false;
     }
@@ -534,7 +534,7 @@ async function initializeMediaPage() {
 
         if (!response.ok) {
             throw new Error(
-                "Nu ești conectat. Revino în dashboard și conectează-te.",
+                "You are not signed in. Go back to the dashboard and sign in.",
             );
         }
 
@@ -553,7 +553,7 @@ async function initializeMediaPage() {
 
         await loadMedia();
     } catch (error) {
-        userStatus.textContent = "Neconectat";
+        userStatus.textContent = "Not signed in";
         mediaMessage.textContent = error.message;
         mediaMessage.classList.add("is-error");
         mediaMessage.hidden = false;
@@ -626,7 +626,7 @@ uploadForm.addEventListener(
             await loadMedia();
 
             uploadMessage.textContent =
-                `${uploadedFile.name} a fost încărcat.`;
+                `${uploadedFile.name} was uploaded.`;
             uploadMessage.classList.remove("is-error");
             uploadMessage.hidden = false;
         } catch (error) {

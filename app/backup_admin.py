@@ -70,7 +70,7 @@ def admin_restore_backup(backup_name):
         return jsonify(
             {
                 "error": (
-                    "Confirmarea nu corespunde numelui backupului."
+                    "The confirmation does not match the backup name."
                 )
             }
         ), 400

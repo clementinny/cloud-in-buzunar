@@ -477,7 +477,7 @@ fn control(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
     };
     if mode != "off" && (desired == "live" || matches!(actual.as_str(), "starting" | "live")) {
         tx.commit().ok()?;
-        return Some(error(StatusCode::CONFLICT, "Oprește transmisia live înainte de înregistrare"));
+        return Some(error(StatusCode::CONFLICT, "Stop the live stream before recording"));
     }
     // `set_monitor_source_desired_state("armed")`.
     tx.execute(

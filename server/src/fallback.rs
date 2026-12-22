@@ -93,16 +93,16 @@ fn body_rule(method: &str, rule: &str) -> Option<&'static str> {
         | ("POST", "/api/monitor/viewer/heartbeat" | "/api/shares" | "/api/folders" | "/api/admin/vaults/<int:user_id>/folders")
         | ("PATCH", "/api/entries/<path:relative_path>" | "/api/admin/vaults/<int:user_id>/entries/<path:relative_path>") => EXPECTED,
         ("POST", "/api/downloads/transmission/service" | "/api/system/resources/services/<string:service_id>") => {
-            "Câmpul enabled trebuie să fie boolean."
+            "The enabled field must be a boolean."
         }
-        ("POST", "/api/admin/migrations/<string:migration_name>/restore") => "Corpul cererii trebuie să fie JSON.",
-        ("POST", "/api/system/alerts/feed/ack") => "Lista evenimentelor este invalidă.",
-        ("POST", "/api/system/alerts/device-event") => "Evenimentul dispozitivului este invalid.",
-        ("POST", "/api/system/power/policy") => "Configurația termică este invalidă.",
-        ("POST", "/api/system/power/charge-limit") => "Limita de încărcare este invalidă.",
-        ("POST", "/api/system/alerts/settings") => "Configurația alertelor este incompletă sau invalidă.",
-        ("PATCH", "/api/watchers/<int:watcher_id>/enabled") => "Starea urmăririi este invalidă.",
-        ("POST", "/api/watchers") => "Datele urmăririi sunt invalide.",
+        ("POST", "/api/admin/migrations/<string:migration_name>/restore") => "The request body must be JSON.",
+        ("POST", "/api/system/alerts/feed/ack") => "The event list is invalid.",
+        ("POST", "/api/system/alerts/device-event") => "The device event is invalid.",
+        ("POST", "/api/system/power/policy") => "The thermal configuration is invalid.",
+        ("POST", "/api/system/power/charge-limit") => "The charge limit is invalid.",
+        ("POST", "/api/system/alerts/settings") => "The alert configuration is incomplete or invalid.",
+        ("PATCH", "/api/watchers/<int:watcher_id>/enabled") => "The watcher state is invalid.",
+        ("POST", "/api/watchers") => "The watcher data is invalid.",
         _ => return None,
     })
 }
@@ -221,7 +221,7 @@ pub(crate) async fn respond(files: Option<Arc<Files>>, req: Request) -> Response
         }
     };
     let Some(files) = files else {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "Serviciul nu este disponibil.");
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "The service is not available.");
     };
     let unauthenticated = |gone: bool, clear_always: bool| {
         let mut response = json_error(StatusCode::UNAUTHORIZED, "Authentication required");
@@ -286,9 +286,9 @@ pub(crate) async fn respond(files: Option<Arc<Files>>, req: Request) -> Response
     // `int(request.args.get(...))` invalid sau în afara intervalului (după autorizare).
     if method == "GET" && matches!(rule, "/api/system/history" | "/api/system/alerts") {
         let (name, default, invalid, range): (&str, i64, &str, &str) = if rule == "/api/system/history" {
-            ("hours", 24, "Intervalul istoricului este invalid.", "Intervalul trebuie să fie 6, 24, 48 sau 168 de ore.")
+            ("hours", 24, "The history interval is invalid.", "The interval must be 6, 24, 48 or 168 hours.")
         } else {
-            ("limit", 100, "Limita este invalidă.", "Limita trebuie să fie între 1 și 500.")
+            ("limit", 100, "The limit is invalid.", "The limit must be between 1 and 500.")
         };
         if let Some(value) = crate::files::query_param(req.uri().query(), name) {
             let parsed = match value {
@@ -334,7 +334,7 @@ pub(crate) async fn respond(files: Option<Arc<Files>>, req: Request) -> Response
 
 /// O formă de cerere pe care Rust nu o reproduce (Python ar fi răspuns specific).
 fn unsupported() -> Response {
-    let mut response = crate::files::error(StatusCode::BAD_REQUEST, "Cererea nu poate fi procesată.");
+    let mut response = crate::files::error(StatusCode::BAD_REQUEST, "The request cannot be processed.");
     // Marcaj intern: main.rs notează cererea în jurnal și scoate antetul înainte de răspuns.
     response.headers_mut().insert("x-rust-unsupported", HeaderValue::from_static("1"));
     response

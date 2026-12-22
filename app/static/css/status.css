@@ -1276,3 +1276,11 @@
         grid-template-columns: 1fr;
     }
 }
+
+.honeypot-panel[hidden] { display: none; }
+
+.honeypot-eyebrow { margin: 0; color: #fcee0a; font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; }
+
+.honeypot-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+.honeypot-numbers p { margin: 0; padding: 12px; border: 1px solid var(--border); color: var(--muted); }
+.honeypot-numbers strong { display: block; color: #fcee0a; font-size: 1.6rem; }

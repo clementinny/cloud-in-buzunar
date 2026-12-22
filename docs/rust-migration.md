@@ -680,3 +680,19 @@ Rute noi în `status_admin.rs`, pentru administrator:
 **Revenire:** `PYTHON_API=true` în `autostart.conf`, apoi `cloud-services.sh rust-start` și `web-restart`. Backup-urile `*.pre-etapa8g-*` conțin binarul, scripturile, Caddyfile și `autostart.conf`.
 
 **Codul Python rămâne în repo** ca implementare de referință pentru testele diferențiale. Producția nu îl mai folosește.
+
+## După migrare: interfața în engleză și honeypot-ul (decembrie 2026)
+
+**Interfața în engleză.** Paginile, scripturile și mesajele serverului sunt în engleză. Rust și Python au fost traduse din același dicționar, deci testele diferențiale rămân valabile. Alertele și mesajele salvate înainte rămân în română, la fel ca aplicația Android, scripturile shell și instrucțiunile modelului AI (care răspunde în română).
+
+**Honeypot** (`server/src/honeypot.rs`):
+- **Pagini-momeală:** `/.env`, `/.git/…`, `/wp-login.php`, `/phpmyadmin`, `/cgi-bin/…` și altele. Un test verifică automat că nicio rută reală nu se potrivește.
+- **Cont-momeală:** `/.env` conține utilizatorul `svc_backup` și o parolă aleatorie (`honeypot-canary` din directorul de date). Contul nu există. Folosirea lui la autentificare dă o alertă critică.
+- **Porturi-momeală:** SSH fals pe 2222 și Telnet fals pe 2323, doar IPv4.
+- **Limite:** 16 vizitatori simultan, 120 de evenimente pe minut, 5000 păstrate, o alertă la 6 ore pentru fiecare adresă și cel mult 6 pe oră. Parolele tastate nu se salvează. Nimeni nu e blocat automat.
+- **Date:** `honeypot.sqlite3`, separat de baza principală. Panoul e pe pagina Status, iar API-ul este `GET /api/system/honeypot` (doar administrator).
+- **Oprire:** `HONEYPOT=false` în `autostart.conf`; `HONEYPOT_PORTS=` (gol) oprește doar porturile. Apoi `cloud-services.sh rust-start` după oprirea serverului Rust.
+
+**Reparate cu această ocazie, în modul fără Python:**
+- un cont nou, fără dosar propriu, primea 400 la `/api/files`; dosarul se creează acum la prima folosire;
+- pagina de stare răspundea 400 dacă lipsea o singură citire (de exemplu bateria, imediat după pornire); acum doar cardul respectiv arată problema.

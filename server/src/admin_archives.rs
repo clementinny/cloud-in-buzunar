@@ -223,9 +223,9 @@ fn migrations(data: &Path) -> Option<Response> {
 /// `resolve_migration_path(name)`.
 fn resolve_migration(data: &Path, name: &str) -> Result<PathBuf, Response> {
     if !migration_name(name) {
-        return Err(error(StatusCode::BAD_REQUEST, "Numele migrării este invalid."));
+        return Err(error(StatusCode::BAD_REQUEST, "The migration name is invalid."));
     }
-    let missing = || error(StatusCode::NOT_FOUND, "Arhiva de migrare nu există.");
+    let missing = || error(StatusCode::NOT_FOUND, "The migration archive does not exist.");
     let directory = migrations_dir(data).ok_or_else(missing)?;
     let candidate = directory.join(name);
     if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -247,7 +247,7 @@ async fn download(data: &Path, name: &str, checksum: bool, headers: &axum::http:
     let (path, mime) = if checksum {
         let path = PathBuf::from(format!("{}.sha256", archive.to_str()?));
         if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-            return Some(error(StatusCode::NOT_FOUND, "Checksumul migrării lipsește."));
+            return Some(error(StatusCode::NOT_FOUND, "The migration checksum is missing."));
         }
         (path, "text/plain; charset=utf-8")
     } else {
@@ -301,7 +301,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
 static MIGRATION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn busy() -> Response {
-    error(StatusCode::CONFLICT, "O operație de migrare este deja în desfășurare.")
+    error(StatusCode::CONFLICT, "A migration operation is already in progress.")
 }
 
 /// `request.get_json(silent=True)`: `None` dacă tipul nu e JSON sau corpul nu se poate citi.
@@ -374,15 +374,15 @@ fn export_options(payload: Option<Value>) -> Result<crate::migrate::Include, &'s
     let map = match payload {
         None => Map::new(),
         Some(Value::Object(map)) => map,
-        Some(_) => return Err("Corpul cererii trebuie să fie JSON."),
+        Some(_) => return Err("The request body must be JSON."),
     };
     if map.keys().any(|k| !matches!(k.as_str(), "models" | "media" | "recordings")) {
-        return Err("Cererea conține opțiuni necunoscute.");
+        return Err("The request contains unknown options.");
     }
     let flag = |name: &str| match map.get(name) {
         None => Ok(false),
         Some(Value::Bool(flag)) => Ok(*flag),
-        Some(_) => Err("Opțiunile migrării trebuie să fie adevărat sau fals."),
+        Some(_) => Err("The migration options must be true or false."),
     };
     Ok(crate::migrate::include(flag("models")?, flag("media")?, flag("recordings")?))
 }
@@ -413,7 +413,7 @@ async fn write_route(files: &Arc<Files>, data: &Path, route: Route, req: Request
                 return Ok(error(StatusCode::BAD_REQUEST, "Expected JSON body"));
             };
             if payload.get("confirmation") != Some(&Value::String(name.clone())) {
-                return Ok(error(StatusCode::BAD_REQUEST, "Confirmarea nu corespunde numelui backupului."));
+                return Ok(error(StatusCode::BAD_REQUEST, "The confirmation does not match the backup name."));
             }
             let outcome = blocking(move || Some(crate::backup::restore(&data, &name, crate::backup::DEFAULT_KEEP))).await;
             match outcome {
@@ -452,21 +452,21 @@ async fn write_route(files: &Arc<Files>, data: &Path, route: Route, req: Request
                     let record = resolve_migration(&data, &name).ok().and_then(|archive| migration_record(&archive));
                     match record {
                         Some(record) => Ok((StatusCode::CREATED, Json(json!({"status": "created", "migration": record}))).into_response()),
-                        None => Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Exportul a eșuat: Arhiva de migrare nu există.")),
+                        None => Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Export failed: The migration archive does not exist.")),
                     }
                 }
                 Some(Err(crate::migrate::Problem::Message(message))) => {
-                    Ok(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Exportul a eșuat: {message}")))
+                    Ok(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Export failed: {message}")))
                 }
-                _ => Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Exportul a eșuat: Arhiva nu poate fi deschisă în siguranță.")),
+                _ => Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "Export failed: The archive cannot be opened safely.")),
             }
         }
         Route::MigrationRestore(name) => {
             let Some(Value::Object(payload)) = payload else {
-                return Ok(error(StatusCode::BAD_REQUEST, "Corpul cererii trebuie să fie JSON."));
+                return Ok(error(StatusCode::BAD_REQUEST, "The request body must be JSON."));
             };
             if payload.get("confirmation") != Some(&Value::String(name.clone())) {
-                return Ok(error(StatusCode::BAD_REQUEST, "Confirmarea nu corespunde numelui exact al arhivei."));
+                return Ok(error(StatusCode::BAD_REQUEST, "The confirmation does not match the exact archive name."));
             }
             let archive = match resolve_migration(&data, &name) {
                 Ok(archive) => archive,
@@ -506,9 +506,9 @@ async fn write_route(files: &Arc<Files>, data: &Path, route: Route, req: Request
                     }
                     let message = match failed {
                         Some(Err(crate::migrate::Problem::Message(message))) => message,
-                        _ => "Arhiva nu poate fi deschisă în siguranță.".into(),
+                        _ => "The archive cannot be opened safely.".into(),
                     };
-                    Ok(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Restaurarea a eșuat: {message}")))
+                    Ok(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Restore failed: {message}")))
                 }
             }
         }
@@ -565,10 +565,10 @@ fn import_reply(data: &Path, spooled: &Path, boundary: &[u8], length: u64) -> Op
     let bad = |message: &str| Some(error(StatusCode::BAD_REQUEST, message));
     let (fields, file) = crate::files::parse_form(spooled, boundary, length, &[], "archive")?;
     let Some((filename, start, end)) = file else {
-        return bad("Selectează arhiva portabilă.");
+        return bad("Select the portable archive.");
     };
     if filename.contains('/') || !migration_name(&filename) {
-        return bad("Selectează o arhivă CloudInBuzunar cu numele original.");
+        return bad("Select a CloudInBuzunar archive with its original name.");
     }
     let name = filename;
     let mut expected = None;
@@ -576,23 +576,23 @@ fn import_reply(data: &Path, spooled: &Path, boundary: &[u8], length: u64) -> Op
     if !given.is_empty() {
         let pieces: Vec<&str> = given.split(crate::html_text::is_space).filter(|p| !p.is_empty()).collect();
         if !(1..=2).contains(&pieces.len()) {
-            return bad("Checksumul SHA-256 are un format invalid.");
+            return bad("The SHA-256 checksum has an invalid format.");
         }
         if pieces.len() == 2 && pieces[1].trim_start_matches('*') != name {
-            return bad("Checksumul aparține altei arhive.");
+            return bad("The checksum belongs to another archive.");
         }
         let checksum = crate::html_text::lower(pieces[0]);
         if checksum.len() != 64 || !checksum.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return bad("Checksumul SHA-256 trebuie să aibă 64 de caractere hexazecimale.");
+            return bad("The SHA-256 checksum must have 64 hexadecimal characters.");
         }
         expected = Some(checksum);
     }
     let size = end - start;
     if size > 8 * 1024 * 1024 * 1024 {
-        return bad("Arhiva depășește limita de 8 GB.");
+        return bad("The archive exceeds the 8 GB limit.");
     }
     if size == 0 {
-        return bad("Arhiva încărcată este goală.");
+        return bad("The uploaded archive is empty.");
     }
     let directory = crate::migrate::migrations_dir(data);
     std::fs::create_dir_all(&directory).ok()?;
@@ -613,21 +613,21 @@ fn import_reply(data: &Path, spooled: &Path, boundary: &[u8], length: u64) -> Op
     }
     let checksum = crate::backup::sha256_file(&temporary).ok()?;
     if expected.as_ref().is_some_and(|e| *e != checksum) {
-        return bad("Checksumul SHA-256 nu corespunde arhivei încărcate.");
+        return bad("The SHA-256 checksum does not match the uploaded archive.");
     }
     let manifest = match crate::migrate::verify_archive(&temporary, None) {
         Ok(manifest) => manifest,
-        Err(crate::migrate::Problem::Message(message)) => return bad(&format!("Verificarea arhivei a eșuat: {message}")),
+        Err(crate::migrate::Problem::Message(message)) => return bad(&format!("Archive verification failed: {message}")),
         Err(crate::migrate::Problem::Python) => return None,
     };
     // `install_verified_archive`.
     let destination = directory.join(&name);
     if let Ok(meta) = std::fs::symlink_metadata(&destination) {
         if meta.file_type().is_symlink() || !meta.is_file() {
-            return bad("Destinația arhivei nu este sigură.");
+            return bad("The archive destination is not safe.");
         }
         if crate::backup::sha256_file(&destination).ok()? != checksum {
-            return Some(error(StatusCode::CONFLICT, "Există deja o arhivă diferită cu același nume."));
+            return Some(error(StatusCode::CONFLICT, "A different archive with the same name already exists."));
         }
     } else {
         std::fs::rename(&temporary, &destination).ok()?;

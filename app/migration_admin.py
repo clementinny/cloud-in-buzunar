@@ -38,7 +38,7 @@ def load_migration_module():
         MIGRATION_SCRIPT,
     )
     if specification is None or specification.loader is None:
-        raise RuntimeError("Modulul de migrare nu poate fi încărcat.")
+        raise RuntimeError("The migration module cannot be loaded.")
     module = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(module)
     return module
@@ -46,15 +46,15 @@ def load_migration_module():
 
 def resolve_migration_path(name):
     if not isinstance(name, str) or not MIGRATION_NAME_PATTERN.fullmatch(name):
-        raise ValueError("Numele migrării este invalid.")
+        raise ValueError("The migration name is invalid.")
 
     root = MIGRATION_DIR.resolve()
     candidate = root / name
     if candidate.is_symlink():
-        raise FileNotFoundError("Arhiva de migrare nu există.")
+        raise FileNotFoundError("The migration archive does not exist.")
     archive = candidate.resolve()
     if archive.parent != root or not archive.is_file():
-        raise FileNotFoundError("Arhiva de migrare nu există.")
+        raise FileNotFoundError("The migration archive does not exist.")
     return archive
 
 
@@ -100,13 +100,13 @@ def parse_export_options(payload):
     if payload is None:
         payload = {}
     if not isinstance(payload, dict):
-        raise ValueError("Corpul cererii trebuie să fie JSON.")
+        raise ValueError("The request body must be JSON.")
 
     allowed = {"models", "media", "recordings"}
     if set(payload) - allowed:
-        raise ValueError("Cererea conține opțiuni necunoscute.")
+        raise ValueError("The request contains unknown options.")
     if any(not isinstance(payload.get(name, False), bool) for name in allowed):
-        raise ValueError("Opțiunile migrării trebuie să fie adevărat sau fals.")
+        raise ValueError("The migration options must be true or false.")
     return {name: payload.get(name, False) for name in allowed}
 
 
@@ -122,18 +122,18 @@ def store_uploaded_archive(upload, expected_checksum=None):
     name = Path(upload.filename or "").name
     if upload.filename != name or not MIGRATION_NAME_PATTERN.fullmatch(name):
         raise ValueError(
-            "Selectează o arhivă CloudInBuzunar cu numele original."
+            "Select a CloudInBuzunar archive with its original name."
         )
     if expected_checksum:
         fields = expected_checksum.strip().split()
         if len(fields) not in (1, 2):
-            raise ValueError("Checksumul SHA-256 are un format invalid.")
+            raise ValueError("The SHA-256 checksum has an invalid format.")
         if len(fields) == 2 and fields[1].lstrip("*") != name:
-            raise ValueError("Checksumul aparține altei arhive.")
+            raise ValueError("The checksum belongs to another archive.")
         expected_checksum = fields[0].lower()
         if not SHA256_PATTERN.fullmatch(expected_checksum):
             raise ValueError(
-                "Checksumul SHA-256 trebuie să aibă 64 de caractere hexazecimale."
+                "The SHA-256 checksum must have 64 hexadecimal characters."
             )
 
     prepare_migration_directory()
@@ -148,14 +148,14 @@ def store_uploaded_archive(upload, expected_checksum=None):
                     break
                 written += len(chunk)
                 if written > MAX_MIGRATION_UPLOAD_BYTES:
-                    raise ValueError("Arhiva depășește limita de 8 GB.")
+                    raise ValueError("The archive exceeds the 8 GB limit.")
                 digest.update(chunk)
                 destination.write(chunk)
         if written == 0:
-            raise ValueError("Arhiva încărcată este goală.")
+            raise ValueError("The uploaded archive is empty.")
         checksum = digest.hexdigest()
         if expected_checksum and not hmac.compare_digest(checksum, expected_checksum):
-            raise ValueError("Checksumul SHA-256 nu corespunde arhivei încărcate.")
+            raise ValueError("The SHA-256 checksum does not match the uploaded archive.")
         return temporary, name, checksum
     except Exception:
         temporary.unlink(missing_ok=True)
@@ -177,10 +177,10 @@ def install_verified_archive(temporary, name, checksum):
     destination = MIGRATION_DIR / name
     if destination.exists():
         if destination.is_symlink() or not destination.is_file():
-            raise ValueError("Destinația arhivei nu este sigură.")
+            raise ValueError("The archive destination is not safe.")
         existing_checksum = sha256_file(destination)
         if not hmac.compare_digest(existing_checksum, checksum):
-            raise FileExistsError("Există deja o arhivă diferită cu același nume.")
+            raise FileExistsError("A different archive with the same name already exists.")
         temporary.unlink(missing_ok=True)
     else:
         temporary.replace(destination)
@@ -237,14 +237,14 @@ def admin_create_migration():
         return jsonify({"error": str(error)}), 400
 
     if not MIGRATION_LOCK.acquire(blocking=False):
-        return jsonify({"error": "O operație de migrare este deja în desfășurare."}), 409
+        return jsonify({"error": "A migration operation is already in progress."}), 409
 
     try:
         module = load_migration_module()
         result = module.create_export(module.default_export_path(), include)
         archive = resolve_migration_path(Path(result["archive"]).name)
     except (OSError, RuntimeError, ValueError) as error:
-        return jsonify({"error": f"Exportul a eșuat: {error}"}), 500
+        return jsonify({"error": f"Export failed: {error}"}), 500
     finally:
         MIGRATION_LOCK.release()
 
@@ -257,11 +257,11 @@ def admin_upload_migration():
     request.max_content_length = MAX_MIGRATION_REQUEST_BYTES
     upload = request.files.get("archive")
     if upload is None:
-        return jsonify({"error": "Selectează arhiva portabilă."}), 400
+        return jsonify({"error": "Select the portable archive."}), 400
     expected_checksum = request.form.get("sha256", "")
 
     if not MIGRATION_LOCK.acquire(blocking=False):
-        return jsonify({"error": "O operație de migrare este deja în desfășurare."}), 409
+        return jsonify({"error": "A migration operation is already in progress."}), 409
 
     temporary = None
     try:
@@ -279,7 +279,7 @@ def admin_upload_migration():
     except FileExistsError as error:
         return jsonify({"error": str(error)}), 409
     except Exception as error:
-        return jsonify({"error": f"Verificarea arhivei a eșuat: {error}"}), 400
+        return jsonify({"error": f"Archive verification failed: {error}"}), 400
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -305,10 +305,10 @@ def admin_upload_migration():
 def admin_restore_migration(migration_name):
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return jsonify({"error": "Corpul cererii trebuie să fie JSON."}), 400
+        return jsonify({"error": "The request body must be JSON."}), 400
     if payload.get("confirmation") != migration_name:
         return jsonify(
-            {"error": "Confirmarea nu corespunde numelui exact al arhivei."}
+            {"error": "The confirmation does not match the exact archive name."}
         ), 400
     try:
         archive = resolve_migration_path(migration_name)
@@ -318,7 +318,7 @@ def admin_restore_migration(migration_name):
         return jsonify({"error": str(error)}), 404
 
     if not MIGRATION_LOCK.acquire(blocking=False):
-        return jsonify({"error": "O operație de migrare este deja în desfășurare."}), 409
+        return jsonify({"error": "A migration operation is already in progress."}), 409
 
     watchdog_stopped = False
     try:
@@ -334,7 +334,7 @@ def admin_restore_migration(migration_name):
     except Exception as error:
         if watchdog_stopped:
             run_service_command("watchdog-start")
-        return jsonify({"error": f"Restaurarea a eșuat: {error}"}), 500
+        return jsonify({"error": f"Restore failed: {error}"}), 500
     finally:
         MIGRATION_LOCK.release()
 
@@ -386,7 +386,7 @@ def admin_download_migration_checksum(migration_name):
 
     checksum_path = Path(f"{archive}.sha256")
     if not checksum_path.is_file() or checksum_path.is_symlink():
-        return jsonify({"error": "Checksumul migrării lipsește."}), 404
+        return jsonify({"error": "The migration checksum is missing."}), 404
 
     response = send_file(
         checksum_path,

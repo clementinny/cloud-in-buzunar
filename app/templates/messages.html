@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta
@@ -8,7 +8,7 @@
     >
     <meta name="theme-color" content="#0f172a">
 
-    <title>Mesagerie · CloudInBuzunar</title>
+    <title>Messages · CloudInBuzunar</title>
 
     <link
         rel="stylesheet"
@@ -21,38 +21,38 @@
 
     <script
         defer
-        src="{{ url_for('static', filename='js/messages.js') }}?v=1"
+        src="{{ url_for('static', filename='js/messages.js') }}?v=2"
     ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
 </head>
 
 <body class="messages-page">
     <header class="messages-header">
         <a class="messages-back-link" href="/">← Dashboard</a>
-        <p class="messages-label">CloudInBuzunar · Privat</p>
-        <h1>Mesagerie</h1>
+        <p class="messages-label">CloudInBuzunar · Private</p>
+        <h1>Messages</h1>
         <p>
-            Discuții private între conturile active ale serverului.
+            Private conversations between the active accounts on this server.
         </p>
     </header>
 
     <main class="messages-main">
         <p id="messages-error" role="alert" hidden></p>
 
-        <section class="messenger" aria-label="Mesagerie privată">
+        <section class="messenger" aria-label="Private messaging">
             <aside class="contacts-panel">
                 <div class="contacts-heading">
                     <div>
-                        <h2>Conversații</h2>
-                        <p id="signed-in-user">Se încarcă...</p>
+                        <h2>Conversations</h2>
+                        <p id="signed-in-user">Loading...</p>
                     </div>
                     <button
                         id="refresh-contacts"
                         class="icon-button"
                         type="button"
-                        aria-label="Reîncarcă utilizatorii"
-                        title="Reîncarcă"
+                        aria-label="Refresh users"
+                        title="Refresh"
                     >
                         ↻
                     </button>
@@ -65,17 +65,16 @@
                 ></div>
 
                 <p id="contacts-empty" class="contacts-empty" hidden>
-                    Nu există încă alți utilizatori activi.
+                    There are no other active users yet.
                 </p>
             </aside>
 
             <section class="conversation-panel">
                 <div id="conversation-placeholder" class="conversation-placeholder">
                     <div aria-hidden="true">✦</div>
-                    <h2>Alege o conversație</h2>
+                    <h2>Choose a conversation</h2>
                     <p>
-                        Selectează un utilizator pentru a vedea istoricul
-                        și a trimite un mesaj.
+                        Select a user to see the history and send a message.
                     </p>
                 </div>
 
@@ -83,10 +82,10 @@
                     <div class="conversation-heading">
                         <div>
                             <h2 id="conversation-name">—</h2>
-                            <p id="conversation-role">Utilizator activ</p>
+                            <p id="conversation-role">Active user</p>
                         </div>
                         <span class="encryption-badge">
-                            Criptat pe server
+                            Encrypted on the server
                         </span>
                     </div>
 
@@ -97,17 +96,17 @@
                     ></div>
 
                     <form id="message-form" class="message-form">
-                        <label for="message-content">Mesajul tău</label>
+                        <label for="message-content">Your message</label>
                         <div class="message-composer">
                             <textarea
                                 id="message-content"
                                 maxlength="2000"
                                 rows="2"
-                                placeholder="Scrie un mesaj..."
+                                placeholder="Write a message..."
                                 required
                             ></textarea>
                             <button id="send-message" type="submit">
-                                Trimite
+                                Send
                             </button>
                         </div>
                         <div class="composer-footer">
@@ -120,9 +119,7 @@
         </section>
 
         <p class="messages-privacy-note">
-            Mesajele sunt criptate în baza de date, iar interfața expune
-            conversația numai celor doi participanți. Aceasta nu este
-            criptare end-to-end: serverul deține cheia necesară afișării lor.
+            Messages are encrypted in the database, and the interface shows a conversation only to its two participants. This is not end-to-end encryption: the server holds the key needed to display them.
         </p>
     </main>
 </body>

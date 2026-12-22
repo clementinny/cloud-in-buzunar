@@ -24,11 +24,11 @@ async function readJson(response) {
 
     if (response.status === 401) {
         window.location.assign("/");
-        throw new Error("Sesiunea a expirat.");
+        throw new Error("The session has expired.");
     }
 
     if (!response.ok) {
-        throw new Error(data.error ?? `Cererea a eșuat: HTTP ${response.status}`);
+        throw new Error(data.error ?? `The request failed: HTTP ${response.status}`);
     }
 
     return data;
@@ -37,10 +37,10 @@ async function readJson(response) {
 
 function formatDate(value) {
     if (!value) {
-        return "niciodată";
+        return "never";
     }
 
-    return new Intl.DateTimeFormat("ro-RO", {
+    return new Intl.DateTimeFormat("en-GB", {
         day: "2-digit",
         month: "2-digit",
         hour: "2-digit",
@@ -50,22 +50,22 @@ function formatDate(value) {
 
 
 function statusLabel(watcher) {
-    if (!watcher.enabled) return "Pauză";
+    if (!watcher.enabled) return "Paused";
 
     return {
-        never: "În așteptare",
+        never: "Waiting",
         ok: "Normal",
-        changed: "Schimbare detectată",
-        alert: "Condiție activă",
-        error: "Eroare",
+        changed: "Change detected",
+        alert: "Condition active",
+        error: "Error",
     }[watcher.last_status] ?? watcher.last_status;
 }
 
 
 function modeLabel(watcher) {
-    if (watcher.mode === "change") return "Orice schimbare de conținut";
-    if (watcher.mode === "contains") return `Apare: „${watcher.needle}”`;
-    return `Dispare: „${watcher.needle}”`;
+    if (watcher.mode === "change") return "Any content change";
+    if (watcher.mode === "contains") return `Appears: “${watcher.needle}”`;
+    return `Disappears: “${watcher.needle}”`;
 }
 
 
@@ -105,13 +105,13 @@ function renderWatcher(watcher) {
     const meta = document.createElement("div");
     meta.className = "watcher-meta";
     const interval = document.createElement("span");
-    interval.textContent = `La ${watcher.interval_minutes} min`;
+    interval.textContent = `Every ${watcher.interval_minutes} min`;
     const checked = document.createElement("span");
-    checked.textContent = `Verificat: ${formatDate(watcher.last_checked_at)}`;
+    checked.textContent = `Checked: ${formatDate(watcher.last_checked_at)}`;
     const next = document.createElement("span");
     next.textContent = watcher.enabled
-        ? `Următoarea: ${formatDate(watcher.next_check_at)}`
-        : "Verificarea este oprită";
+        ? `Next: ${formatDate(watcher.next_check_at)}`
+        : "Checking is off";
     meta.append(interval, checked, next);
 
     card.append(heading, url, condition, meta);
@@ -125,7 +125,7 @@ function renderWatcher(watcher) {
 
     const actions = document.createElement("div");
     actions.className = "watcher-actions";
-    const checkButton = createButton("Verifică acum", "", async () => {
+    const checkButton = createButton("Check now", "", async () => {
         checkButton.disabled = true;
 
         try {
@@ -135,7 +135,7 @@ function renderWatcher(watcher) {
             const data = await readJson(response);
             showPageMessage(
                 data.ok
-                    ? "Verificarea s-a terminat."
+                    ? "The check is complete."
                     : data.error,
                 !data.ok,
             );
@@ -147,7 +147,7 @@ function renderWatcher(watcher) {
         }
     });
     const toggleButton = createButton(
-        watcher.enabled ? "Pune pe pauză" : "Pornește",
+        watcher.enabled ? "Pause" : "Start",
         "secondary-button",
         async () => {
             toggleButton.disabled = true;
@@ -170,11 +170,11 @@ function renderWatcher(watcher) {
             }
         },
     );
-    const editButton = createButton("Editează", "secondary-button", () => {
+    const editButton = createButton("Edit", "secondary-button", () => {
         startEditing(watcher);
     });
-    const deleteButton = createButton("Șterge", "danger-button", async () => {
-        if (!window.confirm(`Ștergi urmărirea „${watcher.name}”?`)) return;
+    const deleteButton = createButton("Delete", "danger-button", async () => {
+        if (!window.confirm(`Delete the watcher “${watcher.name}”?`)) return;
 
         deleteButton.disabled = true;
 
@@ -199,8 +199,8 @@ function renderWatchers() {
     watcherList.replaceChildren(...watchers.map(renderWatcher));
     watcherEmpty.hidden = watchers.length !== 0;
     watcherCount.textContent = watchers.length === 1
-        ? "1 urmărire configurată"
-        : `${watchers.length} urmăriri configurate`;
+        ? "1 watcher configured"
+        : `${watchers.length} watchers configured`;
 }
 
 
@@ -223,7 +223,7 @@ function resetForm() {
     watcherId.value = "";
     watcherInterval.value = "60";
     watcherEnabled.checked = true;
-    saveWatcherButton.textContent = "Salvează urmărirea";
+    saveWatcherButton.textContent = "Save watcher";
     cancelEditButton.hidden = true;
     formMessage.textContent = "";
     formMessage.classList.remove("is-error");
@@ -239,7 +239,7 @@ function startEditing(watcher) {
     watcherNeedle.value = watcher.needle ?? "";
     watcherInterval.value = String(watcher.interval_minutes);
     watcherEnabled.checked = watcher.enabled;
-    saveWatcherButton.textContent = "Salvează modificările";
+    saveWatcherButton.textContent = "Save changes";
     cancelEditButton.hidden = false;
     updateNeedleVisibility();
     watcherName.focus();
@@ -267,7 +267,7 @@ async function loadWatchers() {
 watcherForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     saveWatcherButton.disabled = true;
-    formMessage.textContent = "Se salvează...";
+    formMessage.textContent = "Saving...";
     formMessage.classList.remove("is-error");
     const editingId = watcherId.value;
     const payload = {
@@ -291,8 +291,8 @@ watcherForm.addEventListener("submit", async (event) => {
         await readJson(response);
         resetForm();
         formMessage.textContent = editingId
-            ? "Modificările au fost salvate."
-            : "Urmărirea a fost creată.";
+            ? "The changes were saved."
+            : "The watcher was created.";
         await loadWatchers();
     } catch (error) {
         formMessage.textContent = error.message;
@@ -312,7 +312,7 @@ async function initializePage() {
         const data = await readJson(response);
 
         if (data.user.role !== "admin") {
-            throw new Error("Această pagină este disponibilă numai administratorului.");
+            throw new Error("This page is available only to the administrator.");
         }
 
         updateNeedleVisibility();

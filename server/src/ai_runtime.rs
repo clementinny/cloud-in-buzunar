@@ -259,7 +259,7 @@ pub async fn command(data: &Path, arguments: &[String]) -> i32 {
         Some("idle-check") => stop_if_idle(data).await,
         Some("switch") if arguments.len() == 2 && model_file(&arguments[1]).is_some() => switch(data, &arguments[1]).await,
         _ => {
-            eprintln!("Folosire: cloud-server ai start|stop|status|idle-check|switch rapid|quality");
+            eprintln!("Usage: cloud-server ai start|stop|status|idle-check|switch rapid|quality");
             return 2;
         }
     };

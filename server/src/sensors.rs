@@ -168,14 +168,14 @@ async fn battery(text: &str, root_available: bool) -> Value {
     };
     let allowed = json!([80, 85, 100]);
     let mut charge_control = json!({"supported": false, "driver": null, "current_limit_percent": null,
-        "allowed_limits": allowed, "note": "Kernelul nu expune o limită de încărcare compatibilă."});
+        "allowed_limits": allowed, "note": "The kernel does not expose a compatible charge limit."});
     for driver in ["standard", "samsung"] {
         let Some(limit) = number(&values, &format!("limit_{driver}")).filter(|v| (50.0..=100.0).contains(v)) else {
             continue;
         };
         charge_control = json!({"supported": true, "driver": driver, "current_limit_percent": limit as i64,
             "allowed_limits": allowed,
-            "note": if driver == "standard" { "Limită standard raportată de kernel." } else { "Limită raportată de driverul Samsung." }});
+            "note": if driver == "standard" { "Standard limit reported by the kernel." } else { "Limit reported by the Samsung driver." }});
         break;
     }
     let acc: Vec<&str> = values.get("acc_capacity").map_or(Vec::new(), |v| v.split_whitespace().collect());
@@ -212,13 +212,13 @@ async fn battery(text: &str, root_available: bool) -> Value {
 }
 
 const STATUS_LABELS: [&str; 7] = [
-    "Fără limitare",
-    "Limitare ușoară",
-    "Limitare moderată",
-    "Limitare severă",
-    "Limitare critică",
-    "Urgență termică",
-    "Oprire termică",
+    "No throttling",
+    "Light throttling",
+    "Moderate throttling",
+    "Severe throttling",
+    "Critical throttling",
+    "Thermal emergency",
+    "Thermal shutdown",
 ];
 
 /// `collect_thermal_status`.
@@ -263,8 +263,8 @@ fn thermal(battery_temperature: &Value, sensors_text: &str, service: &str, root_
     };
     let label = match severity {
         Some(level) if (0..7).contains(&level) => STATUS_LABELS[level as usize],
-        Some(_) => "Necunoscut",
-        None => "Indisponibil",
+        Some(_) => "Unknown",
+        None => "Unavailable",
     };
     let mut sorted = sensors.clone();
     // `sorted(..., reverse=True)` stabil: la egalitate rămâne ordinea citirii.
@@ -316,23 +316,23 @@ fn identify(name: &str, command: &str) -> (String, &'static str) {
     let n = name.to_lowercase();
     let pick = |label: &str, id: &'static str| (label.to_owned(), id);
     if normalized.contains("llama-server") || n == "llama-server" {
-        pick("AI local", "ai")
+        pick("Local AI", "ai")
     } else if normalized.contains("transmission-daemon") || n == "transmission-daemon" {
         pick("Transmission", "transmission")
     } else if normalized.contains("aria2c") || n == "aria2c" {
         pick("aria2", "aria2")
     } else if n == "cloud-server" || normalized.ends_with("/cloud-server") {
-        pick("Server web (Rust)", "web")
+        pick("Web server (Rust)", "web")
     } else if normalized.contains("gunicorn") && normalized.contains("app.main:app") {
-        pick("Server web (Gunicorn)", "web")
+        pick("Web server (Gunicorn)", "web")
     } else if normalized.contains("cloud-services.sh") && normalized.contains("watchdog") {
         pick("Watchdog CloudInBuzunar", "watchdog")
     } else if n == "sshd" || normalized.contains("/sshd") {
-        pick("Acces SSH", "ssh")
+        pick("SSH access", "ssh")
     } else if normalized.contains("ffmpeg") || n == "ffmpeg" {
-        pick("Analiză audio/video (FFmpeg)", "ffmpeg")
+        pick("Audio/video analysis (FFmpeg)", "ffmpeg")
     } else if n.starts_with("python") {
-        pick("Proces Python", "python")
+        pick("Python process", "python")
     } else {
         (name.to_owned(), "other")
     }
@@ -347,7 +347,7 @@ fn read_process(pid: u32, uid: u32) -> Option<Process> {
         return None;
     }
     let rss = fields.get("VmRSS").copied().unwrap_or("0 kB").split_whitespace().next()?.parse::<u64>().ok()? * 1024;
-    let name = fields.get("Name").copied().unwrap_or("necunoscut").to_owned();
+    let name = fields.get("Name").copied().unwrap_or("unknown").to_owned();
     let stat = String::from_utf8_lossy(&std::fs::read(format!("{root}/stat")).ok()?).into_owned();
     let close = stat.rfind(')')?;
     let parts: Vec<&str> = stat.get(close + 2..)?.split_whitespace().collect();
@@ -421,7 +421,7 @@ fn gpu(root: &HashMap<String, String>) -> Value {
     let mut current: Option<i64> = None;
     let mut maximum: Option<i64> = None;
     let mut source = Value::Null;
-    let mut note = "Android nu expune statisticile GPU acestui proces Termux.";
+    let mut note = "Android does not expose GPU statistics to this Termux process.";
     let mut available = false;
     if let Ok(text) = std::fs::read_to_string("/sys/class/kgsl/kgsl-3d0/gpubusy") {
         let v: Vec<f64> = text.split_whitespace().take(2).filter_map(|x| x.parse().ok()).collect();
@@ -429,7 +429,7 @@ fn gpu(root: &HashMap<String, String>) -> Value {
             usage = Some(percent(v[0], v[1]).clamp(0.0, 100.0));
             available = true;
             source = json!("android");
-            note = "Utilizare GPU raportată de driverul Android.";
+            note = "GPU usage reported by the Android driver.";
         }
     }
     for path in ["/sys/class/kgsl/kgsl-3d0/gpuclk", "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq"] {
@@ -474,7 +474,7 @@ fn gpu(root: &HashMap<String, String>) -> Value {
         if used {
             available = true;
             source = json!("root");
-            note = "Utilizare și frecvență GPU citite din driverul Adreno cu permisiune root.";
+            note = "GPU usage and frequency read from the Adreno driver with root permission.";
         }
     }
     json!({"available": available, "usage_percent": usage, "current_frequency_hz": current,
@@ -484,7 +484,7 @@ fn gpu(root: &HashMap<String, String>) -> Value {
 fn android_cpu(text: &str, requested: bool) -> Value {
     if !requested {
         return json!({"available": false, "processes": [],
-            "note": "Lista completă Android este colectată numai la actualizarea manuală a panoului."});
+            "note": "The full Android list is collected only when the panel is refreshed manually."});
     }
     // `^\s*([0-9]+(?:\.[0-9]+)?)%\s+(\d+)/(.+?):\s+[0-9]+(?:\.[0-9]+)?%\s+(?:user|usr)\b`
     let mut found: Vec<(f64, i64, String)> = Vec::new();
@@ -544,8 +544,8 @@ fn android_cpu(text: &str, requested: bool) -> Value {
         found.iter().take(50).map(|(cpu, pid, name)| json!({"pid": pid, "name": name, "cpu_percent": cpu})).collect();
     let available = !processes.is_empty();
     json!({"available": available, "processes": processes,
-        "note": if available { "Raport Android obținut în aceeași sesiune root cu CPU și GPU." }
-                else { "Android nu a raportat momentan procese cu activitate CPU." }})
+        "note": if available { "Android report obtained in the same root session as CPU and GPU." }
+                else { "Android currently reported no processes with CPU activity." }})
 }
 
 fn storage(data: &Path) -> Value {
@@ -633,12 +633,12 @@ pub async fn background(data: &Path, sample: f64, android: bool) -> (Value, Valu
         source = json!("termux_estimate");
     }
     let note = match source.as_str() {
-        Some("android") => "Utilizare totală raportată direct de Android.",
-        Some("root") => "Utilizare totală citită cu permisiune root.",
+        Some("android") => "Total usage reported directly by Android.",
+        Some("root") => "Total usage read with root permission.",
         Some("termux_estimate") => {
-            "Estimare din procesele vizibile în Termux; procesele Android din alte aplicații nu sunt incluse."
+            "Estimate from the processes visible in Termux; Android processes from other apps are not included."
         }
-        _ => "Utilizarea CPU nu poate fi citită.",
+        _ => "CPU usage cannot be read.",
     };
     let names: BTreeSet<&String> = first_network.keys().chain(second_network.keys()).collect();
     let mut interfaces = Vec::new();
@@ -657,12 +657,12 @@ pub async fn background(data: &Path, sample: f64, android: bool) -> (Value, Valu
     let config = std::fs::read_to_string(data.join("autostart.conf")).ok();
     let flag = |name, default| crate::agent::autostart_flag(config.as_deref(), name, default);
     let managed = json!([
-        {"id": "ai", "name": "AI local", "enabled": flag("START_AI", false), "running": running.contains("ai"),
-         "impact": "Oprirea eliberează cel mai mult RAM și CPU."},
+        {"id": "ai", "name": "Local AI", "enabled": flag("START_AI", false), "running": running.contains("ai"),
+         "impact": "Stopping it frees the most RAM and CPU."},
         {"id": "transmission", "name": "Transmission", "enabled": flag("START_TRANSMISSION", true),
-         "running": running.contains("transmission"), "impact": "Oprirea întrerupe descărcarea și seeding-ul."},
+         "running": running.contains("transmission"), "impact": "Stopping it interrupts downloading and seeding."},
         {"id": "aria2", "name": "aria2", "enabled": flag("START_ARIA2", true), "running": running.contains("aria2"),
-         "impact": "Oprirea întrerupe descărcările aria2 active."},
+         "impact": "Stopping it interrupts the active aria2 downloads."},
     ]);
     let root_gpu = key_values(&parts["gpu"]);
     let resources = json!({
@@ -677,12 +677,12 @@ pub async fn background(data: &Path, sample: f64, android: bool) -> (Value, Valu
         "storage": storage(data),
         "network": {"received_bytes_per_second": rx_rate, "sent_bytes_per_second": tx_rate, "received_bytes": rx_total,
                     "sent_bytes": tx_total, "interfaces": interfaces,
-                    "note": "Include traficul LAN și internet; loopback-ul este exclus."},
+                    "note": "Includes LAN and internet traffic; loopback is excluded."},
         "gpu": gpu(&root_gpu),
         "android_cpu": android_cpu(&parts["android_cpu"], android),
         "processes": list.iter().take(50).map(|(.., v)| v.clone()).collect::<Vec<_>>(),
         "managed_services": managed,
-        "process_note": "Sunt afișate procesele vizibile utilizatorului Termux. CPU proces folosește convenția top: un nucleu ocupat = 100%.",
+        "process_note": "Shows the processes visible to the Termux user. Process CPU uses the top convention: one busy core = 100%.",
     });
     let power = power_from(
         &format!(
@@ -698,24 +698,24 @@ pub async fn background(data: &Path, sample: f64, android: bool) -> (Value, Valu
 /// `apply_charge_limit(driver, limit)`; `Err(mesaj)` ca DevicePowerError.
 pub async fn apply_charge_limit(driver: &str, limit: i64) -> Result<i64, String> {
     if ![80, 85, 100].contains(&limit) {
-        return Err("Sunt permise numai limitele 80, 85 și 100%.".into());
+        return Err("Only the limits 80, 85 and 100% are allowed.".into());
     }
     let path = match driver {
         "standard" => "/sys/class/power_supply/battery/charge_control_end_threshold",
         "samsung" => "/sys/class/power_supply/battery/batt_full_capacity",
-        _ => return Err("Driverul limitei de încărcare nu este acceptat.".into()),
+        _ => return Err("The charge limit driver is not supported.".into()),
     };
     let output = root_shell(&format!("test -e {path} && printf '%s\\n' {limit} > {path} && cat {path}"), Duration::from_secs(6))
         .await
-        .ok_or("Accesul root a fost refuzat sau a eșuat.")?;
+        .ok_or("Root access was denied or failed.")?;
     let applied: i64 = output
         .trim()
         .lines()
         .last()
         .and_then(|l| l.trim().parse().ok())
-        .ok_or("Kernelul nu a confirmat noua limită de încărcare.")?;
+        .ok_or("The kernel did not confirm the new charge limit.")?;
     if applied != limit {
-        return Err(format!("Kernelul a raportat limita {applied}%, nu {limit}%."));
+        return Err(format!("The kernel reported a limit of {applied}%, not {limit}%."));
     }
     Ok(applied)
 }

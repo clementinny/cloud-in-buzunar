@@ -10,6 +10,7 @@ mod downloads;
 mod fallback;
 mod files;
 mod flask_routes;
+mod honeypot;
 mod html_tables;
 mod html_text;
 mod logs;
@@ -205,10 +206,10 @@ async fn forward(s: &Server, mut req: Request) -> Response {
             strip_hop_headers(response.headers_mut());
             response.map(Body::new)
         }
-        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "Serviciul intern nu răspunde."),
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "The internal service is not responding."),
         Err(_) => error(
             StatusCode::GATEWAY_TIMEOUT,
-            "Serviciul intern a depășit timpul alocat.",
+            "The internal service timed out.",
         ),
     }
 }
@@ -254,6 +255,17 @@ async fn health(State(s): State<Server>, headers: HeaderMap) -> Response {
 }
 
 async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
+    // Honeypot: căi pe care le caută doar scanerele; nicio rută reală nu se potrivește.
+    match honeypot::handle(req).await {
+        Ok(response) => return response,
+        Err(original) => req = original,
+    }
+    if let Some(files) = &s.files {
+        match honeypot::admin(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+    }
     // Paginile și fișierele statice arată ce poate serverul: doar pentru utilizatorii autentificați.
     if req.method() == axum::http::Method::GET {
         let path = req.uri().path().to_owned();
@@ -460,7 +472,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|_| db_init::ensure_session_key(&data))
         .and_then(|_| db_init::initialize(&data).map_err(std::io::Error::other))
     {
-        eprintln!("Baza de date nu a putut fi pregătită: {problem}");
+        eprintln!("The database could not be prepared: {problem}");
     }
     let web = match (public_page("status"), public_page("messages")) {
         (Ok(status), Ok(messages)) => web::Web::load(&data, status, messages).map(Arc::new),
@@ -471,7 +483,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         agent::seed_battery(&spec);
     }
     if web.is_none() {
-        eprintln!("Rutele web Rust sunt dezactivate: lipsește cheia sesiunii sau un șablon.");
+        eprintln!("The Rust web routes are disabled: the session key or a template is missing.");
     }
     let mut connector = HttpConnector::new();
     connector.set_connect_timeout(Some(Duration::from_secs(2)));
@@ -509,6 +521,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let app = Router::new().route("/api/health", get(health)).route("/api/live", get(live));
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    honeypot::start(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
         tokio::spawn(agent::run(data, env::current_dir()?));

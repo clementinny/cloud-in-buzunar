@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta
@@ -7,7 +7,7 @@
         content="width=device-width, initial-scale=1"
     >
 
-    <title>AI local · CloudInBuzunar</title>
+    <title>Local AI · CloudInBuzunar</title>
 
     <link
         rel="stylesheet"
@@ -20,10 +20,10 @@
 
     <script
         defer
-        src="{{ url_for('static', filename='js/ai.js') }}?v=4"
+        src="{{ url_for('static', filename='js/ai.js') }}?v=5"
     ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
 </head>
 
 <body class="ai-page">
@@ -32,10 +32,10 @@
             ← Dashboard
         </a>
 
-        <p class="ai-label">CloudInBuzunar · AI local</p>
-        <h1>Conversație cu Qwen</h1>
+        <p class="ai-label">CloudInBuzunar · Local AI</p>
+        <h1>Chat with Qwen</h1>
         <p>
-            Mesajele sunt procesate local pe telefonul tău.
+            Messages are processed locally on your phone.
         </p>
     </header>
 
@@ -43,7 +43,7 @@
         <section class="ai-status-panel">
             <div>
                 <h2>Model</h2>
-                <p id="ai-status">Se verifică...</p>
+                <p id="ai-status">Checking...</p>
             </div>
 
             <div
@@ -52,7 +52,7 @@
                 hidden
             >
                 <label for="ai-model-select">
-                    Mod AI
+                    AI mode
                 </label>
 
                 <div class="ai-model-row">
@@ -62,7 +62,7 @@
                         class="secondary-button"
                         type="button"
                     >
-                        Activează
+                        Enable
                     </button>
                 </div>
 
@@ -78,7 +78,7 @@
                 class="secondary-button"
                 type="button"
             >
-                Șterge conversația
+                Clear conversation
             </button>
         </section>
 
@@ -89,7 +89,7 @@
             <div class="ai-chat-heading">
                 <div>
                     <h2 id="chat-title">Chat</h2>
-                    <p id="ai-user-status">Se verifică sesiunea...</p>
+                    <p id="ai-user-status">Checking session...</p>
                 </div>
 
                 <p id="ai-generation-status" hidden></p>
@@ -110,24 +110,24 @@
 
             <form id="ai-form" class="ai-form" hidden>
                 <label for="ai-prompt-input">
-                    Mesajul tău
+                    Your message
                 </label>
 
                 <textarea
                     id="ai-prompt-input"
                     rows="4"
                     maxlength="2000"
-                    placeholder="Scrie o întrebare..."
+                    placeholder="Ask a question..."
                     required
                 ></textarea>
 
                 <div class="ai-form-footer">
                     <p>
-                        Istoricul este păstrat în baza de date a serverului.
+                        History is stored in the server database.
                     </p>
 
                     <button id="ai-send-button" type="submit">
-                        Trimite
+                        Send
                     </button>
                 </div>
             </form>
