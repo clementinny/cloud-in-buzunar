@@ -276,6 +276,73 @@
                 android:textColor="@color/text_primary" />
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/photoPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:background="@color/surface"
+            android:orientation="vertical"
+            android:padding="20dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Poze pe server"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/photoStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Oprit · nu se urcă nimic"
+                android:textColor="@color/cyan"
+                android:textSize="16sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Copiază singur în Media pozele făcute cu camera de acum înainte. Pozele vechi, capturile de ecran și clipurile nu se urcă. De pe telefon nu se șterge nimic."
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <CheckBox
+                android:id="@+id/photoWifiOnly"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:buttonTint="@color/accent"
+                android:text="Doar pe Wi-Fi, fără date mobile"
+                android:textColor="@color/text_primary" />
+
+            <Button
+                android:id="@+id/photoToggleButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/button_primary"
+                android:text="Pornește urcarea pozelor"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/photoNowButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/button_secondary"
+                android:text="Urcă acum"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/messageText"
             android:layout_width="match_parent"

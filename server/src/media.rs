@@ -65,7 +65,7 @@ fn parse(method: &Method, path: &str) -> Option<Route> {
 }
 
 /// `validate_media_name`; `None`: caractere pe care `str.strip()` le tratează altfel.
-fn validate_media_name(value: Option<&Value>) -> Option<Result<String, &'static str>> {
+pub(crate) fn validate_media_name(value: Option<&Value>) -> Option<Result<String, &'static str>> {
     let Some(Value::String(name)) = value else {
         return Some(Err("Invalid filename"));
     };
@@ -111,14 +111,14 @@ fn media_dir(files: &Files) -> Option<PathBuf> {
 }
 
 /// `get_user_media_dir(user).resolve()` (dosarul se creează, ca în Python).
-fn user_root(files: &Files, user: i64) -> Option<PathBuf> {
+pub(crate) fn user_root(files: &Files, user: i64) -> Option<PathBuf> {
     let root = media_dir(files)?.join(user.to_string());
     std::fs::create_dir_all(&root).ok()?;
     std::fs::canonicalize(root).ok()
 }
 
 /// `get_user_upload_temp_dir(user)`.
-fn temp_dir(files: &Files, user: i64) -> Option<PathBuf> {
+pub(crate) fn temp_dir(files: &Files, user: i64) -> Option<PathBuf> {
     let dir = media_dir(files)?.join(".uploads").join(user.to_string());
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
@@ -132,7 +132,7 @@ fn free_bytes(path: &Path) -> Option<u64> {
     (unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } == 0).then(|| stat.f_bavail as u64 * stat.f_frsize as u64)
 }
 
-fn enough_space(path: &Path, required: u64) -> Option<bool> {
+pub(crate) fn enough_space(path: &Path, required: u64) -> Option<bool> {
     Some(free_bytes(path)? >= required.saturating_add(MINIMUM_FREE_SPACE))
 }
 

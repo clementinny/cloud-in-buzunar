@@ -54,6 +54,7 @@
 
 - **Files and sharing:** per-user file vaults, uploads with integrity checks, expiring public download links with download limits
 - **Media:** photo, audio and video library with streaming, range requests and browser-friendly audio conversion
+- **Camera backup:** the companion app can copy new camera photos to the server by itself; it is off until the user turns it on
 - **Downloads:** HTTP and BitTorrent management through aria2 and Transmission
 - **Private messaging:** messages between users, encrypted at rest (AES-CTR + HMAC)
 - **Local AI:** a chat assistant powered by `llama.cpp` and quantized Qwen2.5 models, loaded on demand and unloaded when idle

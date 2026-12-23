@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -21,13 +22,17 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final int PERMISSION_REQUEST = 200;
+    private static final int PHOTO_PERMISSION_REQUEST = 201;
     private static final int PERMISSION_ACTION_NONE = 0;
     private static final int PERMISSION_ACTION_ARM = 1;
     private static final int PERMISSION_ACTION_SERVER_WATCH = 2;
@@ -51,7 +56,16 @@ public final class MainActivity extends Activity {
     private TextView statusText;
     private TextView messageText;
     private TextView serverWatchStatus;
+    private LinearLayout photoPanel;
+    private TextView photoStatus;
+    private CheckBox photoWifiOnly;
+    private Button photoToggleButton;
+    private Button photoNowButton;
     private int pendingPermissionAction = PERMISSION_ACTION_NONE;
+
+    // Android păstrează doar o legătură slabă spre ascultător: trebuie ținut într-un câmp.
+    private final SharedPreferences.OnSharedPreferenceChangeListener
+        photoListener = (preferences, key) -> showPhotoState();
 
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override
@@ -116,6 +130,12 @@ public final class MainActivity extends Activity {
         messageText = findViewById(R.id.messageText);
         serverWatchStatus = findViewById(R.id.serverWatchStatus);
 
+        photoPanel = findViewById(R.id.photoPanel);
+        photoStatus = findViewById(R.id.photoStatus);
+        photoWifiOnly = findViewById(R.id.photoWifiOnly);
+        photoToggleButton = findViewById(R.id.photoToggleButton);
+        photoNowButton = findViewById(R.id.photoNowButton);
+
         String previousCrash = CrashReporter.consume(this);
 
         if (previousCrash != null) {
@@ -148,6 +168,21 @@ public final class MainActivity extends Activity {
             view -> stopServerWatch()
         );
         openServerButton.setOnClickListener(view -> openServerInBrowser());
+        photoWifiOnly.setChecked(PhotoUploadStore.wifiOnly(this));
+        photoWifiOnly.setOnCheckedChangeListener((view, checked) -> {
+            PhotoUploadStore.setWifiOnly(this, checked);
+            PhotoUploadService.schedule(this);
+        });
+        photoToggleButton.setOnClickListener(view -> togglePhotos());
+        photoNowButton.setOnClickListener(view -> {
+            PhotoUploadStore.setNote(
+                this,
+                PhotoUploadStore.wifiOnly(this)
+                    ? "Se caută poze noi, dacă telefonul e pe Wi-Fi..."
+                    : "Se caută poze noi..."
+            );
+            PhotoUploadService.runNow(this);
+        });
 
         showPairingState();
     }
@@ -186,6 +221,11 @@ public final class MainActivity extends Activity {
             ServerWatchService.currentMessage
         );
 
+        PhotoUploadStore.preferences(this)
+            .registerOnSharedPreferenceChangeListener(photoListener);
+        PhotoUploadService.schedule(this);
+        showPhotoState();
+
         if (ServerMonitorSettingsStore.monitoringEnabled(this)) {
             startForegroundService(
                 new Intent(this, ServerWatchService.class)
@@ -198,6 +238,8 @@ public final class MainActivity extends Activity {
     protected void onStop() {
         unregisterReceiver(statusReceiver);
         unregisterReceiver(serverWatchStatusReceiver);
+        PhotoUploadStore.preferences(this)
+            .unregisterOnSharedPreferenceChangeListener(photoListener);
         super.onStop();
     }
 
@@ -215,6 +257,80 @@ public final class MainActivity extends Activity {
         if (paired) {
             statusText.setText("Aplicație asociată · sursa este dezarmată");
         }
+
+        showPhotoState();
+    }
+
+    private void showPhotoState() {
+        // Telefonul-server nu își trimite pozele lui însuși.
+        boolean available = TokenStore.read(this) != null
+            && !PushRegistration.isThisPhone(
+                ServerMonitorSettingsStore.serverUrl(this)
+            );
+        boolean enabled = PhotoUploadStore.enabled(this);
+        photoPanel.setVisibility(available ? View.VISIBLE : View.GONE);
+        photoToggleButton.setText(
+            enabled ? "Oprește urcarea pozelor" : "Pornește urcarea pozelor"
+        );
+        photoNowButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
+
+        if (!enabled) {
+            photoStatus.setText("Oprit · nu se urcă nimic");
+            return;
+        }
+
+        int count = PhotoUploadStore.count(this);
+        StringBuilder text = new StringBuilder("Pornit · ").append(
+            count == 0
+                ? "aștept prima poză"
+                : count == 1 ? "o poză urcată" : count + " poze urcate"
+        );
+
+        if (count > 0) {
+            text.append(" · ultima la ").append(
+                new SimpleDateFormat("dd.MM, HH:mm", Locale.ROOT).format(
+                    new Date(PhotoUploadStore.lastAt(this))
+                )
+            );
+        }
+
+        String note = PhotoUploadStore.note(this);
+
+        if (!note.isEmpty()) {
+            text.append('\n').append(note);
+        }
+
+        photoStatus.setText(text);
+    }
+
+    private void togglePhotos() {
+        if (PhotoUploadStore.enabled(this)) {
+            PhotoUploadStore.disable(this);
+            PhotoUploadService.schedule(this);
+            return;
+        }
+
+        if (PhotoUploader.permitted(this)) {
+            enablePhotos();
+            return;
+        }
+
+        // Cerute împreună, Android 14+ arată și varianta „doar unele poze”, pe care o recunoaștem.
+        requestPermissions(
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                ? new String[]{
+                    PhotoUploader.permission(),
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                }
+                : new String[]{PhotoUploader.permission()},
+            PHOTO_PERMISSION_REQUEST
+        );
+    }
+
+    private void enablePhotos() {
+        PhotoUploadStore.enable(this);
+        PhotoUploadService.schedule(this);
+        messageText.setText("De acum, pozele noi se urcă singure pe server.");
     }
 
     private void pairDevice() {
@@ -329,6 +445,17 @@ public final class MainActivity extends Activity {
         int[] grantResults
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        if (requestCode == PHOTO_PERMISSION_REQUEST) {
+            if (PhotoUploader.permitted(this)) {
+                enablePhotos();
+            } else {
+                messageText.setText(
+                    "Pentru urcarea automată alege „Permite tot” la poze. Dacă întrebarea nu mai apare: Setări, Aplicații, CloudInBuzunar Monitor, Permisiuni."
+                );
+            }
+            return;
+        }
 
         if (requestCode != PERMISSION_REQUEST) {
             return;
