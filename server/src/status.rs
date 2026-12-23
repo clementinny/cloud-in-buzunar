@@ -69,7 +69,7 @@ pub fn format_duration(seconds: f64) -> String {
     let (days, rest) = (total / 86400, total % 86400);
     let (hours, minutes) = (rest / 3600, rest % 3600 / 60);
     if days > 0 {
-        format!("{days}z {hours}h")
+        format!("{days}d {hours}h")
     } else if hours > 0 {
         format!("{hours}h {minutes}m")
     } else {
@@ -754,6 +754,15 @@ fn supervisor(data: &Path) -> Value {
     )
 }
 
+/// Secunde de la pornirea telefonului, cu tot cu somnul. Android nu lasă aplicațiile să citească
+/// `/proc/uptime`, dar ceasul kernelului dă aceeași valoare.
+pub fn system_uptime() -> Option<f64> {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `time` e un timespec valid, pe care apelul doar îl completează.
+    (unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } == 0)
+        .then(|| time.tv_sec as f64 + time.tv_nsec as f64 / 1e9)
+}
+
 async fn web(data: &Path) -> Value {
     let rust = read(&data.join("caddy").join("proxy.conf"))
         .is_some_and(|text| text.lines().any(|line| line == "RUST_SERVER=true"));
@@ -768,9 +777,7 @@ async fn web(data: &Path) -> Value {
     } else {
         ("warning", "The Rust server is responding, but the Python API is not.")
     };
-    let uptime = read(Path::new("/proc/uptime"))
-        .and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok())
-        .unwrap_or_else(|| STARTED.get().map_or(0.0, |s| s.elapsed().as_secs_f64()));
+    let uptime = system_uptime().unwrap_or_else(|| STARTED.get().map_or(0.0, |s| s.elapsed().as_secs_f64()));
     let load = read(Path::new("/proc/loadavg"))
         .and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok())
         .map_or("Unavailable".to_owned(), |l| format!("{l:.2}"));
@@ -780,7 +787,7 @@ async fn web(data: &Path) -> Value {
         state,
         description,
         vec![
-            metric("PID worker", std::process::id()),
+            metric("Worker PID", std::process::id()),
             metric("Device uptime", format_duration(uptime)),
             metric("1-minute load", load),
         ],
@@ -877,6 +884,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn uptime_comes_from_the_kernel_clock() {
+        let first = system_uptime().unwrap();
+        assert!(first > 0.0);
+        assert!(system_uptime().unwrap() >= first);
+    }
+
+    #[test]
     fn formats_match_python() {
         assert_eq!(format_bytes(0.0), "0 B");
         assert_eq!(format_bytes(1023.0), "1023 B");
@@ -884,7 +898,7 @@ mod tests {
         assert_eq!(format_bytes(5.0 * 1024f64.powi(5)), "5120.0 TB");
         assert_eq!(format_duration(59.9), "0m");
         assert_eq!(format_duration(3720.0), "1h 2m");
-        assert_eq!(format_duration(90000.0), "1z 1h");
+        assert_eq!(format_duration(90000.0), "1d 1h");
         assert_eq!(python_iso(1800000000.0).unwrap(), "2027-01-15T08:00:00+00:00");
         assert_eq!(python_iso(1800000000.25).unwrap(), "2027-01-15T08:00:00.250000+00:00");
     }

@@ -598,10 +598,7 @@ pub async fn background(data: &Path, sample: f64, android: bool) -> (Value, Valu
     let total_memory = *memory.get("MemTotal").unwrap_or(&0);
     let available_memory = *memory.get("MemAvailable").unwrap_or(&0);
     let used_memory = total_memory.saturating_sub(available_memory);
-    let uptime: f64 = std::fs::read_to_string("/proc/uptime")
-        .ok()
-        .and_then(|t| t.split_whitespace().next()?.parse().ok())
-        .unwrap_or(0.0);
+    let uptime = crate::status::system_uptime().unwrap_or(0.0);
     let cores = cpu_count() as f64;
     let mut list: Vec<(f64, u64, Value)> = Vec::new();
     for (pid, process) in &second {

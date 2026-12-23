@@ -135,7 +135,7 @@ def format_duration(seconds):
     minutes, _ = divmod(remainder, 60)
 
     if days:
-        return f"{days}z {hours}h"
+        return f"{days}d {hours}h"
 
     if hours:
         return f"{hours}h {minutes}m"
@@ -166,11 +166,10 @@ def metric(label, value):
 
 
 def read_system_uptime():
+    # Android hides /proc/uptime from apps; the kernel clock has the same value.
     try:
-        return float(
-            Path("/proc/uptime").read_text(encoding="utf-8").split()[0]
-        )
-    except (OSError, ValueError, IndexError):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):
         return time.monotonic() - SERVER_STARTED_AT
 
 
@@ -198,7 +197,7 @@ def collect_web_service():
         "healthy",
         description,
         [
-            metric("PID worker", os.getpid()),
+            metric("Worker PID", os.getpid()),
             metric("Device uptime", format_duration(read_system_uptime())),
             metric("1-minute load", load_value),
         ],
