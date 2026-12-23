@@ -111,6 +111,13 @@ including the bugs this uncovered, is in the **[case study](docs/CASE_STUDY.md)*
   account that exists nowhere else, so if it ever appears on the real sign-in form, the phone
   gets a critical alert. Input, time, concurrency, storage and alerts are all bounded, typed
   passwords are never stored, and events use a separate database.
+- **Alerts that reach me anywhere, readable by nobody else.** The server is reachable only over
+  a private network, yet alerts arrive without it. The Rust server signs its own Google tokens and
+  seals each message with AES-256-GCM, so Firebase relays bytes it cannot read. The message also
+  carries the home network's IPv6 prefix, so the app stays silent on the home Wi-Fi without asking
+  for the location permission.
+- **Evidence without interrupting the recording.** When the phone is moved or its screen is turned
+  on, the app copies a single frame out of the running video and attaches it to the alert.
 - **Recoverability built in.** Backups and migration archives are cross-compatible between
   the two implementations. Restores take a safety backup first and roll back automatically
   on failure, tested against 35 deliberately corrupted archives.

@@ -16,5 +16,8 @@ public final class MonitorApplication extends Application {
                 previousHandler.uncaughtException(thread, error);
             }
         });
+
+        // Mesajele pot porni aplicația din somn: Firebase trebuie pregătit înainte.
+        PushRegistration.startFirebase(this);
     }
 }

@@ -6,6 +6,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.SurfaceTexture;
@@ -51,6 +55,7 @@ import org.webrtc.VideoTrack;
 import java.util.Collections;
 import java.io.File;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -73,6 +78,9 @@ public final class MonitorService extends Service {
     private static final int NOTIFICATION_ID = 4102;
     private static final long RECORDING_SEGMENT_MILLIS = 10 * 60 * 1000L;
     private static final int RECORDING_VIDEO_BITRATE = 900_000;
+    private static final long SCREEN_PHOTO_DELAY_MILLIS = 1200;
+    private static final long SCREEN_POWER_GRACE_MILLIS = 6000;
+    private static final long SCREEN_REPORT_INTERVAL_MILLIS = 30_000;
 
     static volatile String currentState = "stopped";
     static volatile String currentMessage = null;
@@ -113,7 +121,7 @@ public final class MonitorService extends Service {
     private CountDownLatch iceGatheringLatch;
 
     private MediaRecorder segmentRecorder;
-    private Camera segmentCamera;
+    private volatile Camera segmentCamera;
     private SurfaceTexture segmentPreviewTexture;
     private File segmentFile;
     private long segmentStartedAt;
@@ -123,6 +131,30 @@ public final class MonitorService extends Service {
     private SensorManager sensorManager;
     private Sensor accelerometer;
     private MotionDetector motionDetector;
+    private int segmentCameraId;
+    private boolean screenWatchRegistered;
+    private volatile long lastPowerChangeAt = -SCREEN_POWER_GRACE_MILLIS;
+    private long lastScreenReportAt = -SCREEN_REPORT_INTERVAL_MILLIS;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+
+            if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                // O clipă de răgaz: persoana ajunge în cadru, iar o schimbare de încărcare
+                // (care aprinde și ea ecranul) apucă să fie anunțată.
+                mainHandler.postDelayed(
+                    () -> handleScreenOn(false),
+                    SCREEN_PHOTO_DELAY_MILLIS
+                );
+            } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                handleScreenOn(true);
+            } else {
+                lastPowerChangeAt = SystemClock.elapsedRealtime();
+            }
+        }
+    };
     private final SensorEventListener motionSensorListener =
         new SensorEventListener() {
             @Override
@@ -218,6 +250,7 @@ public final class MonitorService extends Service {
     @Override
     public void onDestroy() {
         armed = false;
+        stopScreenWatch();
         stopMotionDetection();
         stopLocalRecording(false);
         cleanupCapture();
@@ -254,6 +287,7 @@ public final class MonitorService extends Service {
             errorMessage = null;
             acquireWakeLock();
             startMotionDetection();
+            startScreenWatch();
             uploadPendingRecordings();
             publishState(
                 "armed",
@@ -620,6 +654,7 @@ public final class MonitorService extends Service {
         Camera.CameraInfo cameraInfo = new Camera.CameraInfo();
         Camera.getCameraInfo(cameraId, cameraInfo);
         segmentCamera = Camera.open(cameraId);
+        segmentCameraId = cameraId;
         segmentPreviewTexture = new SurfaceTexture(4102);
         segmentCamera.setPreviewTexture(segmentPreviewTexture);
         segmentCamera.startPreview();
@@ -1289,13 +1324,101 @@ public final class MonitorService extends Service {
 
         publishState(state, "Mișcare detectată · alerta a fost trimisă.");
         ApiClient currentApi = api;
+        CompletableFuture<byte[]> frame = frameFromRecording();
         executor.execute(() -> {
             try {
-                currentApi.reportMovement(score);
+                long event = currentApi.reportMovement(score);
+                attachPhoto(currentApi, event, frame);
             } catch (Exception error) {
                 Log.w(LOG_TAG, "Movement alert could not be sent", error);
             }
         });
+    }
+
+    private void startScreenWatch() {
+        if (screenWatchRegistered) {
+            return;
+        }
+
+        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        filter.addAction(Intent.ACTION_POWER_CONNECTED);
+        filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
+        registerReceiver(screenReceiver, filter);
+        screenWatchRegistered = true;
+    }
+
+    private void stopScreenWatch() {
+        if (screenWatchRegistered) {
+            unregisterReceiver(screenReceiver);
+            screenWatchRegistered = false;
+        }
+
+        mainHandler.removeCallbacksAndMessages(null);
+    }
+
+    /** Rulează pe firul principal. `unlocked`: cineva a trecut și de ecranul de blocare. */
+    private void handleScreenOn(boolean unlocked) {
+        long now = SystemClock.elapsedRealtime();
+        ApiClient currentApi = api;
+
+        if (
+            !armed
+            || currentApi == null
+            || now - lastScreenReportAt < SCREEN_REPORT_INTERVAL_MILLIS
+            || (!unlocked && now - lastPowerChangeAt < SCREEN_POWER_GRACE_MILLIS)
+        ) {
+            return;
+        }
+
+        lastScreenReportAt = now;
+        CompletableFuture<byte[]> frame = frameFromRecording();
+        executor.execute(() -> {
+            try {
+                Long event = currentApi.reportScreenOn();
+
+                if (event != null) {
+                    attachPhoto(currentApi, event, frame);
+                }
+            } catch (Exception error) {
+                Log.w(LOG_TAG, "Screen alert could not be sent", error);
+            }
+        });
+    }
+
+    /** Un cadru luat chiar acum din filmare, fără să o oprească; `null` dacă nu se filmează. */
+    private CompletableFuture<byte[]> frameFromRecording() {
+        Camera camera = segmentCamera;
+        return camera == null || !"video".equals(actualRecordingMode)
+            ? null
+            : CameraFrame.next(camera, segmentCameraId);
+    }
+
+    /** Pe firul serviciului: alerta a plecat deja, deci o cameră lentă nu o întârzie. */
+    private void attachPhoto(
+        ApiClient currentApi,
+        long event,
+        CompletableFuture<byte[]> frame
+    ) throws Exception {
+        byte[] photo = null;
+
+        if (frame != null) {
+            photo = CameraFrame.await(frame);
+        } else if (
+            "off".equals(actualRecordingMode)
+            || "audio".equals(actualRecordingMode)
+        ) {
+            // În direct camera e ocupată de transmisie, iar imaginea se vede deja.
+            if ("armed".equals(state) || speakerOnly) {
+                photo = CameraFrame.fromFrontCamera(
+                    findRecordingCameraId("user")
+                );
+            }
+        }
+
+        if (photo != null) {
+            currentApi.uploadAlertPhoto(event, photo);
+        }
     }
 
     private void releaseWifiLock() {

@@ -67,13 +67,63 @@ final class ApiClient {
         );
     }
 
-    void reportMovement(float score) throws Exception {
-        authenticatedRequest(
+    long reportMovement(float score) throws Exception {
+        return authenticatedRequest(
             "POST",
             "/api/system/alerts/device-event",
             new JSONObject()
                 .put("type", "movement")
                 .put("score", score)
+        ).getLong("id");
+    }
+
+    /** Id-ul alertei sau `null` dacă serverul a primit deja una acum câteva secunde. */
+    Long reportScreenOn() throws Exception {
+        JSONObject response = authenticatedRequest(
+            "POST",
+            "/api/system/alerts/screen",
+            new JSONObject()
+        );
+        return response.isNull("id") ? null : response.getLong("id");
+    }
+
+    void uploadAlertPhoto(long eventId, byte[] jpeg) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+            serverUrl + "/api/system/alerts/" + eventId + "/photo"
+        ).openConnection();
+
+        try {
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(10000);
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(jpeg.length);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Content-Type", "image/jpeg");
+
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(jpeg);
+            }
+
+            int status = connection.getResponseCode();
+
+            if (status < 200 || status >= 300) {
+                throw new ApiException(status, "Photo upload: HTTP " + status);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** `null` cere doar setările; altfel trimite adresa Firebase a telefonului. */
+    JSONObject registerPush(String address) throws Exception {
+        return authenticatedRequest(
+            "POST",
+            "/api/system/push/register",
+            new JSONObject().put(
+                "token",
+                address == null ? JSONObject.NULL : address
+            )
         );
     }
 

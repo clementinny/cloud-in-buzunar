@@ -499,7 +499,9 @@ public final class MainActivity extends Activity {
         } else if ("offline".equals(state)) {
             label = "SERVER INDISPONIBIL · verificările continuă";
         } else if ("paused".equals(state)) {
-            label = "În pauză · pornește Tailscale pentru alerte";
+            label = PushRegistration.active(this)
+                ? "Alertele vin prin internet, și fără Tailscale"
+                : "În pauză · pornește Tailscale pentru alerte";
         } else if ("checking".equals(state) || enabled) {
             label = "Se verifică serverul...";
         } else {
