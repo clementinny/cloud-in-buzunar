@@ -275,7 +275,7 @@ def main():
             "/api/system/alerts?limit=1", "/api/system/alerts?limit=0", "/status", "/messages",
             "/api/system/status", "/api/ai/status",
         ]
-        volatile = {("web", "Worker PID"), ("web", "Device uptime"), ("database", "Check"), ("memory", "Available"), ("memory", "Swap used"),
+        volatile = {("web", "Worker PID"), ("web", "Device uptime"), ("web", "1-minute load"), ("database", "Check"), ("memory", "Available"), ("memory", "Swap used"),
                     ("battery", "Temperature")}
 
         def normalize(path, data):
