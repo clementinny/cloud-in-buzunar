@@ -60,7 +60,8 @@
 - **Home monitoring:** a paired Android phone streams live video over WebRTC and keeps rolling recordings, with speech detection
 - **Web watchers:** alerts when a web page changes, or when a given text appears or disappears
 - **Operations:** CPU, GPU, battery, thermal and process monitoring, automatic thermal protection, alerts on the companion app
-- **Resilience:** daily checksum-verified backups, one-click restore and portable archives to move everything to a new phone
+- **Resilience:** daily checksum-verified backups, one-click restore, and a daily encrypted *move kit*: one file and one command rebuild
+  the whole server on another phone, with the same accounts, keys and certificate
 - **Networking and security:** HTTPS through Caddy, remote access over a private Tailscale VPN, network-wide ad blocking with AdGuard Home, login rate limiting
 - **Intrusion tripwire:** a honeypot built into the Rust server, with decoy pages, canary credentials and fake SSH/Telnet services
 
@@ -289,7 +290,8 @@ service commands, backup restore and migration are covered in the
 - [x] English web interface
 - [x] Honeypot with canary credentials
 - [ ] English localization of the Android app
-- [ ] Documented restore drill on a second phone
+- [x] One-file encrypted move kit, rehearsed by rebuilding the live server in a separate folder
+- [ ] Restore drill on a second phone
 
 ## License
 

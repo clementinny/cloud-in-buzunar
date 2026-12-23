@@ -13,6 +13,7 @@ mod flask_routes;
 mod honeypot;
 mod html_tables;
 mod html_text;
+mod kit;
 mod logs;
 mod media;
 mod messages;
@@ -459,6 +460,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let arguments: Vec<String> = env::args().skip(2).collect();
         let code = if tool == "backup" { backup::command(&data, &arguments) } else { migrate::command(&data, &arguments) };
         std::process::exit(code);
+    }
+    if env::args().nth(1).as_deref() == Some("kit") {
+        let arguments: Vec<String> = env::args().skip(2).collect();
+        std::process::exit(kit::command(&data, &arguments));
     }
     if env::args().nth(1).as_deref() == Some("ai") {
         let arguments: Vec<String> = env::args().skip(2).collect();
