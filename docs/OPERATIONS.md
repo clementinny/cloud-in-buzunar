@@ -355,6 +355,10 @@ programs in about two minutes. The server picks them up without a restart.
   which on the A70 stay near 65 °C instead of 85 °C, and waits while the
   processor is at 72 °C or more, the battery at 37 °C or more, or the chat model
   is running. A recording full of talk can take 20 minutes or more.
+- Text needs a clear voice near the phone. Speech from across the room or under a
+  television is still detected, but usually cannot be written down. The loudest
+  lines are tried first; if none of the first six can be understood, the rest of
+  that recording is skipped.
 - The text can contain mistakes. Parts the model is unsure about are shown as
   "could not be understood" instead of a guess.
 - A new voice sends one coded alert (`⟁ GRID PULSE // 14:32`), at most one an

@@ -34,6 +34,8 @@ const MARGIN: f64 = 0.3;
 const TAIL: f64 = 0.5;
 const MAX_TEXT_SECONDS: f64 = 240.0;
 const BATCH: usize = 3;
+/// După atâtea replici fără niciuna înțeleasă se renunță la restul înregistrării.
+const HOPELESS: usize = 6;
 const WARM: f64 = 37.0;
 /// Agentul oprește descărcările la 80 °C pe procesor; textul așteaptă mult mai devreme.
 const HOT_CPU: f64 = 72.0;
@@ -286,6 +288,13 @@ fn samples(wav: &[u8]) -> Option<Vec<i16>> {
     None
 }
 
+/// Cât de tare se aude o replică (media pătratică).
+fn loudness(all: &[i16], start: f64, end: f64) -> f64 {
+    let from = ((start * RATE) as usize).min(all.len());
+    let part = &all[from..((end * RATE) as usize).clamp(from, all.len())];
+    (part.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / part.len().max(1) as f64).sqrt()
+}
+
 /// O replică, adusă la volum normal (cineva departe de telefon se aude încet), cu puțină liniște.
 fn clip_wav(all: &[i16], start: f64, end: f64) -> Vec<u8> {
     let from = (((start - MARGIN).max(0.0) * RATE) as usize).min(all.len());
@@ -368,6 +377,10 @@ fn warm() -> bool {
 
 /// Modelul de chat ocupă și el memoria și procesorul: transcrierea așteaptă.
 async fn busy() -> bool {
+    // Doar pentru teste: ele însele încălzesc procesorul.
+    if std::env::var_os("CLOUD_TEST_IGNORE_HEAT").is_some() {
+        return false;
+    }
     warm()
         || cpu_temperature().is_some_and(|t| t >= HOT_CPU)
         || matches!(
@@ -389,34 +402,43 @@ async fn transcribe(data: &Path, recording: &Path, voices: &[(f64, f64)]) -> Opt
     let all = samples(&std::fs::read(&wav).ok()?)?;
     let _ = std::fs::remove_file(&wav);
     let clips = clips(voices);
-    let (mut jobs, mut total): (HashMap<u32, Vec<usize>>, f64) = (HashMap::new(), 0.0);
     let path = |i: usize| work.0.join(format!("{i}.wav"));
+    let mut order: Vec<(usize, f64)> = Vec::new();
+    let mut total = 0.0;
     for (i, (start, end)) in clips.iter().enumerate() {
         total += end - start;
         if total > MAX_TEXT_SECONDS {
             break;
         }
         std::fs::write(path(i), clip_wav(&all, *start, *end)).ok()?;
-        jobs.entry(context(end - start + 2.0 * MARGIN)).or_default().push(i);
+        order.push((i, loudness(&all, *start, *end)));
     }
     drop(all);
+    // Întâi vocile cele mai puternice: dacă nici ele nu se înțeleg, restul nu are șanse.
+    order.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let order: Vec<usize> = order.into_iter().map(|(i, _)| i).collect();
     let mut texts: HashMap<usize, (String, f64)> = HashMap::new();
-    for (context, indexes) in jobs {
-        for batch in indexes.chunks(BATCH) {
+    for (done, batch) in order.chunks(BATCH).enumerate() {
+        if done * BATCH >= HOPELESS && !texts.values().any(|(_, sure)| *sure >= CONFIDENT) {
+            texts.extend(order[done * BATCH..].iter().map(|i| (*i, (String::new(), 0.0))));
+            break;
+        }
+        let longest = batch.iter().map(|i| clips[*i].1 - clips[*i].0).fold(0.0, f64::max);
+        let context = context(longest + 2.0 * MARGIN);
+        wait_until_free().await;
+        let files: Vec<PathBuf> = batch.iter().map(|i| path(*i)).collect();
+        for (i, text) in batch.iter().zip(write_text(data, &files, context, "ro").await?) {
+            texts.extend(text.map(|t| (*i, t)));
+        }
+        // Ce nu are sens în română mai este încercat o dată în engleză.
+        let doubtful: Vec<usize> =
+            batch.iter().copied().filter(|i| texts.get(i).is_none_or(|(_, sure)| *sure < CONFIDENT)).collect();
+        if !doubtful.is_empty() {
             wait_until_free().await;
-            let files: Vec<PathBuf> = batch.iter().map(|i| path(*i)).collect();
-            for (i, text) in batch.iter().zip(write_text(data, &files, context, "ro").await?) {
-                texts.extend(text.map(|t| (*i, t)));
-            }
-            // Ce nu are sens în română mai este încercat o dată în engleză.
-            let doubtful: Vec<usize> =
-                batch.iter().copied().filter(|i| texts.get(i).is_none_or(|(_, sure)| *sure < CONFIDENT)).collect();
-            if !doubtful.is_empty() {
-                let files: Vec<PathBuf> = doubtful.iter().map(|i| path(*i)).collect();
-                for (i, text) in doubtful.iter().zip(write_text(data, &files, context, "en").await?) {
-                    if let Some(text) = text.filter(|(_, sure)| *sure >= CONFIDENT) {
-                        texts.insert(*i, text);
-                    }
+            let files: Vec<PathBuf> = doubtful.iter().map(|i| path(*i)).collect();
+            for (i, text) in doubtful.iter().zip(write_text(data, &files, context, "en").await?) {
+                if let Some(text) = text.filter(|(_, sure)| *sure >= CONFIDENT) {
+                    texts.insert(*i, text);
                 }
             }
         }
@@ -561,6 +583,7 @@ mod tests {
         assert_eq!(back.len(), ((1.0 + MARGIN) * RATE) as usize - ((0.5 - MARGIN) * RATE) as usize + (TAIL * RATE) as usize);
         assert_eq!(back[0].unsigned_abs(), 12_000, "at most 12 times louder");
         assert_eq!(*back.last().unwrap(), 0);
+        assert!((loudness(&all, 0.5, 1.0) - 1000.0).abs() < 1.0 && loudness(&all, 50.0, 51.0) == 0.0);
         assert!(samples(b"RIFF").is_none());
         assert_eq!(samples(&clip_wav(&all, 50.0, 51.0)).unwrap().len(), (TAIL * RATE) as usize, "after the end");
     }

@@ -59,7 +59,7 @@ class SpeechTests(unittest.TestCase):
         cls.port = port()
         programs, tools = Path(home.name) / "bin", cls.data / "models/speech"
         cls.env = dict(os.environ, HOME=home.name, CLOUD_DATA_DIR=str(cls.data), CLOUD_RUST_PORT=str(cls.port),
-                       CLOUD_RUST_STANDALONE="true", CLOUD_RUST_AGENT="false", CLOUD_HONEYPOT="false",
+                       CLOUD_RUST_STANDALONE="true", CLOUD_RUST_AGENT="false", CLOUD_HONEYPOT="false", CLOUD_TEST_IGNORE_HEAT="1",
                        CLOUD_RUST_LLAMA_PORT=str(port()), PATH=f"{programs}{os.pathsep}{os.environ['PATH']}")
         subprocess.run([sys.executable, "-c",
                         "from app.main import app; from app.database import create_user; "

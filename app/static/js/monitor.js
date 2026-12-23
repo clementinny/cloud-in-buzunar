@@ -196,7 +196,11 @@ function createVoices(entry, player) {
         pending: "text waiting for its turn",
         processing: "writing the text...",
         failed: "the text could not be written",
-    }[entry.transcript_status] ?? `${Math.round(seconds)} s of speech`;
+    }[entry.transcript_status] ?? (
+        entry.voices.some((voice) => voice.text)
+            ? `${Math.round(seconds)} s of speech`
+            : `${Math.round(seconds)} s of speech, too distant or noisy to write down`
+    );
     heading.append(title, state);
     appendReanalyzeButton(heading, entry);
     box.append(heading);
@@ -225,7 +229,7 @@ function createVoices(entry, player) {
         } else {
             text.className = "is-quiet";
             text.textContent = voice.unclear
-                ? "(could not be understood)"
+                ? `${Math.max(1, Math.round(voice.end - voice.start))} s, could not be understood`
                 : `${Math.max(1, Math.round(voice.end - voice.start))} s`;
         }
 
