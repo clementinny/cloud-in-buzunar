@@ -121,8 +121,8 @@ public final class MonitorService extends Service {
     private CountDownLatch iceGatheringLatch;
 
     private MediaRecorder segmentRecorder;
-    private volatile Camera segmentCamera;
-    private SurfaceTexture segmentPreviewTexture;
+    private Camera segmentCamera;
+    private volatile SurfaceTexture segmentPreviewTexture;
     private File segmentFile;
     private long segmentStartedAt;
     private String desiredRecordingMode = "off";
@@ -132,6 +132,8 @@ public final class MonitorService extends Service {
     private Sensor accelerometer;
     private MotionDetector motionDetector;
     private int segmentCameraId;
+    private int segmentPreviewWidth;
+    private int segmentPreviewHeight;
     private boolean screenWatchRegistered;
     private volatile long lastPowerChangeAt = -SCREEN_POWER_GRACE_MILLIS;
     private long lastScreenReportAt = -SCREEN_REPORT_INTERVAL_MILLIS;
@@ -655,7 +657,10 @@ public final class MonitorService extends Service {
         Camera.getCameraInfo(cameraId, cameraInfo);
         segmentCamera = Camera.open(cameraId);
         segmentCameraId = cameraId;
-        segmentPreviewTexture = new SurfaceTexture(4102);
+        Camera.Size preview = segmentCamera.getParameters().getPreviewSize();
+        segmentPreviewWidth = preview.width;
+        segmentPreviewHeight = preview.height;
+        segmentPreviewTexture = new SurfaceTexture(false);
         segmentCamera.setPreviewTexture(segmentPreviewTexture);
         segmentCamera.startPreview();
         segmentCamera.unlock();
@@ -1388,10 +1393,15 @@ public final class MonitorService extends Service {
 
     /** Un cadru luat chiar acum din filmare, fără să o oprească; `null` dacă nu se filmează. */
     private CompletableFuture<byte[]> frameFromRecording() {
-        Camera camera = segmentCamera;
-        return camera == null || !"video".equals(actualRecordingMode)
+        SurfaceTexture preview = segmentPreviewTexture;
+        return preview == null || !"video".equals(actualRecordingMode)
             ? null
-            : CameraFrame.next(camera, segmentCameraId);
+            : CameraFrame.fromRecording(
+                preview,
+                segmentPreviewWidth,
+                segmentPreviewHeight,
+                segmentCameraId
+            );
     }
 
     /** Pe firul serviciului: alerta a plecat deja, deci o cameră lentă nu o întârzie. */

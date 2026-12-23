@@ -86,6 +86,18 @@ public class PushTest {
     }
 
     @Test
+    public void oldPreviewFramesAreSkipped() {
+        long second = 1_000_000_000L;
+        long boot = 900 * second;
+        long monotonic = 500 * second;
+        assertTrue(PreviewReader.isFresh(boot + 10, boot, monotonic, monotonic + 10));
+        assertTrue(PreviewReader.isFresh(monotonic + 10, boot, monotonic, monotonic + 20));
+        assertFalse(PreviewReader.isFresh(boot - 5 * second, boot, monotonic, monotonic));
+        assertFalse(PreviewReader.isFresh(monotonic - 5 * second, boot, monotonic, monotonic));
+        assertFalse(PreviewReader.isFresh(0, boot, monotonic, monotonic));
+    }
+
+    @Test
     public void serverPhoneDoesNotRegister() {
         assertTrue(PushRegistration.isThisPhone("http://127.0.0.1:8080"));
         assertFalse(PushRegistration.isThisPhone("https://192.0.2.5:8443"));

@@ -22,8 +22,39 @@ final class CameraFrame {
 
     private CameraFrame() {}
 
-    /** Copiază următorul cadru de previzualizare; înregistrarea și calitatea ei nu se schimbă. */
-    static CompletableFuture<byte[]> next(Camera camera, int cameraId) {
+    /** Cadrul de acum al filmării în curs; înregistrarea și calitatea ei nu se schimbă. */
+    static CompletableFuture<byte[]> fromRecording(
+        SurfaceTexture preview,
+        int width,
+        int height,
+        int cameraId
+    ) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                Camera.CameraInfo info = new Camera.CameraInfo();
+                Camera.getCameraInfo(cameraId, info);
+                boolean front =
+                    info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT;
+                Matrix upright = new Matrix();
+
+                if (front) {
+                    // Previzualizarea frontală este în oglindă, filmarea nu.
+                    upright.postScale(-1, 1);
+                }
+
+                upright.postRotate(info.orientation);
+                return encode(
+                    PreviewReader.read(preview, width, height),
+                    upright
+                );
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        });
+    }
+
+    private static CompletableFuture<byte[]> next(Camera camera, int cameraId) {
         CompletableFuture<byte[]> frame = new CompletableFuture<>();
 
         try {
@@ -128,12 +159,16 @@ final class CameraFrame {
         Camera.getCameraInfo(cameraId, info);
         Matrix rotation = new Matrix();
         rotation.postRotate(info.orientation);
+        return encode(picture, rotation);
+    }
+
+    private static byte[] encode(Bitmap picture, Matrix rotation) {
         Bitmap upright = Bitmap.createBitmap(
             picture,
             0,
             0,
-            width,
-            height,
+            picture.getWidth(),
+            picture.getHeight(),
             rotation,
             true
         );
