@@ -94,6 +94,7 @@ header > p:last-child {
 
 main {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 20px;
     padding-bottom: 48px;
 }
@@ -267,6 +268,7 @@ button:disabled {
 
 #file-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin: 20px 0 0;
     padding: 0;
@@ -588,6 +590,7 @@ progress::-moz-progress-bar {
 
 @media (max-width: 520px) {
     .file-actions {
+        flex-wrap: wrap;
         width: 100%;
     }
 
