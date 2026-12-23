@@ -632,12 +632,9 @@ def collect_resource_usage(
     system_uptime = 0.0
 
     try:
-        system_uptime = float(
-            (PROC_ROOT / "uptime").read_text(
-                encoding="utf-8"
-            ).split()[0]
-        )
-    except (OSError, ValueError, IndexError):
+        # Android hides /proc/uptime from apps; the kernel clock has the same value.
+        system_uptime = time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):
         pass
 
     processes = []
