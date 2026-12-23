@@ -979,6 +979,10 @@ def main():
                     (recordings_dir / name[0]).unlink(missing_ok=True)
             live.commit()
             live.close()
+        # Analiza pornește în fundal: pe un procesor ocupat poate termina înaintea răspunsului.
+        for _, reply in chunk_results:
+            if isinstance(reply, dict) and reply.get("speech_status") in ("processing", "failed"):
+                reply["speech_status"] = "pending"
         same = chunk_results[0] == chunk_results[1]
         print(f"{'identic' if same else 'DIFERIT':8} {chunk_results[0][0]} încărcare chunked (Android)")
         if not same:

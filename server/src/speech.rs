@@ -27,8 +27,8 @@ const MAX_SEGMENTS: usize = 300;
 const ALERT_PAUSE_MINUTES: i64 = 60;
 const ALERT_FRESH_MINUTES: i64 = 30;
 const ALERT_KEY: &str = "monitor:voice";
-/// Pauzele scurte rămân în aceeași replică.
-const JOIN_GAP: f64 = 1.2;
+/// Pauzele scurte rămân în aceeași replică: o bucată de o secundă costă cât una de nouă.
+const JOIN_GAP: f64 = 3.0;
 const CLIP_SECONDS: f64 = 14.0;
 const MARGIN: f64 = 0.3;
 const TAIL: f64 = 0.5;
@@ -345,7 +345,7 @@ async fn write_text(data: &Path, clips: &[PathBuf], context: u32, language: &str
     let tools = folder(data);
     let mut command = quiet(&tools.join("whisper-cli"));
     command.arg("-m").arg(tools.join("small.bin"));
-    command.args(["-t", "2", "-np", "-nf", "-bs", "2", "-bo", "1", "-sns", "-ojf", "-l", language, "-ac", &context.to_string()]);
+    command.args(["-t", "3", "-np", "-nf", "-bs", "2", "-bo", "1", "-sns", "-ojf", "-l", language, "-ac", &context.to_string()]);
     for clip in clips {
         let _ = std::fs::remove_file(format!("{}.json", clip.display()));
         command.arg("-f").arg(clip);
@@ -548,7 +548,8 @@ mod tests {
     #[test]
     fn close_segments_become_one_line() {
         let voices = [(1.0, 2.0), (2.5, 4.0), (6.0, 7.0), (7.2, 20.5)];
-        assert_eq!(clips(&voices), vec![(1.0, 4.0), (6.0, 7.0), (7.2, 20.5)]);
+        assert_eq!(clips(&[(1.0, 2.0), (5.5, 6.0)]).len(), 2, "a longer pause");
+        assert_eq!(clips(&voices), vec![(1.0, 7.0), (7.2, 20.5)]);
         assert_eq!((context(3.0), context(15.0), context(21.0)), (512, 1024, 1500));
     }
 
