@@ -16,6 +16,8 @@ public final class ServerWatchBootReceiver extends BroadcastReceiver {
             return;
         }
 
+        PhotoUploadService.schedule(context);
+
         if (!ServerMonitorSettingsStore.monitoringEnabled(context)) {
             return;
         }

@@ -597,6 +597,27 @@ of that recording, from the camera that is filming; otherwise the front camera t
 are stored in `~/cloud-in-buzunar-data/screen-photos`, visible only to administrators in the
 notification centre, for at most 30 days or 200 pictures.
 
+## Automatic photo upload
+
+The Android app can copy new photos into the Media library of the account that
+paired the phone. It is off by default. To use it, open the app on a paired
+phone, tap **Pornește urcarea pozelor** and allow access to all photos.
+
+- Only photos taken with the camera after that moment are sent. Older photos,
+  screenshots, pictures received in messages and videos are not.
+- Android starts the upload shortly after a photo appears, and again every 15
+  minutes for photos that had to wait. By default it runs only on Wi-Fi.
+- At home it works without the VPN: the server tells the app its local address,
+  and the app uses it only over HTTPS with the installed certificate.
+- An interrupted upload is repeated and never creates a duplicate. A different
+  photo with the same name gets a number.
+- Nothing is deleted from the phone. Android removes the GPS position from the
+  copies, because the app does not ask for the location permission.
+
+Accepted formats are JPEG, PNG, WebP, GIF, AVIF, HEIC and HEIF, up to 200 MB;
+RAW files are skipped. Desktop browsers may not display HEIC. The copies are not
+part of the daily backups.
+
 ## Earthquake alerts
 
 The server checks the public [EMSC](https://www.seismicportal.eu/) catalogue

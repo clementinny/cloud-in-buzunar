@@ -115,6 +115,77 @@ final class ApiClient {
         }
     }
 
+    /** Dacă telefonul poate trimite poze și la ce adrese răspunde serverul. */
+    JSONObject photoTarget(int timeoutMillis) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+            serverUrl + "/api/system/photos"
+        ).openConnection();
+
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(timeoutMillis);
+            connection.setReadTimeout(2 * timeoutMillis);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            int status = connection.getResponseCode();
+
+            if (status != 200) {
+                throw new ApiException(status, "Photos: HTTP " + status);
+            }
+
+            return new JSONObject(readStream(connection.getInputStream()));
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** `encodedName`: numele cu caracterele speciale scrise ca `%XX`. */
+    void uploadPhoto(
+        InputStream input,
+        long size,
+        String encodedName,
+        long takenAtMillis
+    ) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+            serverUrl + "/api/system/photos"
+        ).openConnection();
+
+        try {
+            connection.setRequestMethod("POST");
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(60000);
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(size);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty(
+                "Content-Type",
+                "application/octet-stream"
+            );
+            connection.setRequestProperty("X-Photo-Name", encodedName);
+            connection.setRequestProperty(
+                "X-Photo-Taken",
+                Long.toString(takenAtMillis)
+            );
+
+            try (OutputStream output = connection.getOutputStream()) {
+                byte[] buffer = new byte[256 * 1024];
+                int count;
+
+                while ((count = input.read(buffer)) >= 0) {
+                    output.write(buffer, 0, count);
+                }
+            }
+
+            int status = connection.getResponseCode();
+
+            if (status < 200 || status >= 300) {
+                throw new ApiException(status, "HTTP " + status);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     /** `null` cere doar setările; altfel trimite adresa Firebase a telefonului. */
     JSONObject registerPush(String address) throws Exception {
         return authenticatedRequest(
