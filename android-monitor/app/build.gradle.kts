@@ -11,8 +11,8 @@ android {
         applicationId = "ro.cloudinbuzunar.monitor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.0.14"
+        versionCode = 16
+        versionName = "1.0.15"
     }
 
     buildTypes {
@@ -33,5 +33,6 @@ android {
 
 dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.01")
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
     testImplementation("junit:junit:4.13.2")
 }

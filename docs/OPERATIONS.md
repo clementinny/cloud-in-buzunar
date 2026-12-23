@@ -477,6 +477,36 @@ scripts/cloud-services.sh watchdog-sample
 scripts/cloud-services.sh status
 ```
 
+## Push notifications without the private network
+
+New alerts can reach the Android app through Firebase Cloud Messaging while Tailscale is off.
+The feature stays disabled until two files from your own Firebase project exist on the phone:
+
+```text
+~/cloud-in-buzunar-data/push/google-services.json    Android app ro.cloudinbuzunar.monitor
+~/cloud-in-buzunar-data/push/service-account.json    Service accounts > Generate new private key
+```
+
+Keep the folder at mode `700` and the files at `600`, then restart the Rust server. The service
+account key is a secret: it never belongs in Git or in the APK. The app receives the public
+Firebase identifiers and its own decryption key from the server, over the private network, the
+first time it checks the server after pairing.
+
+- Every message is sealed with AES-256-GCM. Google can see that a message was sent, not its text.
+- Only new problems are sent: no reminders, no "resolved" messages, no page watcher changes.
+- On the home Wi-Fi the app shows nothing. It recognises the network by its IPv6 prefix, so this
+  needs working IPv6 at home; without it, alerts are shown there too.
+- `push/state.json` holds the key that the phones' keys are derived from, the registered phones
+  and the last alert sent.
+
+## Pictures when the phone is touched
+
+While the monitor is armed, the app reports when the screen is turned on or the phone is moved.
+The alert is sent first and a picture follows. During a video recording the picture is one frame
+of that recording, from the camera that is filming; otherwise the front camera takes it. Pictures
+are stored in `~/cloud-in-buzunar-data/screen-photos`, visible only to administrators in the
+notification centre, for at most 30 days or 200 pictures.
+
 ## Vaultwarden password vault
 
 Vaultwarden runs from the official ARM64 image inside an unprivileged Termux

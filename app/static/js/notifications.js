@@ -94,6 +94,32 @@
         return groups;
     }
 
+    // The picture taken when the phone was touched. Kept between redraws, removed if there is none.
+    const photos = new Map();
+
+    function photo(event) {
+        if (!photos.has(event.id)) {
+            const link = make("a", "notify-photo");
+            link.href = `/api/system/alerts/${event.id}/photo`;
+            link.target = "_blank";
+            link.rel = "noopener";
+            const image = make("img");
+            image.loading = "lazy";
+            image.alt = `Picture taken by the phone, ${when(event.created_at)}`;
+            image.src = link.href;
+            image.addEventListener("error", () => {
+                link.hidden = true;
+                // The alert is announced before its picture is saved.
+                if (Date.now() - new Date(event.created_at) < 60_000) {
+                    window.setTimeout(() => photos.delete(event.id), 5_000);
+                }
+            });
+            link.append(image);
+            photos.set(event.id, link);
+        }
+        return photos.get(event.id);
+    }
+
     function render() {
         const unread = events.filter((event) => event.id > seen).length;
         badge.hidden = unread === 0;
@@ -116,6 +142,9 @@
             time.title = new Date(event.created_at).toLocaleString("en-GB");
             const body = make("div");
             body.append(title, make("p", "", event.message), time);
+            if (/^device:\d+:(screen|movement)$/.test(event.alert_key)) {
+                body.append(photo(event));
+            }
             const icon = make("span", "notify-icon", ICONS[event.category] ?? "●");
             icon.setAttribute("aria-hidden", "true");
             row.append(icon, body);

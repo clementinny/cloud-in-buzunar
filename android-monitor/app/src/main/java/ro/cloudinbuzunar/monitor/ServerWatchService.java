@@ -32,7 +32,6 @@ public final class ServerWatchService extends Service {
 
     private static final String LOG_TAG = "CloudServerWatch";
     private static final String SERVICE_CHANNEL_ID = "server_watch_service";
-    private static final String ALERT_CHANNEL_ID = "server_alerts";
     private static final int SERVICE_NOTIFICATION_ID = 4201;
     private static final int SERVER_DOWN_NOTIFICATION_ID = 4202;
     private static final int SERVER_RECOVERED_NOTIFICATION_ID = 4203;
@@ -133,7 +132,12 @@ public final class ServerWatchService extends Service {
                 getSystemService(NotificationManager.class).cancel(
                     SERVER_DOWN_NOTIFICATION_ID
                 );
-                publishStatus("paused", pause);
+                publishStatus(
+                    "paused",
+                    PushRegistration.active(this)
+                        ? "Alertele vin prin internet · pentru acces la server pornește Tailscale"
+                        : pause
+                );
                 return;
             }
 
@@ -163,6 +167,7 @@ public final class ServerWatchService extends Service {
 
             if (token != null) {
                 consumeAlertFeed(api);
+                PushRegistration.sync(this, api, serverUrl);
             }
         } catch (Exception error) {
             lastError = safeMessage(error);
@@ -224,7 +229,7 @@ public final class ServerWatchService extends Service {
                     continue;
                 }
 
-                notifyBackendAlert(alert, id);
+                AlertNotifier.showServerAlert(this, alert);
                 acknowledged.put(id);
             }
 
@@ -240,27 +245,9 @@ public final class ServerWatchService extends Service {
         }
     }
 
-    private void notifyBackendAlert(JSONObject alert, Object id) {
-        String severity = alert.optString("severity", "warning");
-        String title = alert.optString(
-            "title",
-            "critical".equalsIgnoreCase(severity)
-                ? "Alertă critică CloudInBuzunar"
-                : "Alertă CloudInBuzunar"
-        );
-        String message = alert.optString(
-            "message",
-            alert.optString("detail", "Serverul a raportat o problemă.")
-        );
-        int notificationId = 5000 + Math.floorMod(
-            String.valueOf(id).hashCode(),
-            1_000_000
-        );
-        notifyAlert(notificationId, title, message);
-    }
-
     private void notifyServerDown(String detail) {
-        notifyAlert(
+        AlertNotifier.show(
+            this,
             SERVER_DOWN_NOTIFICATION_ID,
             "Server CloudInBuzunar indisponibil",
             "Au eșuat verificările consecutive. Ultima eroare: " + detail
@@ -271,32 +258,19 @@ public final class ServerWatchService extends Service {
         getSystemService(NotificationManager.class).cancel(
             SERVER_DOWN_NOTIFICATION_ID
         );
-        notifyAlert(
+        AlertNotifier.show(
+            this,
             SERVER_RECOVERED_NOTIFICATION_ID,
             "Server CloudInBuzunar din nou online",
             serverUrl + " răspunde din nou."
         );
     }
 
-    private void notifyAlert(int id, String title, String message) {
-        Notification notification = new Notification.Builder(
-            this,
-            ALERT_CHANNEL_ID
-        )
-            .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(new Notification.BigTextStyle().bigText(message))
-            .setContentIntent(openApplicationIntent())
-            .setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_ALARM)
-            .build();
-        getSystemService(NotificationManager.class).notify(id, notification);
-    }
-
     private Notification buildServiceNotification() {
         String text = "paused".equals(currentState)
-            ? "În pauză · serverul nu poate fi atins din rețeaua curentă"
+            ? PushRegistration.active(this)
+                ? "Alertele vin prin internet"
+                : "În pauză · serverul nu poate fi atins din rețeaua curentă"
             : healthTracker != null && healthTracker.offline()
             ? "Server indisponibil · verificările continuă"
             : "Verific serverul periodic";
@@ -395,7 +369,7 @@ public final class ServerWatchService extends Service {
             "CloudInBuzunar:ServerHealthCheck"
         );
         wakeLock.setReferenceCounted(false);
-        wakeLock.acquire(20_000L);
+        wakeLock.acquire(40_000L);
         return wakeLock;
     }
 
@@ -413,20 +387,10 @@ public final class ServerWatchService extends Service {
             "Notificare permanentă pentru verificările serverului."
         );
 
-        NotificationChannel alertChannel = new NotificationChannel(
-            ALERT_CHANNEL_ID,
-            "Alerte server",
-            NotificationManager.IMPORTANCE_HIGH
-        );
-        alertChannel.setDescription(
-            "Avertizează când serverul cade, revine sau raportează probleme."
-        );
-        alertChannel.enableVibration(true);
-
         NotificationManager manager =
             getSystemService(NotificationManager.class);
         manager.createNotificationChannel(serviceChannel);
-        manager.createNotificationChannel(alertChannel);
+        AlertNotifier.createChannel(this);
     }
 
     private String safeMessage(Throwable error) {

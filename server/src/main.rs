@@ -20,9 +20,11 @@ mod migrate;
 mod multipart;
 mod mime_table;
 mod monitor;
+mod push;
 mod recordings;
 mod schema_sql;
 mod sensors;
+mod screen;
 mod status;
 mod status_admin;
 mod urlsplit;
@@ -262,6 +264,15 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     }
     if let Some(files) = &s.files {
         match honeypot::admin(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        // Notificări prin Firebase și „cineva a aprins ecranul”: numai în Rust, fără echivalent Python.
+        match push::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match screen::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }
@@ -522,6 +533,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new().route("/api/health", get(health)).route("/api/live", get(live));
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     honeypot::start(&data);
+    push::start(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
         tokio::spawn(agent::run(data, env::current_dir()?));

@@ -57,6 +57,14 @@
                 android:value="Checks the paired self-hosted server and reports availability and operational alerts to its owner." />
         </service>
 
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".ServerWatchBootReceiver"
             android:enabled="true"
