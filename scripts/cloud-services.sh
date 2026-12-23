@@ -717,6 +717,44 @@ backup_create() {
     fi
 }
 
+# Vaultwarden are propria scadență: copia aplicației poate fi făcută de cron, iar atunci
+# pasul din start_backup_if_due nu mai ajungea la el.
+start_vaultwarden_backup_if_due() {
+    [ "$BACKUP_ENABLED" = true ] && [ "$START_VAULTWARDEN" = true ] || return 0
+    [ -x "$VAULTWARDEN_MANAGER" ] || return 0
+    [ -d "$DATA_DIR/vaultwarden/data" ] || return 0
+    if [ -d "$DATA_DIR/backups/vaultwarden" ] && find "$DATA_DIR/backups/vaultwarden" \
+        -name 'vaultwarden-*.tar.gz' -mmin "-$((BACKUP_INTERVAL_HOURS * 60))" -print -quit | grep -q .; then
+        return 0
+    fi
+    if "$VAULTWARDEN_MANAGER" backup >> "$BACKUP_LOG" 2>&1; then
+        log_message INFO "Copia de siguranță Vaultwarden s-a terminat."
+    else
+        log_message ERROR "Copia de siguranță Vaultwarden a eșuat."
+    fi
+}
+
+# Pachetul de mutare (kit.rs): zilnic, după ce proprietarul și-a ales parola.
+start_kit_if_due() {
+    [ "$BACKUP_ENABLED" = true ] && [ -x "$RUST_BIN" ] || return 0
+    [ -f "$DATA_DIR/kit/key.json" ] || return 0
+    if [ -d "$DATA_DIR/backups/kit" ] && find "$DATA_DIR/backups/kit" \
+        -name 'cloud-kit-*.run' -mmin "-$((BACKUP_INTERVAL_HOURS * 60))" -print -quit | grep -q .; then
+        return 0
+    fi
+    # După un eșec se reîncearcă peste 6 ore, nu din oră în oră.
+    find "$RUNTIME_DIR/kit-attempt" -mmin -360 2>/dev/null | grep -q . && return 0
+    : > "$RUNTIME_DIR/kit-attempt"
+    (
+        cd "$PROJECT_DIR" || exit 1
+        if nice -n 10 "$RUST_BIN" kit create >> "$BACKUP_LOG" 2>&1; then
+            log_message INFO "Pachetul de mutare a fost creat."
+        else
+            log_message ERROR "Pachetul de mutare nu a putut fi creat (vezi backup.log)."
+        fi
+    ) &
+}
+
 restart_rust() {
     local pid
     pid="$(cat "$RUST_PID_FILE" 2>/dev/null)"
@@ -744,13 +782,6 @@ start_backup_if_due() {
 
         if backup_create >> "$BACKUP_LOG" 2>&1; then
             log_message INFO "Copia de siguranță programată s-a terminat."
-            if [ "$START_VAULTWARDEN" = true ] && [ -x "$VAULTWARDEN_MANAGER" ]; then
-                if "$VAULTWARDEN_MANAGER" backup >> "$BACKUP_LOG" 2>&1; then
-                    log_message INFO "Copia de siguranță Vaultwarden s-a terminat."
-                else
-                    log_message ERROR "Copia de siguranță Vaultwarden a eșuat."
-                fi
-            fi
         else
             log_message ERROR "Copia de siguranță programată a eșuat."
         fi
@@ -1036,6 +1067,8 @@ run_watchdog() {
 
         if [ $((current_time - last_backup_check)) -ge 3600 ]; then
             start_backup_if_due
+            start_vaultwarden_backup_if_due
+            start_kit_if_due
             last_backup_check="$current_time"
         fi
 
@@ -1136,6 +1169,13 @@ case "${1:-}" in
     check)
         start_all
         start_backup_if_due
+        ;;
+    kit-setup)
+        # Parola o scrie proprietarul, în terminal; apoi se face primul pachet de mutare.
+        cd "$PROJECT_DIR"
+        "$RUST_BIN" kit passphrase
+        printf 'Fac primul pachet (sub două minute)...\n'
+        "$RUST_BIN" kit create
         ;;
     transmission-start)
         start_transmission

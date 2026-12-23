@@ -19,9 +19,11 @@ elif [ -n "${1:-}" ] && [ "${1:-}" != "--without-ai" ]; then
     exit 1
 fi
 
-if [ ! -x "$PROJECT_DIR/.venv/bin/python" ] \
-    || [ ! -x "$PROJECT_DIR/.venv/bin/gunicorn" ]; then
-    printf 'Eroare: mediul virtual al proiectului nu este pregătit.\n' >&2
+# Ajunge serverul Rust; mediul Python e necesar doar fără el.
+if [ ! -x "$PROJECT_DIR/server/target/release/cloud-server" ] \
+    && { [ ! -x "$PROJECT_DIR/.venv/bin/python" ] \
+        || [ ! -x "$PROJECT_DIR/.venv/bin/gunicorn" ]; }; then
+    printf 'Eroare: nici serverul Rust, nici mediul Python nu sunt pregătite.\n' >&2
     exit 1
 fi
 

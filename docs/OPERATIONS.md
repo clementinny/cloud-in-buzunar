@@ -372,7 +372,59 @@ scripts/cloud-https.sh stop
 
 ## Move the server to another phone
 
-Create a compact migration containing the database, user vaults, encryption
+The whole server fits in one encrypted file, the *move kit*. It holds the
+database, vaults, encryption keys, HTTPS certificate authority, Vaultwarden,
+AdGuard Home, service settings, SSH host keys, the project, the compiled Rust
+server and the CloudInBuzunar app. Recordings, AI models and downloads stay out
+because of their size.
+
+Choose the passphrase once, in a terminal on the server. Only a key derived
+from it is stored; without the passphrase nobody can open a kit:
+
+```bash
+scripts/cloud-services.sh kit-setup
+```
+
+From then on the watchdog makes a new kit every day in
+`~/cloud-in-buzunar-data/backups/kit`, reads it back completely and keeps the
+last two. A failed kit raises an alert. Copy the kits off the phone: a kit that
+exists only on a broken phone helps nobody.
+
+On the new phone (64-bit Android):
+
+1. Install Termux, Termux:API and Termux:Boot from the same source, and
+   Tailscale. Open each one once.
+2. Copy the newest `cloud-kit-*.run` to the phone's Download folder.
+3. In Termux, run `termux-setup-storage`, allow access, then:
+
+   ```bash
+   bash ~/storage/downloads/cloud-kit-TIMESTAMP.run
+   ```
+
+4. Type the passphrase. The script installs the Termux packages, restores
+   everything, adds the new phone's addresses to the certificate, starts the
+   server and lists what is left to do by hand (battery settings, Tailscale and
+   router addresses, pairing the app).
+
+It refuses to run where CloudInBuzunar already exists, and it can be run again
+if it is interrupted. AdGuard Home and the charging limit need root. Add
+`--rehearsal` with a different `HOME` to rebuild a copy without installing
+packages or starting anything.
+
+Useful checks, from the project folder:
+
+```bash
+server/target/release/cloud-server kit create
+server/target/release/cloud-server kit verify /path/to/cloud-kit-TIMESTAMP.run
+```
+
+Format: AES-256-CTR with HMAC-SHA256 over 1 MiB blocks, keys derived with scrypt
+(N=2^17). Reordered, shortened or modified blocks are rejected before use.
+
+### Data-only migration
+
+The older format moves only the application data between two installations that
+already work. Create a compact migration containing the database, user vaults, encryption
 keys and service configuration:
 
 ```bash

@@ -42,3 +42,13 @@ opt-level = 3
 
 [profile.release.package.sha2]
 opt-level = 3
+
+# Pachetul de mutare comprimă și criptează sute de MB.
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.aes]
+opt-level = 3
+
+[profile.release.package.ctr]
+opt-level = 3
