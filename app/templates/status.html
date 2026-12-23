@@ -21,11 +21,11 @@
 
     <script
         defer
-        src="{{ url_for('static', filename='js/status.js') }}?v=8"
+        src="{{ url_for('static', filename='js/status.js') }}?v=9"
     ></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=4">
     <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
-    <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=3"></script>
+    <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=4"></script>
 </head>
 
 <body class="status-page">
@@ -358,6 +358,26 @@
             <details class="alert-history-card">
                 <summary>Latest events</summary>
                 <div id="honeypot-events" class="alert-list"></div>
+            </details>
+        </section>
+
+        <section id="quake-panel" class="honeypot-panel" aria-labelledby="quake-title" hidden>
+            <p class="honeypot-eyebrow">Seismic feed</p>
+            <h2 id="quake-title">Earthquakes</h2>
+            <p>
+                Romania and its surroundings, magnitude 3 and above, from the public
+                EMSC (seismicportal.eu)
+                catalogue. Alerts start at magnitude <span id="quake-limit">4</span>. The data arrives minutes
+                after the shaking: this is not an early warning.
+            </p>
+            <div class="honeypot-numbers">
+                <p><strong id="quake-count">—</strong> in 7 days</p>
+                <p><strong id="quake-strongest">—</strong> strongest</p>
+                <p><strong id="quake-updated">—</strong> last check</p>
+            </div>
+            <details class="alert-history-card">
+                <summary>Latest earthquakes</summary>
+                <div id="quake-events" class="alert-list"></div>
             </details>
         </section>
 

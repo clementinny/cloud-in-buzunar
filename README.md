@@ -63,6 +63,7 @@
 - **Resilience:** daily checksum-verified backups, one-click restore, and a daily encrypted *move kit*: one file and one command rebuild
   the whole server on another phone, with the same accounts, keys and certificate
 - **Networking and security:** HTTPS through Caddy, remote access over a private Tailscale VPN, network-wide ad blocking with AdGuard Home, login rate limiting
+- **Earthquake alerts:** the public EMSC feed is checked every minute; magnitude 4 and above in Romania raises an alert
 - **Intrusion tripwire:** a honeypot built into the Rust server, with decoy pages, canary credentials and fake SSH/Telnet services
 
 ## The Rust rewrite
