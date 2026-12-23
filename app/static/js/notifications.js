@@ -4,9 +4,9 @@
 
     const SEEN_KEY = "cloud-notifications-seen";
     const REFRESH_MS = 30_000;
-    const PHONE = ["charger", "device", "battery"];
+    const PHONE = ["charger", "device", "battery", "voice"];
     const FILTERS = [["all", "All"], ["phone", "Phone"], ["server", "Server"]];
-    const ICONS = {charger: "⚡\uFE0E", device: "◈", battery: "▮", thermal: "△", honeypot: "⬡", network: "⌁", storage: "▤"};
+    const ICONS = {charger: "⚡\uFE0E", device: "◈", voice: "⟁", battery: "▮", thermal: "△", honeypot: "⬡", network: "⌁", storage: "▤"};
 
     let events = [];
     let filter = "all";

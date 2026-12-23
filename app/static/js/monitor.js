@@ -50,6 +50,9 @@ const applyRecordingButton = document.querySelector(
 const recordingCount = document.querySelector("#recording-count");
 const recordingStorage = document.querySelector("#recording-storage");
 const recordingList = document.querySelector("#recording-list");
+const voiceFilter = document.querySelector("#voice-filter");
+const voiceFilterLabel = document.querySelector("#voice-filter-label");
+const voiceFilterCount = document.querySelector("#voice-filter-count");
 
 let availableSession = null;
 let sourceIsArmed = false;
@@ -71,6 +74,9 @@ let browserRecordingMode = "off";
 let browserRecordingTimer = null;
 let browserRecordingStopPromise = null;
 let renderedRecordingsKey = null;
+let latestRecordings = [];
+// Recordings whose full list of voices was opened.
+const openVoices = new Set();
 const recordingObjectUrls = new Set();
 
 const browserRecordingSegmentMilliseconds = 10 * 60 * 1000;
@@ -176,12 +182,95 @@ function appendReanalyzeButton(activity, entry) {
 }
 
 
+// Each voice with the time it was heard and, once written, what was said.
+function createVoices(entry, player) {
+    const box = document.createElement("div");
+    box.className = "monitor-voices";
+    const heading = document.createElement("div");
+    heading.className = "monitor-voices-heading";
+    const seconds = entry.voices.reduce((sum, voice) => sum + voice.end - voice.start, 0);
+    const title = document.createElement("strong");
+    title.textContent = `Voices: ${entry.voices.length}`;
+    const state = document.createElement("span");
+    state.textContent = {
+        pending: "text waiting for its turn",
+        processing: "writing the text...",
+        failed: "the text could not be written",
+    }[entry.transcript_status] ?? (
+        entry.voices.some((voice) => voice.text)
+            ? `${Math.round(seconds)} s of speech`
+            : `${Math.round(seconds)} s of speech, too distant or noisy to write down`
+    );
+    heading.append(title, state);
+    appendReanalyzeButton(heading, entry);
+    box.append(heading);
+
+    const list = document.createElement("ol");
+    const opened = openVoices.has(entry.id);
+    const visible = opened ? entry.voices : entry.voices.slice(0, 5);
+
+    for (const voice of visible) {
+        const line = document.createElement("li");
+        const jump = document.createElement("button");
+        jump.type = "button";
+        jump.className = "monitor-speech-time";
+        jump.textContent = new Date(
+            new Date(entry.started_at).getTime() + voice.start * 1000,
+        ).toLocaleTimeString("en-GB");
+        jump.title = `Play from ${formatRecordingOffset(Math.floor(voice.start))}`;
+        jump.addEventListener("click", () => {
+            player.currentTime = Math.max(0, voice.start - 1);
+            player.play().catch(() => {});
+        });
+        const text = document.createElement("span");
+
+        if (voice.text) {
+            text.textContent = voice.text;
+        } else {
+            text.className = "is-quiet";
+            text.textContent = voice.unclear
+                ? `${Math.max(1, Math.round(voice.end - voice.start))} s, could not be understood`
+                : `${Math.max(1, Math.round(voice.end - voice.start))} s`;
+        }
+
+        line.append(jump, text);
+        list.append(line);
+    }
+
+    box.append(list);
+
+    if (entry.voices.length > 5) {
+        const more = document.createElement("button");
+        more.type = "button";
+        more.className = "monitor-speech-reanalyze";
+        more.textContent = opened
+            ? "Show less"
+            : `Show all ${entry.voices.length}`;
+        more.addEventListener("click", () => {
+            if (opened) {
+                openVoices.delete(entry.id);
+            } else {
+                openVoices.add(entry.id);
+            }
+            box.replaceWith(createVoices(entry, player));
+        });
+        box.append(more);
+    }
+
+    return box;
+}
+
+
 function createSpeechActivity(entry, player) {
+    if (entry.speech_status === "complete" && entry.voices?.length > 0) {
+        return createVoices(entry, player);
+    }
+
     const activity = document.createElement("div");
     activity.className = "monitor-speech-activity";
 
     if (["pending", "processing"].includes(entry.speech_status)) {
-        activity.textContent = "Checking for speech...";
+        activity.textContent = "Listening for voices...";
         return activity;
     }
 
@@ -205,13 +294,16 @@ function createSpeechActivity(entry, player) {
 
     if (events.length === 0) {
         activity.classList.add("is-quiet");
-        activity.textContent = "No speech was detected.";
+        activity.textContent = entry.voices
+            ? "No human voice."
+            : "No speech was detected.";
         appendReanalyzeButton(activity, entry);
         return activity;
     }
 
     const label = document.createElement("strong");
-    label.textContent = "Probable speech: ";
+    // Recordings from before the voice detector was installed.
+    label.textContent = "Louder sounds: ";
     activity.append(label);
 
     for (const timestamp of events.slice(0, 12)) {
@@ -301,7 +393,9 @@ function renderRecordings(entries) {
     if (entries.length === 0) {
         const empty = document.createElement("p");
         empty.className = "monitor-recording-empty";
-        empty.textContent = "There are no recordings yet.";
+        empty.textContent = latestRecordings.length > 0
+            ? "No human voice in the saved recordings."
+            : "There are no recordings yet.";
         recordingList.append(empty);
         return;
     }
@@ -481,12 +575,28 @@ async function loadRecordings({skipWhilePlaying = false} = {}) {
     const label = data.count === 1 ? "recording" : "recordings";
     recordingCount.textContent = `${data.count} ${label}`;
     recordingStorage.textContent = `${formatBytes(data.size_bytes)} used`;
-    const recordingsKey = JSON.stringify(data.recordings);
+    latestRecordings = data.recordings;
+    showRecordings();
+}
+
+
+function showRecordings() {
+    const withVoice = latestRecordings.filter((entry) => entry.voices?.length > 0);
+    const available = latestRecordings.some((entry) => entry.voices);
+    voiceFilterLabel.hidden = !available;
+    voiceFilterCount.textContent = String(withVoice.length);
+    const filtered = available && voiceFilter.checked;
+    const shown = filtered ? withVoice : latestRecordings;
+    const recordingsKey = JSON.stringify([filtered, shown]);
+
     if (recordingsKey !== renderedRecordingsKey) {
-        renderRecordings(data.recordings);
+        renderRecordings(shown);
         renderedRecordingsKey = recordingsKey;
     }
 }
+
+
+voiceFilter.addEventListener("change", showRecordings);
 
 
 function browserRecordingMimeType(mode) {

@@ -26,6 +26,7 @@ mod recordings;
 mod schema_sql;
 mod sensors;
 mod screen;
+mod speech;
 mod status;
 mod status_admin;
 mod urlsplit;
@@ -539,6 +540,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     honeypot::start(&data);
     push::start(&data);
+    speech::start(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
         tokio::spawn(agent::run(data, env::current_dir()?));

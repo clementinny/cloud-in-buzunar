@@ -164,7 +164,7 @@ non-interactive recovery procedure.
 - Persistent Android notification shows the armed/live state
 - Administrators can stop the source remotely
 - Rolling audio or 480p video recordings with 24/48-hour retention
-- Local speech-activity markers link directly to likely conversation moments
+- Human voices are marked with their time and transcribed locally; each one is a link into the recording
 - Signaling data is kept locally in SQLite
 - No external streaming service or cloud relay is required on the LAN
 
@@ -333,8 +333,46 @@ The following integrations are optional and run only on localhost:
 Model files, RPC secrets, databases, uploaded files and logs are intentionally
 not included in the repository.
 
-Speech-activity markers use local FFmpeg audio analysis. On Termux, enable
-them with `pkg install ffmpeg`; recordings still work when FFmpeg is absent.
+### Voices in the recordings
+
+Voice detection and transcription run on the phone with
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp), the Silero voice
+detector and the quantized Whisper `small` model (about 190 MB):
+
+```bash
+pkg install ffmpeg clang curl git
+bash scripts/install-speech.sh
+```
+
+The script pins the versions, verifies the downloads and builds the two
+programs in about two minutes. The server picks them up without a restart.
+
+- After each recording is saved, the detector finds the human voices; clicks,
+  bangs and tones under a second in total are ignored. A voice shorter than half
+  a second, such as a single "yes", can be missed.
+- The text is written afterwards, at low priority, newest recording first, for
+  at most four minutes of speech per recording. It uses only the small CPU cores,
+  which on the A70 stay near 65 °C instead of 85 °C, and waits while the
+  processor is at 72 °C or more, the battery at 37 °C or more, or the chat model
+  is running. A recording full of talk can take 20 minutes or more.
+- Text needs a clear voice near the phone. Speech from across the room or under a
+  television is still detected, but usually cannot be written down. The loudest
+  lines are tried first; if none of the first six can be understood, the rest of
+  that recording is skipped.
+- The text can contain mistakes. Parts the model is unsure about are shown as
+  "could not be understood" instead of a guess.
+- A new voice sends one coded alert (`⟁ GRID PULSE // 14:32`), at most one an
+  hour, after the 10-minute segment is saved. The time is when the voice began,
+  `ECHO` counts the lines and `Δ` is their total length.
+- The text is stored next to the recording, only administrators can read it, and
+  it is deleted together with the recording.
+
+A television or a radio is also a human voice. Recording or transcribing other
+people without their knowledge may be illegal; use it in your own home and tell
+the people who live there.
+
+Without whisper.cpp the server falls back to marking louder sounds with FFmpeg.
+Recordings still work when FFmpeg is absent.
 
 ## HTTPS reverse proxy
 

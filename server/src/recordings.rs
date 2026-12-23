@@ -255,9 +255,30 @@ fn queue() -> &'static tokio::sync::mpsc::UnboundedSender<Job> {
                         continue;
                     }
                 }
-                let (status, events) = detect(&job.folder.join(&job.file_name), job.duration).await;
+                let path = job.folder.join(&job.file_name);
+                let data = job.folder.parent().map(Path::to_owned).filter(|data| crate::speech::installed(data));
+                // Cu whisper.cpp instalat contează doar vocea umană; altfel, orice sunet mai tare.
+                let (status, events, voices) = match data {
+                    Some(data) => match crate::speech::detect(&data, &path, job.duration).await {
+                        Some(voices) => {
+                            let mut starts: Vec<i64> = voices.iter().map(|(start, _)| *start as i64).collect();
+                            starts.dedup();
+                            ("complete", starts, Some(voices))
+                        }
+                        None => ("failed", Vec::new(), None),
+                    },
+                    None => {
+                        let (status, events) = detect(&path, job.duration).await;
+                        (status, events, None)
+                    }
+                };
                 let db = job.db.clone();
                 let _ = blocking(move || {
+                    if let Some(voices) = voices {
+                        if let Err(problem) = crate::speech::save(&db, job.recording, &voices) {
+                            eprintln!("{} speech: {problem}", Utc::now());
+                        }
+                    }
                     set_analysis(&db, job.recording, status, &events);
                     Some(())
                 })
@@ -372,6 +393,7 @@ fn expire(db: &Connection, retention_hours: i64) -> rusqlite::Result<Vec<(i64, S
         .query_map([&cutoff], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (recording, _) in &expired {
+        crate::speech::forget(db, *recording);
         db.execute("DELETE FROM monitor_recordings WHERE id = ?1", [recording])?;
     }
     Ok(expired)
@@ -416,11 +438,21 @@ fn list(files: &Files) -> Option<Response> {
     for recording in &recordings {
         schedule(files, &db, recording);
     }
+    let mut listed: Vec<Value> = recordings.iter().map(serialize).collect();
+    if files.uploads.parent().is_some_and(crate::speech::installed) {
+        let mut texts = crate::speech::all(&db);
+        for (recording, shown) in recordings.iter().zip(&mut listed) {
+            if let Some((status, voices)) = texts.remove(&recording.id) {
+                shown["transcript_status"] = json!(status);
+                shown["voices"] = voices;
+            }
+        }
+    }
     Some(
         Json(json!({
             "count": recordings.len(),
             "size_bytes": recordings.iter().map(|r| r.size).sum::<i64>(),
-            "recordings": recordings.iter().map(serialize).collect::<Vec<_>>(),
+            "recordings": listed,
         }))
         .into_response(),
     )
@@ -533,6 +565,7 @@ fn reanalyze(files: &Files, recording: i64) -> Option<Response> {
         [recording],
     )
     .ok()?;
+    crate::speech::forget(&db, recording);
     if let Some(found) = find(&db, recording).ok()? {
         schedule(files, &db, &found);
     }

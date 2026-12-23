@@ -666,9 +666,14 @@ fn monitor_rows(db: &Path) -> rusqlite::Result<(Option<(String, Option<String>)>
 }
 
 async fn monitor(db: PathBuf) -> Option<Value> {
+    let voices = db.parent().is_some_and(crate::speech::installed);
     let (source, recording) = tokio::task::spawn_blocking(move || monitor_rows(&db)).await.ok()?.ok()?;
     let (desired, actual) = recording.unwrap_or_else(|| ("off".into(), "off".into()));
-    let speech = if ffmpeg_available() { "active" } else { "FFmpeg missing" };
+    let speech = match (ffmpeg_available(), voices) {
+        (true, true) => "human voice",
+        (true, false) => "active",
+        (false, _) => "FFmpeg missing",
+    };
     let Some((source_state, error)) = source else {
         return Some(service(
             "monitor",
