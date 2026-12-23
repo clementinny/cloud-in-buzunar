@@ -351,8 +351,10 @@ programs in about two minutes. The server picks them up without a restart.
   bangs and tones under a second in total are ignored. A voice shorter than half
   a second, such as a single "yes", can be missed.
 - The text is written afterwards, at low priority, newest recording first, for
-  at most four minutes of speech per recording. It waits while the battery is at
-  37 °C or more, or while the chat model is running.
+  at most four minutes of speech per recording. It uses only the small CPU cores,
+  which on the A70 stay near 65 °C instead of 85 °C, and waits while the
+  processor is at 72 °C or more, the battery at 37 °C or more, or the chat model
+  is running. A recording full of talk can take 20 minutes or more.
 - The text can contain mistakes. Parts the model is unsure about are shown as
   "could not be understood" instead of a guess.
 - A new voice sends one coded alert (`⟁ GRID PULSE // 14:32`), at most one an

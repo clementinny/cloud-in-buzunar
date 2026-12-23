@@ -15,7 +15,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const RATE: f64 = 16_000.0;
@@ -33,8 +33,10 @@ const CLIP_SECONDS: f64 = 14.0;
 const MARGIN: f64 = 0.3;
 const TAIL: f64 = 0.5;
 const MAX_TEXT_SECONDS: f64 = 240.0;
-const BATCH: usize = 5;
+const BATCH: usize = 3;
 const WARM: f64 = 37.0;
+/// Agentul oprește descărcările la 80 °C pe procesor; textul așteaptă mult mai devreme.
+const HOT_CPU: f64 = 72.0;
 const CONFIDENT: f64 = 0.5;
 
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS monitor_transcripts (
@@ -89,10 +91,54 @@ fn parse_segments(output: &str, duration: f64) -> Vec<(f64, f64)> {
     found
 }
 
+/// Nucleele mici (cu frecvența maximă cea mai mică), dacă procesorul are două feluri. Pe ele
+/// calculul lung ține procesorul la ~65 °C; pe cele mari, măsurat pe A70, la 85 °C.
+fn small_cores(speeds: &[(usize, u64)]) -> Vec<usize> {
+    let slowest = speeds.iter().map(|(_, speed)| *speed).min().unwrap_or(0);
+    let small: Vec<usize> = speeds.iter().filter(|(_, speed)| *speed == slowest).map(|(core, _)| *core).collect();
+    if small.len() < speeds.len() && small.len() >= 2 { small } else { Vec::new() }
+}
+
+fn core_speeds() -> Vec<(usize, u64)> {
+    (0..64)
+        .filter_map(|core| {
+            let path = format!("/sys/devices/system/cpu/cpu{core}/cpufreq/cpuinfo_max_freq");
+            Some((core, std::fs::read_to_string(path).ok()?.trim().parse().ok()?))
+        })
+        .collect()
+}
+
+/// Cel mai cald nucleu, citit direct; `None` unde sistemul nu îl arată.
+fn cpu_temperature() -> Option<f64> {
+    let mut highest: Option<f64> = None;
+    for zone in std::fs::read_dir("/sys/class/thermal").ok()?.flatten() {
+        let read = |name: &str| std::fs::read_to_string(zone.path().join(name)).ok();
+        if !read("type").is_some_and(|kind| kind.starts_with("cpu") && kind.trim_end().ends_with("usr")) {
+            continue;
+        }
+        if let Some(degrees) = read("temp").and_then(|t| t.trim().parse::<f64>().ok()).map(|t| t / 1000.0) {
+            highest = Some(highest.map_or(degrees, |h| h.max(degrees)));
+        }
+    }
+    highest
+}
+
 /// Programele de calcul rulează cu prioritate mică: serverul și înregistrarea au întâietate.
 fn quiet(program: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new("nice");
     command.args(["-n", "15"]).arg(program).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    static SMALL: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| small_cores(&core_speeds()));
+    if !SMALL.is_empty() {
+        // SAFETY: `cpu_set_t` este un simplu șir de biți; după fork se face un singur apel de sistem.
+        unsafe {
+            let mut set: libc::cpu_set_t = std::mem::zeroed();
+            SMALL.iter().for_each(|core| libc::CPU_SET(*core, &mut set));
+            command.pre_exec(move || {
+                libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set);
+                Ok(())
+            });
+        }
+    }
     command
 }
 
@@ -121,7 +167,7 @@ pub(crate) async fn detect(data: &Path, recording: &Path, duration: f64) -> Opti
         .arg(&wav)
         .stdout(Stdio::piped())
         .output();
-    let output = tokio::time::timeout(Duration::from_secs(300), run).await.ok()?.ok()?;
+    let output = tokio::time::timeout(Duration::from_secs(600), run).await.ok()?.ok()?;
     output.status.success().then(|| parse_segments(&String::from_utf8_lossy(&output.stdout), duration))
 }
 
@@ -304,7 +350,7 @@ async fn write_text(data: &Path, clips: &[PathBuf], context: u32, language: &str
         let _ = std::fs::remove_file(format!("{}.json", clip.display()));
         command.arg("-f").arg(clip);
     }
-    let limit = Duration::from_secs(120 + 60 * clips.len() as u64);
+    let limit = Duration::from_secs(120 + 120 * clips.len() as u64);
     let status = tokio::time::timeout(limit, command.stdout(Stdio::null()).status()).await.ok()?.ok()?;
     if !status.success() {
         return None;
@@ -323,6 +369,7 @@ fn warm() -> bool {
 /// Modelul de chat ocupă și el memoria și procesorul: transcrierea așteaptă.
 async fn busy() -> bool {
     warm()
+        || cpu_temperature().is_some_and(|t| t >= HOT_CPU)
         || matches!(
             tokio::time::timeout(Duration::from_secs(1), tokio::net::TcpStream::connect(("127.0.0.1", crate::ai::llama_port()))).await,
             Ok(Ok(_))
@@ -331,7 +378,7 @@ async fn busy() -> bool {
 
 async fn wait_until_free() {
     while busy().await {
-        tokio::time::sleep(Duration::from_secs(60)).await;
+        tokio::time::sleep(Duration::from_secs(20)).await;
     }
 }
 
@@ -465,15 +512,12 @@ pub(crate) fn start(data: &Path) {
                 tokio::time::sleep(Duration::from_secs(10)).await;
                 continue;
             };
-            let begun = Instant::now();
             let texts = transcribe(&data, &data.join("monitor-recordings").join(&file_name), &voices).await;
             if texts.is_none() {
                 eprintln!("{} speech: recording {recording} could not be transcribed", Utc::now());
             }
             let path = db.clone();
             blocking(move || finish(&path, recording, texts)).await;
-            // Pauză cât a durat calculul, ca telefonul să nu se încălzească.
-            tokio::time::sleep(begun.elapsed().min(Duration::from_secs(300))).await;
         }
     });
 }
@@ -491,6 +535,14 @@ mod tests {
         assert_eq!(parse_segments(&greeting, 200.0), vec![(20.35, 20.7), (21.4, 25.4)], "a word right before a sentence");
         assert!(parse_segments(&line(0, 8003.0, 8051.0), 200.0).is_empty(), "a single short tone");
         assert!(parse_segments("Speech segment 0: start = x, end = 9\nnoise", 10.0).is_empty());
+    }
+
+    #[test]
+    fn long_work_stays_on_the_small_cores() {
+        assert_eq!(small_cores(&[(0, 1_708_800), (1, 1_708_800), (6, 2_016_000), (7, 2_016_000)]), vec![0, 1]);
+        assert!(small_cores(&[(0, 3_000_000), (1, 3_000_000)]).is_empty(), "all the same: no limit");
+        assert!(small_cores(&[(0, 1), (1, 2), (2, 2)]).is_empty(), "one small core is not enough");
+        assert!(small_cores(&[]).is_empty());
     }
 
     #[test]
