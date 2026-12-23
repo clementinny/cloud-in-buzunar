@@ -57,7 +57,7 @@
 - **Downloads:** HTTP and BitTorrent management through aria2 and Transmission
 - **Private messaging:** messages between users, encrypted at rest (AES-CTR + HMAC)
 - **Local AI:** a chat assistant powered by `llama.cpp` and quantized Qwen2.5 models, loaded on demand and unloaded when idle
-- **Home monitoring:** a paired Android phone streams live video over WebRTC and keeps rolling recordings, with speech detection
+- **Home monitoring:** a paired Android phone streams live video over WebRTC and keeps rolling recordings; human voices are detected and transcribed on the phone itself (Silero VAD + Whisper), nothing leaves it
 - **Web watchers:** alerts when a web page changes, or when a given text appears or disappears
 - **Operations:** CPU, GPU, battery, thermal and process monitoring, automatic thermal protection, alerts on the companion app
 - **Resilience:** daily checksum-verified backups, one-click restore, and a daily encrypted *move kit*: one file and one command rebuild
