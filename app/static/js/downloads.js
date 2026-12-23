@@ -300,7 +300,7 @@ function renderDownloads(downloads) {
         ) {
             actions.append(
                 createActionButton(
-                    "Paused",
+                    "Pause",
                     "secondary-button",
                     () => runDownloadAction(
                         download,
