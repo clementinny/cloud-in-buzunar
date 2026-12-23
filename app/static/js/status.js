@@ -1529,6 +1529,48 @@ async function loadHoneypot() {
     }
 }
 
+const quakePanel = document.querySelector("#quake-panel");
+
+function createQuakeRow(quake) {
+    return createAlertRow({
+        severity: quake.alert ? "critical" : "info",
+        title: `M ${quake.magnitude.toFixed(1)} · ${quake.region}`,
+        message: `${Math.round(quake.depth_km)} km deep · ${quake.latitude.toFixed(2)}, ${quake.longitude.toFixed(2)}`,
+        created_at: quake.time,
+    });
+}
+
+async function loadEarthquakes() {
+    try {
+        const response = await fetch("/api/system/earthquakes", {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+        });
+        if (!response.ok) {
+            return;
+        }
+        const data = await response.json();
+        if (!data.enabled) {
+            return;
+        }
+        const magnitudes = data.earthquakes.map((quake) => quake.magnitude);
+        document.querySelector("#quake-limit").textContent = data.alert_from;
+        document.querySelector("#quake-count").textContent = data.updated_at ? magnitudes.length : "—";
+        document.querySelector("#quake-strongest").textContent = magnitudes.length
+            ? `M ${Math.max(...magnitudes).toFixed(1)}`
+            : "—";
+        document.querySelector("#quake-updated").textContent = data.updated_at
+            ? new Date(data.updated_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+            : "no connection";
+        document.querySelector("#quake-events").replaceChildren(
+            ...data.earthquakes.slice(0, 30).map(createQuakeRow),
+        );
+        quakePanel.hidden = false;
+    } catch (error) {
+        console.error("Earthquakes:", error);
+    }
+}
+
 async function saveAlertSettings(event) {
     event.preventDefault();
     const button = alertSettingsForm.querySelector("button[type='submit']");
@@ -1632,6 +1674,7 @@ refreshTimer = window.setInterval(() => {
 window.setInterval(() => {
     if (document.visibilityState === "visible") {
         loadHoneypot();
+        loadEarthquakes();
     }
 }, 60_000);
 
@@ -1647,3 +1690,4 @@ loadResources();
 loadPowerCenter();
 loadAlerts();
 loadHoneypot();
+loadEarthquakes();

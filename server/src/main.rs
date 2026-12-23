@@ -22,6 +22,7 @@ mod multipart;
 mod mime_table;
 mod monitor;
 mod push;
+mod quake;
 mod recordings;
 mod schema_sql;
 mod sensors;
@@ -271,6 +272,10 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
         }
         // Notificări prin Firebase și „cineva a aprins ecranul”: numai în Rust, fără echivalent Python.
         match push::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match quake::admin(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }
@@ -541,6 +546,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     honeypot::start(&data);
     push::start(&data);
     speech::start(&data);
+    quake::start(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
         tokio::spawn(agent::run(data, env::current_dir()?));

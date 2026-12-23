@@ -597,6 +597,21 @@ of that recording, from the camera that is filming; otherwise the front camera t
 are stored in `~/cloud-in-buzunar-data/screen-photos`, visible only to administrators in the
 notification centre, for at most 30 days or 200 pictures.
 
+## Earthquake alerts
+
+The server checks the public [EMSC](https://www.seismicportal.eu/) catalogue
+every minute. It asks for the whole region, so no location is sent. An alert is
+raised once for each earthquake of magnitude 4.0 or more in Romania, or 5.5 or
+more in the surrounding region, if it happened in the last hour. The Status page
+lists the last seven days, from magnitude 3.
+
+This is not an early warning. The catalogue publishes an earthquake minutes
+after the shaking, and the first magnitude can change. For real warnings, keep
+RO-ALERT enabled on the phone.
+
+Like every other alert, it is silent on the home Wi-Fi. Set
+`CLOUD_EARTHQUAKES=false` to turn the feature off.
+
 ## Vaultwarden password vault
 
 Vaultwarden runs from the official ARM64 image inside an unprivileged Termux
