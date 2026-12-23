@@ -1,4 +1,6 @@
 """Exercise the actual Rust server and the compatibility API in a disposable HOME."""
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import http.client
 import json
 import os
@@ -153,6 +155,44 @@ class ServerTests(unittest.TestCase):
         with sqlite3.connect(self.data/"cloud-in-buzunar.sqlite3") as db:
             db.execute("UPDATE monitor_devices SET revoked_at='revoked' WHERE id=?",(device,))
         self.assertEqual(self.request("POST",url+"arm",payload,headers)[0],401)
+
+    def test_unwatched_live_returns_to_recording(self):
+        device, admin = self.pair()[0], self.login()
+
+        def send(method, path, body, headers):
+            status, reply, _ = self.request(method, path, body, headers)
+            self.assertIn(status, (200, 201), reply)
+            return reply
+
+        source = "unwatched-live-test-source"
+        session = "unwatched-live-test-session"
+        offer = {"session_id": session, "offer": {"type": "offer", "sdp": "v=0\r\n"}}
+        poll = {"source_id": source, "actual_state": "live"}
+        old = (datetime.now(timezone.utc) - timedelta(seconds=31)).isoformat()
+
+        def age_session():
+            with closing(sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3")) as db, db:
+                db.execute("UPDATE monitor_sessions SET created_at = ?", (old,))
+
+        send("POST", "/api/monitor/source/arm", {"source_id": source, "camera_facing": "user"}, device)
+        send("POST", "/api/monitor/recordings/control",
+             {"mode": "video", "camera_facing": "user", "retention_hours": 24}, admin)
+        send("POST", "/api/monitor/control", {"state": "live"}, admin)
+        send("POST", "/api/monitor/offer", offer, device)
+        self.assertEqual(send("POST", "/api/monitor/source/poll", poll, device)["desired_state"], "live")
+
+        # Un browser conectat ține transmisia pornită oricât de veche ar fi.
+        send("POST", "/api/monitor/answer",
+             {"session_id": session, "answer": {"type": "answer", "sdp": "v=0\r\n"}}, admin)
+        age_session()
+        self.assertEqual(send("POST", "/api/monitor/source/poll", poll, device)["desired_state"], "live")
+
+        # Fără browser, telefonul primește înapoi comanda de înregistrare.
+        send("POST", "/api/monitor/offer", offer, device)
+        age_session()
+        reply = send("POST", "/api/monitor/source/poll", poll, device)
+        self.assertEqual((reply["desired_state"], reply["recording_mode"]), ("armed", "video"))
+        self.assertFalse(send("POST", "/api/monitor/heartbeat", {"session_id": session}, device)["active"])
 
     def test_alert_isolation(self):
         first, _ = self.pair()

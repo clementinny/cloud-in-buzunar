@@ -1,8 +1,11 @@
 import io
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -362,6 +365,52 @@ class MonitorDevicePairingTest(unittest.TestCase):
         status = admin.get("/api/monitor/status").get_json()
         self.assertFalse(status["speaker_only"])
         self.assertEqual(status["desired_state"], "armed")
+
+    def test_unwatched_live_returns_to_recording(self):
+        from app.database import DATABASE_PATH
+
+        admin, device = self.app.test_client(), self.app.test_client()
+
+        def send(method, path, body, client):
+            headers = {"Authorization": f"Bearer {token}"} if client is device else {}
+            response = client.open(path, method=method, json=body, headers=headers)
+            self.assertIn(response.status_code, (200, 201), response.get_data(as_text=True))
+            return response.get_json()
+
+        token = ""
+        send("POST", "/api/auth/login",
+             {"username": "monitor-admin", "password": "correct-horse-battery"}, admin)
+        code = send("POST", "/api/monitor/devices/pairing-code", {}, admin)["code"]
+        token = send("POST", "/api/monitor/devices/pair", {"code": code, "device_name": "A70"}, device)["token"]
+        source = "unwatched-live-test-source"
+        session = "unwatched-live-test-session"
+        offer = {"session_id": session, "offer": {"type": "offer", "sdp": "v=0\r\n"}}
+        poll = {"source_id": source, "actual_state": "live"}
+        old = (datetime.now(timezone.utc) - timedelta(seconds=31)).isoformat()
+
+        def age_session():
+            with closing(sqlite3.connect(DATABASE_PATH)) as db, db:
+                db.execute("UPDATE monitor_sessions SET created_at = ?", (old,))
+
+        send("POST", "/api/monitor/source/arm", {"source_id": source, "camera_facing": "user"}, device)
+        send("POST", "/api/monitor/recordings/control",
+             {"mode": "video", "camera_facing": "user", "retention_hours": 24}, admin)
+        send("POST", "/api/monitor/control", {"state": "live"}, admin)
+        send("POST", "/api/monitor/offer", offer, device)
+        self.assertEqual(send("POST", "/api/monitor/source/poll", poll, device)["desired_state"], "live")
+
+        # Un browser conectat ține transmisia pornită oricât de veche ar fi.
+        send("POST", "/api/monitor/answer",
+             {"session_id": session, "answer": {"type": "answer", "sdp": "v=0\r\n"}}, admin)
+        age_session()
+        self.assertEqual(send("POST", "/api/monitor/source/poll", poll, device)["desired_state"], "live")
+
+        # Fără browser, telefonul primește înapoi comanda de înregistrare.
+        send("POST", "/api/monitor/offer", offer, device)
+        age_session()
+        reply = send("POST", "/api/monitor/source/poll", poll, device)
+        self.assertEqual((reply["desired_state"], reply["recording_mode"]), ("armed", "video"))
+        self.assertFalse(send("POST", "/api/monitor/heartbeat", {"session_id": session}, device)["active"])
 
 
 if __name__ == "__main__":

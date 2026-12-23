@@ -147,6 +147,9 @@ fn id(value: Option<&str>) -> Result<&str> {
         })
         .ok_or(Failure::Invalid("Invalid monitor session ID"))
 }
+/// Cât așteaptă o transmisie live un browser înainte ca telefonul să revină la înregistrare.
+const UNWATCHED_LIVE_SECONDS: i64 = 30;
+
 fn timestamp(seconds_ago: i64) -> String {
     (Utc::now() - chrono::Duration::seconds(seconds_ago))
         .to_rfc3339_opts(SecondsFormat::Micros, false)
@@ -212,6 +215,12 @@ fn execute(db: &Connection, hash: &str, action: Action, query: &str, p: &Value) 
             db.execute("UPDATE monitor_sources SET actual_state=?1,error_message=?2,last_seen_at=?3
               WHERE source_id=?4 AND user_id=?5 AND (actual_state!=?1 OR error_message IS NOT ?2 OR last_seen_at<?6)",
               params![state,message,now,source,user,timestamp(10)])?;
+            // Nimeni nu privește: altfel camera rămâne pe live, iar înregistrarea nu mai repornește.
+            if db.execute("DELETE FROM monitor_sessions WHERE source_user_id=? AND answer_json IS NULL AND created_at<?",
+                params![user,timestamp(UNWATCHED_LIVE_SECONDS)])? > 0 {
+                db.execute("UPDATE monitor_sources SET desired_state='armed',speaker_only=0
+                    WHERE source_id=? AND user_id=? AND desired_state='live'",params![source,user])?;
+            }
             let result=db.query_row("SELECT s.desired_state,s.camera_facing,s.speaker_only,r.desired_mode,r.camera_facing,r.retention_hours
                 FROM monitor_sources s CROSS JOIN monitor_recording_settings r WHERE s.source_id=? AND s.user_id=? AND r.id=1",
                 params![source,user],|r|Ok(json!({"armed":true,"desired_state":r.get::<_,String>(0)?,

@@ -2720,6 +2720,10 @@ def get_active_monitor_source(maximum_age_seconds=30):
         connection.close()
 
 
+# Cât așteaptă o transmisie live un browser înainte ca telefonul să revină la înregistrare.
+UNWATCHED_LIVE_SECONDS = 30
+
+
 def update_monitor_source(
     source_id,
     user_id,
@@ -2761,6 +2765,33 @@ def update_monitor_source(
                 heartbeat_cutoff,
             ),
         )
+
+        # Nimeni nu privește: altfel camera rămâne pe live, iar înregistrarea nu mai repornește.
+        unwatched_cutoff = (
+            datetime.now(timezone.utc)
+            - timedelta(seconds=UNWATCHED_LIVE_SECONDS)
+        ).isoformat()
+        unwatched = connection.execute(
+            """
+            DELETE FROM monitor_sessions
+            WHERE source_user_id = ?
+              AND answer_json IS NULL
+              AND created_at < ?
+            """,
+            (user_id, unwatched_cutoff),
+        ).rowcount
+
+        if unwatched:
+            connection.execute(
+                """
+                UPDATE monitor_sources
+                SET desired_state = 'armed', speaker_only = 0
+                WHERE source_id = ?
+                  AND user_id = ?
+                  AND desired_state = 'live'
+                """,
+                (source_id, user_id),
+            )
 
         source = connection.execute(
             """
