@@ -480,6 +480,7 @@
 
     const route = guarded(async () => {
         const id = Number(location.hash.match(/^#album-(\d+)$/)?.[1] || 0);
+        const linked = location.hash.match(/^#photo=(.+)$/)?.[1];
         const name = id ? "album" : location.hash === "#albums" ? "albums" : "timeline";
         album = null;
         choose(false);
@@ -492,6 +493,16 @@
         }
         if (name === "timeline") {
             await loadTimeline();
+            if (linked) {
+                const path = decodeURIComponent(linked);
+                const photo = photos.find((entry) => entry.path === path);
+                // So that a reload shows the timeline, not this photo again.
+                history.replaceState(null, "", "#timeline");
+                if (!photo) {
+                    throw new Error("This photo is no longer in the library.");
+                }
+                view(photos, photo);
+            }
         } else if (name === "albums") {
             await loadAlbums();
         } else {

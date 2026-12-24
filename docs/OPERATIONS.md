@@ -656,6 +656,20 @@ and can be deleted at any time; they are left out of the move kit. Deleting a fi
 also deletes its thumbnail. This needs ffmpeg 6 or newer; without it the page
 shows the original photos.
 
+## Search
+
+The magnifier on every page, **Ctrl+K** or **/** searches everything the signed-in user
+has: files and folders, photos, albums, music, private messages, conversations with the
+local AI and, for administrators, what was said on the monitor recordings. A result
+opens at the right place: the folder, the photo, the message, the second of the film.
+
+- All words have to be found. Capitals and accents do not matter.
+- Photos are also found by date, in English or Romanian: `24 decembrie`, `july 2026`.
+- Only names of files are searched, not their contents.
+- Nothing is indexed or logged. The query travels in the body of the request, and
+  messages are decrypted in memory for the duration of the search. Searching does not
+  mark a message as read.
+
 ## Photos and albums
 
 **Dashboard > Photos** (`/photos`) shows the photos and films of the Media library by

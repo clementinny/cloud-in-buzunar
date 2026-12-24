@@ -131,7 +131,7 @@ fn photo(root: &Path, path: &str) -> Option<Photo> {
     Some(Photo { id: 0, path: path.to_owned(), kind, size: meta.len(), modified, taken, file })
 }
 
-fn library(files: &Files, user: i64) -> Option<Vec<Photo>> {
+pub fn library(files: &Files, user: i64) -> Option<Vec<Photo>> {
     let root = media::user_root(files, user)?;
     let entries = std::fs::read_dir(&root).ok()?;
     Some(entries.flatten().filter_map(|entry| photo(&root, entry.file_name().to_str()?)).collect())

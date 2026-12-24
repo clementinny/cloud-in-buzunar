@@ -36,6 +36,7 @@ mod recordings;
 mod schema_sql;
 mod sensors;
 mod screen;
+mod search;
 mod speech;
 mod status;
 mod status_admin;
@@ -306,6 +307,10 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Err(original) => req = original,
         }
         match albums::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match search::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }

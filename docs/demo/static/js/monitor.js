@@ -403,6 +403,7 @@ function renderRecordings(entries) {
     for (const entry of entries) {
         const item = document.createElement("article");
         item.className = "monitor-recording-item";
+        item.dataset.recordingId = String(entry.id);
 
         const information = document.createElement("div");
         const title = document.createElement("strong");
@@ -1474,7 +1475,45 @@ async function initializeMonitorPage() {
     }, 1000);
 
     startRecordingsRefresh();
+    openLinkedRecording();
 }
+
+
+// "#recording-15-42", from a search result: the moment something was said.
+function openLinkedRecording() {
+    const target = location.hash.match(/^#recording-(\d+)-(\d+)$/);
+
+    if (!target) {
+        return;
+    }
+
+    if (voiceFilter.checked) {
+        voiceFilter.checked = false;
+        showRecordings();
+    }
+
+    const item = recordingList.querySelector(
+        `[data-recording-id="${target[1]}"]`,
+    );
+
+    if (!item) {
+        showError("This recording is no longer kept.");
+        return;
+    }
+
+    const player = item.querySelector("audio, video");
+    item.scrollIntoView({block: "center"});
+    item.classList.remove("is-found");
+    void item.offsetWidth;
+    item.classList.add("is-found");
+    player.currentTime = Math.max(0, Number(target[2]) - 1);
+    player.play().catch(() => {
+        // The browser wants a click first; the player waits at the right moment.
+    });
+}
+
+
+window.addEventListener("hashchange", openLinkedRecording);
 
 
 window.addEventListener("pagehide", () => {
