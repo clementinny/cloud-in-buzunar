@@ -129,7 +129,7 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// `generate_password_hash(password)` din werkzeug 3: scrypt N=32768, r=8, p=1, sare de 16 caractere.
-fn generate_hash(password: &str) -> Option<String> {
+pub(crate) fn generate_hash(password: &str) -> Option<String> {
     let mut random = [0u8; 64];
     let mut salt = String::new();
     while salt.len() < 16 {
@@ -451,7 +451,7 @@ pub(crate) async fn confirm_password(auth: &Arc<Auth>, headers: &HeaderMap, user
     }
 }
 
-fn validate_username(username: &str) -> Result<String, &'static str> {
+pub(crate) fn validate_username(username: &str) -> Result<String, &'static str> {
     let name = username.trim();
     if !(3..=32).contains(&name.len()) {
         return Err("The name must have between 3 and 32 characters.");
@@ -462,7 +462,7 @@ fn validate_username(username: &str) -> Result<String, &'static str> {
     Ok(name.to_owned())
 }
 
-fn validate_password(password: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_password(password: &str) -> Result<(), &'static str> {
     let length = password.chars().count();
     if length < 12 {
         return Err("The password must have at least 12 characters.");

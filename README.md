@@ -245,6 +245,7 @@ GitHub Actions. Locally:
 
 ```bash
 cd server && cargo test --release && cd ..
+pip install -r requirements.txt    # the original Flask version, only as the reference
 python -m unittest discover -s tests -p "test_*.py" -v
 
 # Differential tests: Rust and Python on identical temporary data
@@ -284,8 +285,11 @@ The supported target is an **aarch64 Android phone running Termux**:
 git clone https://github.com/clementinny/cloud-in-buzunar.git
 cd cloud-in-buzunar
 scripts/install-cloud-in-buzunar.sh --admin YOUR_USERNAME
-cd server && cargo build --release
 ```
+
+The script installs the Termux packages, compiles the Rust server on the phone (10 to 25
+minutes), creates the database and your account, configures HTTPS for the phone's address and
+starts everything. It needs no Python and no root, and can be run again.
 
 Local AI is optional because its models are large (`--with-ai`). HTTPS, the Android build,
 service commands, backup restore and migration are covered in the

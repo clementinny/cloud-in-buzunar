@@ -142,9 +142,9 @@ Available operations include:
 Backups can also be inspected and restored from Termux:
 
 ```bash
-python -m app.backup list
-python -m app.backup verify BACKUP_NAME.tar.gz
-python -m app.backup restore BACKUP_NAME.tar.gz
+server/target/release/cloud-server backup list
+server/target/release/cloud-server backup verify BACKUP_NAME.tar.gz
+server/target/release/cloud-server backup restore BACKUP_NAME.tar.gz
 ```
 
 The restore command asks for an exact confirmation and creates a new safety
@@ -274,51 +274,49 @@ After installation:
 
 ## Quick start
 
-The core application requires Python and SQLite. The target environment is
-Termux/Linux.
-
-For a new Android/Termux aarch64 phone, the guided one-command setup installs
-the packages, creates the virtual environment and database, configures aria2,
-creates the first administrator and enables Termux:Boot:
+A 64-bit ARM Android phone with [Termux](https://f-droid.org/packages/com.termux/), about
+4 GB of free space and a Wi-Fi connection. Root is not needed; without it, AdGuard Home,
+the phone screen in the browser, the charging limit and some sensors do not work.
 
 ```bash
-chmod +x scripts/*.sh
-scripts/install-cloud-in-buzunar.sh --without-ai --admin YOUR_USERNAME
-```
-
-The password is requested without being printed. Use `--with-ai` only when the
-phone has enough memory and cooling. The manual equivalent remains available
-below for development or non-Termux environments.
-
-```bash
-git clone <repository-url>
+pkg install git
+git clone https://github.com/clementinny/cloud-in-buzunar.git
 cd cloud-in-buzunar
-
-python -m venv .venv
-source .venv/bin/activate
-
-pip install -r requirements.txt
-
-python -c \
-'from app.database import initialize_database; initialize_database()'
-
-python -m app.manage_users --help
+scripts/install-cloud-in-buzunar.sh --admin YOUR_USERNAME
 ```
 
-Create the first user by following the `manage_users create` help, then start
-the web application:
+The installer:
+
+1. installs the Termux packages (`--skip-packages` leaves this out);
+2. compiles the Rust server on the phone, in 10 to 25 minutes the first time;
+3. creates `~/cloud-in-buzunar-data`, the database and the secrets;
+4. creates the administrator, asking for a password that is not shown;
+5. configures HTTPS for the addresses of the phone (`--host` chooses them);
+6. starts the server and makes it start after a reboot, through Termux:Boot;
+7. copies the root certificate to the Download folder, if Termux may write there
+   (`termux-setup-storage`).
+
+It can be run again after an error: nothing that exists is replaced. `--dry-run` only
+shows the steps. `--with-ai` adds llama.cpp; the models are downloaded separately.
+
+Then open `https://PHONE_ADDRESS:8443` from another device. The certificate is made by the
+phone itself, so install the root certificate once on each device that you trust.
+
+Accounts can also be managed from the terminal of the phone:
 
 ```bash
-gunicorn \
-  --bind 0.0.0.0:8080 \
-  app.main:app
+server/target/release/cloud-server user list
+server/target/release/cloud-server user create NAME --role user
+server/target/release/cloud-server user set-password NAME
 ```
 
-Open the server from another device on the same trusted network:
+The last active administrator cannot be removed this way.
 
-```text
-http://PHONE_IP_ADDRESS:8080
-```
+### The Python version
+
+`app/` still holds the original Flask application. It is not installed and does not run:
+it is the reference that the differential tests compare the Rust server with. To run them,
+see [Testing and quality](../README.md#testing-and-quality).
 
 ## Optional local services
 
@@ -466,14 +464,14 @@ already work. Create a compact migration containing the database, user vaults, e
 keys and service configuration:
 
 ```bash
-./.venv/bin/python scripts/cloud-migrate.py export
+server/target/release/cloud-server migrate export
 ```
 
 Models, media and monitor recordings are intentionally excluded by default.
 Include any of them explicitly when enough transfer space is available:
 
 ```bash
-./.venv/bin/python scripts/cloud-migrate.py export \
+server/target/release/cloud-server migrate export \
   --include-models \
   --include-media \
   --include-recordings

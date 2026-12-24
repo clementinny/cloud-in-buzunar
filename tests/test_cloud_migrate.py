@@ -186,15 +186,15 @@ class InstallerScriptTests(unittest.TestCase):
         )
         self.assertIn("set -Eeuo pipefail", script)
         self.assertIn("pkg install -y", script)
-        self.assertIn("python -m venv", script)
-        self.assertIn("initialize_database", script)
+        self.assertNotIn("venv", script)
+        self.assertIn("init-database", script)
         self.assertIn("install-termux-autostart.sh", script)
-        self.assertIn("cloud-migrate.py", script)
+        self.assertIn("migrate import", script)
         self.assertIn("caddy", script)
         self.assertIn("rpc-save-upload-metadata=true", script)
         self.assertIn("--admin", script)
-        self.assertNotIn("curl |", script)
-        self.assertNotIn("curl -", script)
+        # Nothing from the internet is run by a shell.
+        self.assertNotRegex(script, r"\|\s*(ba)?sh\b")
 
 
 if __name__ == "__main__":

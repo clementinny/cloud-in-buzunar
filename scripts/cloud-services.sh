@@ -124,7 +124,8 @@ python_api() {
 }
 
 rust_enabled() {
-    [ "$START_WEB" = true ] && grep -qs '^RUST_SERVER=true$' "$DATA_DIR/caddy/proxy.conf"
+    # Fără Python nu mai există alt server, deci nici ce alege proxy-ul.
+    [ "$START_WEB" = true ] && { ! python_api || grep -qs '^RUST_SERVER=true$' "$DATA_DIR/caddy/proxy.conf"; }
 }
 
 rust_is_healthy() {
