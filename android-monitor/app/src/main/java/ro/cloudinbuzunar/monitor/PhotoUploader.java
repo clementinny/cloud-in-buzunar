@@ -13,6 +13,9 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.io.FileNotFoundException;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Trimite pe server pozele noi făcute cu camera telefonului, în ordinea în care au fost făcute. */
@@ -35,7 +38,8 @@ final class PhotoUploader {
             == PackageManager.PERMISSION_GRANTED;
     }
 
-    static void run(Context context, AtomicBoolean stop) {
+    /** `asked`: utilizatorul a apăsat „Urcă acum” și primește mereu un răspuns, orice s-ar găsi. */
+    static void run(Context context, AtomicBoolean stop, boolean asked) {
         if (!PhotoUploadStore.enabled(context)) {
             return;
         }
@@ -59,7 +63,22 @@ final class PhotoUploader {
             Photo photo = next(context);
 
             if (photo == null) {
-                PhotoUploadStore.setNote(context, "");
+                if (asked) {
+                    PhotoUploadStore.setChecked(
+                        context,
+                        nothingNew(
+                            time("HH:mm", System.currentTimeMillis()),
+                            time(
+                                "dd.MM, HH:mm",
+                                PhotoUploadStore.cursor(context).added * 1000
+                            ),
+                            connect(context, token) != null
+                        )
+                    );
+                } else {
+                    PhotoUploadStore.setNote(context, "");
+                }
+
                 return;
             }
 
@@ -79,6 +98,7 @@ final class PhotoUploader {
                 && PhotoUploadStore.enabled(context)
             ) {
                 PhotoCursor before = PhotoUploadStore.cursor(context);
+                PhotoUploadStore.setNote(context, "Se urcă " + photo.name + "...");
                 boolean uploaded = send(context, api, photo);
 
                 // Oprită și repornită între timp: începutul nou, pus de utilizator, rămâne.
@@ -120,6 +140,20 @@ final class PhotoUploader {
                 "Urcarea s-a întrerupt. Se reia singură."
             );
         }
+    }
+
+    static String nothingNew(String now, String since, boolean reachable) {
+        return "Verificat la " + now + ": nicio poză nouă făcută cu camera după "
+            + since + ".\n"
+            + (
+                reachable
+                    ? "Serverul răspunde. Fă o poză și apasă din nou."
+                    : "Serverul nu răspunde: pornește Tailscale sau conectează-te la Wi-Fi-ul de acasă."
+            );
+    }
+
+    private static String time(String pattern, long millis) {
+        return new SimpleDateFormat(pattern, Locale.ROOT).format(new Date(millis));
     }
 
     /** Prima adresă la care răspunde chiar serverul; `null` dacă nu poate fi atins acum. */

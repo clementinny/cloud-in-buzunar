@@ -392,6 +392,65 @@ async fn login(auth: &Arc<Auth>, headers: &HeaderMap, body: &[u8], now: DateTime
     Outcome::Done(response)
 }
 
+pub(crate) enum Confirmation {
+    Right,
+    Wrong,
+    TooMany,
+    Unavailable,
+}
+
+/// The password of someone already signed in, asked again before something dangerous. Counted
+/// together with the sign-in attempts, so it cannot be used to guess more often.
+pub(crate) async fn confirm_password(auth: &Arc<Auth>, headers: &HeaderMap, user_id: i64, password: String) -> Confirmation {
+    let ip: String = client_ip(headers).unwrap_or_else(|| "unknown".into()).chars().take(64).collect();
+    let (db, address) = (auth.db.clone(), ip.clone());
+    let cutoff = iso(Utc::now() - Span::minutes(10));
+    let found = blocking(move || {
+        let db = sqlite(open(&db))?;
+        let (name, stored): (String, String) = sqlite(db.query_row(
+            "SELECT username, password_hash FROM users WHERE id = ?1 AND is_active = 1",
+            [user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ))?;
+        let failed: i64 = sqlite(db.query_row(
+            "SELECT COUNT(*) FROM login_attempts WHERE username = ?1 COLLATE NOCASE AND ip_address = ?2
+             AND was_successful = 0 AND attempted_at >= ?3",
+            params![name, address, cutoff],
+            |r| r.get(0),
+        ))?;
+        Some((name, parse_hash(&stored)?, failed))
+    })
+    .await;
+    let Some((name, hash, failed)) = found else {
+        return Confirmation::Unavailable;
+    };
+    if failed >= 5 {
+        return Confirmation::TooMany;
+    }
+    let Ok(_permit) = auth.hashing.clone().acquire_owned().await else {
+        return Confirmation::Unavailable;
+    };
+    let checked =
+        blocking(move || derive(&password, &hash.salt, hash.log_n, hash.r, hash.p).map(|d| same(&d, &hash.digest))).await;
+    let Some(right) = checked else {
+        return Confirmation::Unavailable;
+    };
+    let (db, stamp) = (auth.db.clone(), iso(Utc::now()));
+    let written = blocking(move || {
+        let db = sqlite(open(&db))?;
+        sqlite(db.execute(
+            "INSERT INTO login_attempts (username, ip_address, was_successful, attempted_at) VALUES (?1, ?2, ?3, ?4)",
+            params![name, ip, right as i64, stamp],
+        ))
+    })
+    .await;
+    match (written, right) {
+        (None, _) => Confirmation::Unavailable,
+        (_, true) => Confirmation::Right,
+        (_, false) => Confirmation::Wrong,
+    }
+}
+
 fn validate_username(username: &str) -> Result<String, &'static str> {
     let name = username.trim();
     if !(3..=32).contains(&name.len()) {

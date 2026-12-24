@@ -60,6 +60,7 @@ final class PushRegistration {
         }
 
         try {
+            learnAddresses(context, api);
             JSONObject settings = api.registerPush(null);
 
             if (!settings.optBoolean("enabled")) {
@@ -86,6 +87,22 @@ final class PushRegistration {
             }
         } catch (Exception error) {
             Log.w(LOG_TAG, "Push registration failed", error);
+        }
+    }
+
+    /** Acasă, pozele ajung la server și cu Tailscale oprit: adresa locală se află de la primul contact. */
+    private static void learnAddresses(Context context, ApiClient api) {
+        try {
+            JSONObject target = api.photoTarget(5000);
+
+            if (target.optBoolean("enabled")) {
+                PhotoUploadStore.setAddresses(
+                    context,
+                    target.optJSONArray("addresses")
+                );
+            }
+        } catch (Exception error) {
+            Log.i(LOG_TAG, "The server did not say its other addresses");
         }
     }
 

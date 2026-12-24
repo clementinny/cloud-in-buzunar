@@ -23,6 +23,8 @@ mod messages;
 mod migrate;
 mod multipart;
 mod mime_table;
+mod mirror;
+mod mirror_root;
 mod monitor;
 mod photos;
 mod push;
@@ -308,6 +310,12 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Ok(response) => return response,
             Err(original) => req = original,
         }
+        if let Some(auth) = &s.auth {
+            match mirror::handle(files, auth, req).await {
+                Ok(response) => return response,
+                Err(original) => req = original,
+            }
+        }
     }
     // Paginile și fișierele statice arată ce poate serverul: doar pentru utilizatorii autentificați.
     if req.method() == axum::http::Method::GET {
@@ -428,7 +436,7 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
 /// Below the two seconds that `restart_rust` in cloud-services.sh waits before starting again.
 const STOP_WITHIN: Duration = Duration::from_millis(1500);
 
-const PAGES: [(&str, &str, &str); 7] = [
+const PAGES: [(&str, &str, &str); 8] = [
     ("/", "dashboard", "index"),
     ("/ai", "ai.ai_page", "ai"),
     ("/downloads", "downloads.downloads_page", "downloads"),
@@ -440,6 +448,7 @@ const PAGES: [(&str, &str, &str); 7] = [
         "monitor_source",
     ),
     ("/watchers", "web_watchers.watchers_page", "watchers"),
+    ("/mirror", "mirror", "mirror"),
 ];
 
 fn public_page(name: &str) -> std::io::Result<String> {
@@ -471,6 +480,11 @@ fn public_page(name: &str) -> std::io::Result<String> {
 
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if env::args().nth(1).as_deref() == Some("mirror-root") {
+        // Pornit prin `su` de mirror.rs; nu are treabă cu datele serverului.
+        let arguments: Vec<String> = env::args().skip(2).collect();
+        std::process::exit(mirror_root::command(&arguments));
+    }
     let data = env::var_os("CLOUD_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {

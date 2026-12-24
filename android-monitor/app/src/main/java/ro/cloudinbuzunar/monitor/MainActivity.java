@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private CheckBox photoWifiOnly;
     private Button photoToggleButton;
     private Button photoNowButton;
+    private Button photoOpenButton;
     private int pendingPermissionAction = PERMISSION_ACTION_NONE;
 
     // Android păstrează doar o legătură slabă spre ascultător: trebuie ținut într-un câmp.
@@ -135,6 +136,7 @@ public final class MainActivity extends Activity {
         photoWifiOnly = findViewById(R.id.photoWifiOnly);
         photoToggleButton = findViewById(R.id.photoToggleButton);
         photoNowButton = findViewById(R.id.photoNowButton);
+        photoOpenButton = findViewById(R.id.photoOpenButton);
 
         String previousCrash = CrashReporter.consume(this);
 
@@ -167,22 +169,17 @@ public final class MainActivity extends Activity {
         serverWatchStopButton.setOnClickListener(
             view -> stopServerWatch()
         );
-        openServerButton.setOnClickListener(view -> openServerInBrowser());
+        openServerButton.setOnClickListener(view -> openServerInBrowser(""));
         photoWifiOnly.setChecked(PhotoUploadStore.wifiOnly(this));
         photoWifiOnly.setOnCheckedChangeListener((view, checked) -> {
             PhotoUploadStore.setWifiOnly(this, checked);
             PhotoUploadService.schedule(this);
         });
         photoToggleButton.setOnClickListener(view -> togglePhotos());
-        photoNowButton.setOnClickListener(view -> {
-            PhotoUploadStore.setNote(
-                this,
-                PhotoUploadStore.wifiOnly(this)
-                    ? "Se caută poze noi, dacă telefonul e pe Wi-Fi..."
-                    : "Se caută poze noi..."
-            );
-            PhotoUploadService.runNow(this);
-        });
+        photoNowButton.setOnClickListener(
+            view -> PhotoUploadService.runNow(this)
+        );
+        photoOpenButton.setOnClickListener(view -> openServerInBrowser("/media"));
 
         showPairingState();
     }
@@ -300,6 +297,12 @@ public final class MainActivity extends Activity {
             text.append('\n').append(note);
         }
 
+        String checked = PhotoUploadStore.checked(this);
+
+        if (!checked.isEmpty()) {
+            text.append('\n').append(checked);
+        }
+
         photoStatus.setText(text);
     }
 
@@ -330,6 +333,7 @@ public final class MainActivity extends Activity {
     private void enablePhotos() {
         PhotoUploadStore.enable(this);
         PhotoUploadService.schedule(this);
+        PhotoUploadService.runNow(this);
         messageText.setText("De acum, pozele noi se urcă singure pe server.");
     }
 
@@ -581,7 +585,7 @@ public final class MainActivity extends Activity {
         );
     }
 
-    private void openServerInBrowser() {
+    private void openServerInBrowser(String path) {
         final String serverUrl;
 
         try {
@@ -596,7 +600,7 @@ public final class MainActivity extends Activity {
         ServerMonitorSettingsStore.setServerUrl(this, serverUrl);
         Intent browserIntent = new Intent(
             Intent.ACTION_VIEW,
-            Uri.parse(serverUrl)
+            Uri.parse(serverUrl + path)
         );
         browserIntent.addCategory(Intent.CATEGORY_BROWSABLE);
 
