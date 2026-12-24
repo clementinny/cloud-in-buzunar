@@ -656,6 +656,33 @@ and can be deleted at any time; they are left out of the move kit. Deleting a fi
 also deletes its thumbnail. This needs ffmpeg 6 or newer; without it the page
 shows the original photos.
 
+## Network drive
+
+Every user can open their files from the file manager of a computer, over WebDAV
+at `https://PHONE:8443/dav`. The drive has two folders: `Files`, the vault, and
+`Media`, a single level without subfolders.
+
+1. On the dashboard, open **My files > Network drive** and create a key for the
+   computer. It is shown once; the server keeps only its SHA-256. The drive never
+   accepts the account password, and removing a key disconnects one computer.
+2. In File Explorer: **This PC > Map network drive**, paste the address and choose
+   **Connect using different credentials**. The certificate authority of Caddy
+   must already be trusted on that computer.
+
+On Windows the same can be done from PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\connect-windows-drive.ps1 -Address https://PHONE:8443/dav -User NAME
+```
+
+Windows refuses to read files over 50 MB from such a drive. `-AllowLargeFiles`
+raises this to 4 GB, the most Windows allows, and asks for administrator rights.
+`-Disconnect` removes the drive.
+
+`Files` takes files of at most 500 MB, because it is copied whole into every daily
+backup; `Media` is not, and takes up to 50 GB. Deleting from the drive is
+permanent. A folder is never replaced by a move or a copy.
+
 ## Vaultwarden password vault
 
 Vaultwarden runs from the official ARM64 image inside an unprivileged Termux

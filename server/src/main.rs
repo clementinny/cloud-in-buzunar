@@ -4,6 +4,7 @@ mod ai;
 mod ai_runtime;
 mod auth;
 mod backup;
+mod dav;
 mod db_init;
 mod device;
 mod downloads;
@@ -279,6 +280,14 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Err(original) => req = original,
         }
         match photos::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match dav::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match dav::keys(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }
@@ -569,6 +578,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     speech::start(&data);
     quake::start(&data);
     live::start(&data);
+    dav::start(&data);
     photos::clean_up(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {

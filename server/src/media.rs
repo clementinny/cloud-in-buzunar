@@ -28,7 +28,7 @@ use std::{
 
 const MAX_FILE_SIZE: u64 = 50 * 1024 * 1024 * 1024;
 const MAX_CHUNK_SIZE: u64 = 20 * 1024 * 1024;
-const MINIMUM_FREE_SPACE: u64 = 512 * 1024 * 1024;
+pub(crate) const MINIMUM_FREE_SPACE: u64 = 512 * 1024 * 1024;
 const STALE_UPLOAD_SECONDS: u64 = 7 * 24 * 60 * 60;
 const EXISTS: &str = "A file with this name already exists.";
 const NO_SPACE: &str = "There is not enough free space.";
@@ -125,7 +125,7 @@ pub(crate) fn temp_dir(files: &Files, user: i64) -> Option<PathBuf> {
 }
 
 /// Spațiul liber ca `shutil.disk_usage(path).free`.
-fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
