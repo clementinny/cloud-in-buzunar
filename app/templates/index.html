@@ -10,12 +10,13 @@
     <title>CloudInBuzunar</title>
 <link
     rel="stylesheet"
-    href="{{ url_for('static', filename='css/app.css') }}?v=25"
+    href="{{ url_for('static', filename='css/app.css') }}?v=26"
 >
 <script
     src="{{ url_for('static', filename='js/app.js') }}?v=24"
     defer
 ></script>
+    <script defer src="{{ url_for('static', filename='js/drive.js') }}?v=1"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=5">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/live.css') }}?v=1">
     <script defer src="{{ url_for('static', filename='js/live.js') }}?v=1"></script>
@@ -227,6 +228,14 @@
     ></nav>
 
     <div class="folder-toolbar-actions">
+        <button
+            id="open-drive-button"
+            class="secondary-button"
+            type="button"
+        >
+            Network drive
+        </button>
+
         <button
             id="manage-shares-button"
             class="secondary-button"
@@ -606,6 +615,52 @@
         </div>
         <p id="shares-message" class="dialog-description"></p>
         <ul id="shares-list" class="shares-list"></ul>
+    </div>
+</dialog>
+
+<dialog id="drive-dialog" class="wide-dialog" aria-labelledby="drive-title">
+    <div class="shares-dialog-content">
+        <div class="shares-dialog-heading">
+            <div>
+                <p class="dialog-label">Your computer</p>
+                <h2 id="drive-title">Network drive</h2>
+            </div>
+            <button id="drive-close-button" class="secondary-button" type="button">
+                Close
+            </button>
+        </div>
+        <p class="dialog-description">
+            Open your files and media straight from File Explorer. Each computer gets its own key, so you never type your account password into Windows.
+        </p>
+
+        <form id="drive-form" class="drive-form">
+            <label for="drive-name">Name of this computer</label>
+            <div>
+                <input id="drive-name" type="text" maxlength="60" placeholder="Laptop" autocomplete="off" required>
+                <button id="drive-create-button" type="submit">Create key</button>
+            </div>
+        </form>
+        <p id="drive-message" role="status" hidden></p>
+
+        <div id="drive-made" class="drive-made" hidden>
+            <label for="drive-address">Address</label>
+            <div><input id="drive-address" type="text" readonly><button type="button" data-copy="#drive-address">Copy</button></div>
+            <label for="drive-user">User</label>
+            <div><input id="drive-user" type="text" readonly><button type="button" data-copy="#drive-user">Copy</button></div>
+            <label for="drive-key">Key · shown only now</label>
+            <div><input id="drive-key" type="text" readonly><button type="button" data-copy="#drive-key">Copy</button></div>
+            <ol>
+                <li>In File Explorer, right-click <strong>This PC</strong> and choose <strong>Map network drive</strong>.</li>
+                <li>Paste the address in <strong>Folder</strong> and tick <strong>Connect using different credentials</strong>.</li>
+                <li>Enter the user and the key, then tick <strong>Remember my credentials</strong>.</li>
+            </ol>
+        </div>
+
+        <p class="dialog-description">
+            Keep movies and other large files in <strong>Media</strong>. <strong>Files</strong> is part of every daily backup and takes files of at most 500 MB. Deleting from the drive is permanent.
+        </p>
+        <h3>Connected computers</h3>
+        <ul id="drive-keys" class="shares-list"></ul>
     </div>
 </dialog>
 

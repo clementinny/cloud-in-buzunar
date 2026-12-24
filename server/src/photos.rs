@@ -186,8 +186,10 @@ pub fn clean_up(data: &Path) {
     for user in std::fs::read_dir(data.join("media/.uploads")).into_iter().flatten().flatten() {
         for entry in std::fs::read_dir(user.path()).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("phone-") && name.ends_with(".tmp") {
+            if (name.starts_with("phone-") || name.starts_with("drive-")) && name.ends_with(".tmp") {
                 let _ = std::fs::remove_file(entry.path());
+                // A folder that was being copied on the network drive.
+                let _ = std::fs::remove_dir_all(entry.path());
             }
         }
     }

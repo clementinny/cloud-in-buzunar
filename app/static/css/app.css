@@ -909,6 +909,7 @@ progress::-moz-progress-bar {
 .shares-dialog-content {
     display: grid;
     gap: 16px;
+    padding: clamp(16px, 4vw, 26px);
 }
 
 .shares-dialog-heading,
@@ -984,4 +985,50 @@ progress::-moz-progress-bar {
     #manage-shares-button {
         flex-basis: 100%;
     }
+}
+
+/* Network drive */
+#drive-keys {
+    max-height: none;
+}
+
+.drive-form,
+.drive-made {
+    display: grid;
+    gap: 8px;
+    padding: 0;
+}
+
+.drive-made[hidden] {
+    display: none;
+}
+
+.drive-form > div,
+.drive-made > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+}
+
+.drive-made {
+    padding: 16px;
+    border: 1px solid var(--border);
+}
+
+.drive-made ol {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding-left: 22px;
+    line-height: 1.5;
+}
+
+#drive-dialog h3,
+#drive-dialog .dialog-description,
+#drive-message {
+    margin: 0;
+}
+
+#drive-message.is-error {
+    color: #fca5a5;
 }
