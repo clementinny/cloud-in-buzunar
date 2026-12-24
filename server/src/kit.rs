@@ -183,7 +183,7 @@ impl Drop for Silent {
     }
 }
 
-fn ask(prompt: &str) -> Result<String, String> {
+pub(crate) fn ask(prompt: &str) -> Result<String, String> {
     let quiet = Silent::new();
     if quiet.0.is_some() {
         eprint!("{prompt}");

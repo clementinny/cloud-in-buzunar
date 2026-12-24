@@ -44,6 +44,7 @@ mod status;
 mod status_admin;
 mod thumbs;
 mod urlsplit;
+mod users;
 mod watch_fetch;
 mod watchers;
 mod web;
@@ -536,6 +537,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let arguments: Vec<String> = env::args().skip(2).collect();
         let code = if tool == "backup" { backup::command(&data, &arguments) } else { migrate::command(&data, &arguments) };
         std::process::exit(code);
+    }
+    if env::args().nth(1).as_deref() == Some("user") {
+        let arguments: Vec<String> = env::args().skip(2).collect();
+        std::process::exit(users::command(&data, &arguments));
     }
     if env::args().nth(1).as_deref() == Some("kit") {
         let arguments: Vec<String> = env::args().skip(2).collect();
