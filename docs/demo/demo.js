@@ -4,7 +4,7 @@
 (() => {
     "use strict";
 
-    const KEY = "cloud-demo-state-1";
+    const KEY = "cloud-demo-state-2";
     const MB = 1_000_000;
     const now = Date.now();
     const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -40,6 +40,7 @@
                 {gid: "c3", engine: "transmission", name: "Blender Open Movies (CC BY)", status: "seeding", total_bytes: 2400 * MB, done: 1, speed: 0, up: 420_000, ratio: 1.74, peers: 6},
                 {gid: "d4", engine: "aria2", name: "rust-book-offline.zip", status: "complete", total_bytes: 48.2 * MB, done: 1, speed: 0, up: 0},
             ].map((item) => ({...item, since: now})),
+            albums: [{id: 1, name: "Northern trip", paths: ["northern-lights.jpg", "mountain-lake.jpg", "fractal-zoom.mp4"], created_at: ago(180), share: null}],
             transmission: true,
             ai: {mode: "quality", online: false},
             chat: [["user", "What can you help me with while I am offline?"],
@@ -423,6 +424,27 @@
             state.media = state.media.filter((m) => m.path !== found[1]);
             return {deleted: found[1]};
         }
+        if (is("GET", "/api/photos")) return {photos: state.media.filter((m) => m.media_type !== "audio").map(demoPhoto)};
+        if (is("GET", "/api/albums")) return {albums: state.albums.map(demoAlbum)};
+        if (is("POST", "/api/albums")) {
+            if (!body?.name?.trim()) return refuse(400, "Give the album a name of at most 80 characters.");
+            state.albums.unshift({id: newId(), name: body.name.trim(), paths: body.photos || [], created_at: ago(0), share: null});
+            return demoAlbum(state.albums[0]);
+        }
+        if (method !== "GET" && /^\/api\/albums\/\d+\/share$/.test(path)) return refuse(403, "The demo has no server, so its links would lead nowhere.");
+        if (path.endsWith("/zip")) return refuse(403, "Downloading is switched off in the demo.");
+        if (path.startsWith("/api/albums/")) {
+            const entry = state.albums.find((a) => a.id === Number(path.split("/")[3]));
+            if (!entry) return refuse(404, "Album not found");
+            if (method === "DELETE") {
+                state.albums = state.albums.filter((a) => a !== entry);
+                return {deleted: entry.id};
+            }
+            entry.name = body?.name?.trim() || entry.name;
+            entry.cover = body?.cover || entry.cover;
+            entry.paths = [...new Set([...entry.paths, ...(body?.add || [])])].filter((p) => !(body?.remove || []).includes(p));
+            return {...demoAlbum(entry), photos: demoPhotos(entry)};
+        }
         if (path.startsWith("/api/media")) return refuse(403, "Uploading media is switched off in the demo.");
 
         if (is("GET", "/api/monitor/status")) {
@@ -616,6 +638,14 @@
                 this.dispatchEvent(new Event("load"));
             }, 90);
         }
+    };
+
+    const demoPhoto = ({path, media_type, size_bytes, modified_at}) => ({path, media_type, size_bytes, modified_at: Math.floor(modified_at), taken: null});
+    const demoPhotos = (album) => state.media.filter((m) => album.paths.includes(m.path)).map(demoPhoto);
+    const demoAlbum = (album) => {
+        const photos = demoPhotos(album);
+        return {id: album.id, name: album.name, count: photos.length, created_at: album.created_at, share: null,
+            cover: photos.find((p) => p.path === album.cover) || photos.find((p) => p.media_type === "image") || photos[0] || null};
     };
 
     // Pictures and recordings that the pages load by address.

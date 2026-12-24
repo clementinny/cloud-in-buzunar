@@ -17,7 +17,7 @@ PAGES = {
     "index": ("dashboard", "/"), "status": ("system_status.system_status_page", "/status"), "media": ("media.media_page", "/media"),
     "downloads": ("downloads.downloads_page", "/downloads"), "ai": ("ai.ai_page", "/ai"), "messages": ("messaging.messages_page", "/messages"),
     "monitor": ("monitor.monitor_page", "/monitor"), "watchers": ("web_watchers.watchers_page", "/watchers"),
-    "mirror": ("mirror", "/mirror"),
+    "mirror": ("mirror", "/mirror"), "photos": ("photos", "/photos"),
 }
 # The camera page needs a phone; its script is left out too.
 LEFT_OUT = {"monitor-source.js"}
