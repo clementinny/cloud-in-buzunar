@@ -60,6 +60,7 @@
 - **Media:** photo, audio and video library with thumbnails, streaming, range requests and browser-friendly audio conversion
 - **Network drive:** the vault and the media library in Windows File Explorer, through a WebDAV server written in Rust, with one revocable key per computer
 - **Live status:** sensors, services and alerts pushed to the page over one connection; one shared sampler that stops when nobody is watching
+- **Phone screen:** the server phone's live screen in the browser, with touch, keys and typing; H.264 decoded by the browser, input written straight to the Linux input device
 - **Camera backup:** the companion app can copy new camera photos to the server by itself; it is off until the user turns it on
 - **Downloads:** HTTP and BitTorrent management through aria2 and Transmission
 - **Private messaging:** messages between users, encrypted at rest (AES-CTR + HMAC)

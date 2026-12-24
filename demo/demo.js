@@ -441,6 +441,7 @@
         if (is("POST", "/api/monitor/devices/pairing-code")) return {code: "DEMO-2026", expires_in_seconds: 300};
         if (path.startsWith("/api/monitor/")) return refuse(409, `${NOT_HERE} Play one of the recordings instead.`);
 
+        if (path.startsWith("/api/mirror/")) return refuse(403, "The demo has no phone behind it. On your own server, the phone's live screen opens here.");
         if (is("GET", "/api/watchers")) return {watchers: state.watchers};
         if (is("POST", "/api/watchers")) {
             const watcher = {last_status: "never", last_checked_at: null, next_check_at: new Date().toISOString(), last_changed_at: null, last_error: null, consecutive_failures: 0, ...body, id: newId()};

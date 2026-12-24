@@ -683,6 +683,26 @@ raises this to 4 GB, the most Windows allows, and asks for administrator rights.
 backup; `Media` is not, and takes up to 50 GB. Deleting from the drive is
 permanent. A folder is never replaced by a move or a copy.
 
+## Phone screen in the browser
+
+**Dashboard > Phone screen** (`/mirror`) shows the live screen of the server phone
+and passes on taps, swipes, keys and text. It is for administrators only and asks
+for the account password every time; wrong passwords count as failed sign-ins.
+
+- It needs root and a browser with WebCodecs (current Chrome, Edge or Safari) on the
+  `https` address. The picture is Android's own `screenrecord` as H.264, so nothing
+  has to be installed on the phone and a still screen sends almost nothing.
+- One session at a time: opening a new one ends the previous one. It closes after 10
+  minutes without a touch, and pauses 20 seconds after its tab is hidden.
+- A dark screen is turned on, past the swipe screen (a PIN still has to be entered),
+  and turned off again at the end. Meanwhile the "screen was turned on" alert is not
+  sent. The camera recording uses another encoder and is not interrupted.
+- Android types only plain letters this way, so accents are dropped. Apps that forbid
+  screenshots appear black.
+
+The root process (`cloud-server mirror-root`) lives only as long as the picture is
+open. The server passes it a fixed set of commands, never text for a shell.
+
 ## Vaultwarden password vault
 
 Vaultwarden runs from the official ARM64 image inside an unprivileged Termux

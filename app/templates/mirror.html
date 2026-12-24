@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
+    <title>Phone screen · CloudInBuzunar</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=26">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mirror.css') }}?v=1">
+    <script defer src="{{ url_for('static', filename='js/mirror.js') }}?v=1"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
+</head>
+<body class="mirror-page">
+    <header>
+        <a href="/">← Dashboard</a>
+        <p class="page-label">CloudInBuzunar · Remote control</p>
+        <h1>Phone screen</h1>
+    </header>
+
+    <main>
+        <section id="mirror-gate" class="mirror-gate" aria-labelledby="mirror-gate-title">
+            <h2 id="mirror-gate-title">Confirm it is you</h2>
+            <p>
+                From here you control the whole server phone, so your password is asked every time. Nothing is recorded, and the camera recording keeps running.
+            </p>
+            <form id="mirror-form">
+                <label for="mirror-password">Your account password</label>
+                <input id="mirror-password" type="password" autocomplete="current-password" required>
+                <label for="mirror-quality">Picture</label>
+                <select id="mirror-quality">
+                    <option value="high">Sharp</option>
+                    <option value="low">Light, for a slow connection</option>
+                </select>
+                <button id="mirror-open" type="submit">Open the screen</button>
+            </form>
+        </section>
+
+        <p id="mirror-message" class="mirror-message" role="status" hidden></p>
+
+        <section id="mirror-stage" class="mirror-stage" aria-label="Phone screen" hidden>
+            <div id="mirror-device" class="mirror-device">
+                <canvas id="mirror-screen" width="720" height="1600" tabindex="0" aria-label="The phone's screen. Click to touch, type to write."></canvas>
+                <p id="mirror-wait" class="mirror-wait">Waking the phone…</p>
+            </div>
+
+            <div class="mirror-controls">
+                <div class="mirror-keys" role="group" aria-label="Phone buttons">
+                    <button type="button" data-key="recents">Recents</button>
+                    <button type="button" data-key="home">Home</button>
+                    <button type="button" data-key="back">Back</button>
+                    <button type="button" data-key="volume-down">Vol −</button>
+                    <button type="button" data-key="volume-up">Vol +</button>
+                    <button type="button" data-key="power">Power</button>
+                </div>
+
+                <form id="mirror-text-form" class="mirror-text">
+                    <label for="mirror-text">Type on the phone</label>
+                    <div>
+                        <input id="mirror-text" type="text" maxlength="500" autocomplete="off" placeholder="Tap a text field on the phone first">
+                        <button type="submit">Type</button>
+                    </div>
+                </form>
+
+                <p id="mirror-facts" class="mirror-facts"></p>
+
+                <div class="mirror-keys mirror-session">
+                    <button id="mirror-full" type="button">Full screen</button>
+                    <button id="mirror-stop" type="button">Disconnect</button>
+                </div>
+
+                <ul class="mirror-help">
+                    <li>Click is a tap, hold is a long press, drag is a swipe, the wheel scrolls.</li>
+                    <li>With the picture selected, the keyboard types on the phone. Esc is Back.</li>
+                    <li>Letters with marks are typed without them. Apps that forbid screenshots appear black.</li>
+                    <li>It closes by itself after 10 minutes without a touch.</li>
+                </ul>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

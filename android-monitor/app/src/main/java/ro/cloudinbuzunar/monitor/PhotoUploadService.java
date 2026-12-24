@@ -6,6 +6,7 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.net.ConnectivityManager;
 import android.provider.MediaStore;
 
 import java.util.Map;
@@ -80,15 +81,46 @@ public final class PhotoUploadService extends JobService {
         }
     }
 
-    /** Butonul „Urcă acum”: o singură rulare, tot numai pe rețeaua aleasă de utilizator. */
+    /**
+     * Butonul „Urcă acum”: pornește pe loc, fără să aștepte după Android, și răspunde mereu.
+     * Sarcina 4103 duce treaba la capăt dacă aplicația este închisă între timp.
+     */
     static void runNow(Context context) {
-        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        Context application = context.getApplicationContext();
 
-        if (scheduler != null && PhotoUploadStore.enabled(context)) {
+        if (!PhotoUploadStore.enabled(application)) {
+            return;
+        }
+
+        if (PhotoUploadStore.wifiOnly(application) && !unmetered(application)) {
+            PhotoUploadStore.setChecked(
+                application,
+                "Telefonul nu este pe Wi-Fi. Conectează-l sau debifează „Doar pe Wi-Fi”."
+            );
+            return;
+        }
+
+        PhotoUploadStore.setChecked(application, "Se caută poze noi...");
+        JobScheduler scheduler =
+            application.getSystemService(JobScheduler.class);
+
+        if (scheduler != null) {
             scheduler.schedule(
-                job(context, NOW_JOB, network(context)).build()
+                job(application, NOW_JOB, network(application))
+                    .setMinimumLatency(SETTLE_MILLIS)
+                    .build()
             );
         }
+
+        EXECUTOR.execute(
+            () -> PhotoUploader.run(application, new AtomicBoolean(), true)
+        );
+    }
+
+    private static boolean unmetered(Context context) {
+        ConnectivityManager manager =
+            context.getSystemService(ConnectivityManager.class);
+        return manager != null && !manager.isActiveNetworkMetered();
     }
 
     private static int network(Context context) {
@@ -111,7 +143,7 @@ public final class PhotoUploadService extends JobService {
         EXECUTOR.execute(() -> {
             try {
                 if (!stop.get()) {
-                    PhotoUploader.run(this, stop);
+                    PhotoUploader.run(this, stop, false);
                 }
             } finally {
                 running.remove(parameters.getJobId(), stop);

@@ -64,6 +64,10 @@ async fn report(files: Arc<Files>, headers: HeaderMap) -> Response {
         let Some((id, name)) = device(&db, &headers) else {
             return Some(Err(()));
         };
+        // The administrator lit it, from the browser.
+        if crate::mirror::watching() {
+            return Some(Ok(None));
+        }
         let now = Utc::now();
         let key = format!("device:{id}:screen");
         let recent: bool = db

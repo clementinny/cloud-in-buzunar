@@ -99,6 +99,7 @@ const uploadPercent =
     document.querySelector("#upload-percent");
 const uploadMessage =
     document.querySelector("#upload-message");
+const mirrorService = document.querySelector("#mirror-service");
 const systemStatusService = document.querySelector(
     "#system-status-service",
 );
@@ -1259,6 +1260,7 @@ actions.append(deleteButton);
 function showDisconnectedState() {
     currentUser = null;
     systemStatusService.hidden = true;
+    mirrorService.hidden = true;
     webWatchersService.hidden = true;
     messagesService.hidden = true;
     renderUnreadMessages(0);
@@ -1306,6 +1308,7 @@ function showConnectedState(fileCount) {
         fileCount === 1 ? "item" : "items";
 
     systemStatusService.hidden = currentUser.role !== "admin";
+    mirrorService.hidden = currentUser.role !== "admin";
     webWatchersService.hidden = currentUser.role !== "admin";
     messagesService.hidden = false;
     accountApprovalsService.hidden = currentUser.role !== "admin";

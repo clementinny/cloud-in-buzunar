@@ -20,6 +20,7 @@ final class PhotoUploadStore {
     private static final String COUNT = "count";
     private static final String LAST_AT = "last_at";
     private static final String NOTE = "note";
+    private static final String CHECKED = "checked";
     private static final String ADDRESSES = "addresses";
     private static final String FAILED = "failed";
 
@@ -44,6 +45,7 @@ final class PhotoUploadStore {
                     .toString()
             )
             .putString(NOTE, "")
+            .remove(CHECKED)
             .remove(FAILED)
             .apply();
     }
@@ -53,6 +55,7 @@ final class PhotoUploadStore {
             .edit()
             .putBoolean(ENABLED, false)
             .putString(NOTE, "")
+            .remove(CHECKED)
             .apply();
     }
 
@@ -82,6 +85,7 @@ final class PhotoUploadStore {
 
         if (uploaded) {
             editor
+                .remove(CHECKED)
                 .putInt(COUNT, preferences.getInt(COUNT, 0) + 1)
                 .putLong(LAST_AT, System.currentTimeMillis());
         }
@@ -118,6 +122,19 @@ final class PhotoUploadStore {
 
     static void setNote(Context context, String note) {
         preferences(context).edit().putString(NOTE, note).apply();
+    }
+
+    /** Rezultatul ultimei apăsări pe „Urcă acum”; rămâne pe ecran până la următoarea poză urcată. */
+    static String checked(Context context) {
+        return preferences(context).getString(CHECKED, "");
+    }
+
+    static void setChecked(Context context, String result) {
+        preferences(context)
+            .edit()
+            .putString(NOTE, "")
+            .putString(CHECKED, result)
+            .apply();
     }
 
     static void setAddresses(Context context, JSONArray addresses) {

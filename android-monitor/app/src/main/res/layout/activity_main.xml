@@ -307,7 +307,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="Copiază singur în Media pozele făcute cu camera de acum înainte. Pozele vechi, capturile de ecran și clipurile nu se urcă. De pe telefon nu se șterge nimic."
+                android:text="Copiază singur pe server, în pagina Media, pozele făcute cu camera de acum înainte. Pozele vechi, capturile de ecran și clipurile nu se urcă. De pe telefon nu se șterge nimic."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -341,6 +341,16 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:visibility="gone" />
+
+            <Button
+                android:id="@+id/photoOpenButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/button_secondary"
+                android:text="Vezi pozele pe server"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary" />
         </LinearLayout>
 
         <TextView

@@ -32,6 +32,17 @@ public final class PhotoUploadTest {
     }
 
     @Test
+    public void pressingTheButtonAlwaysAnswers() {
+        String found = PhotoUploader.nothingNew("16:52", "24.12, 14:30", true);
+        assertTrue(found.contains("16:52") && found.contains("24.12, 14:30"));
+        assertTrue(found.contains("Serverul răspunde"));
+        assertTrue(
+            PhotoUploader.nothingNew("16:52", "24.12, 14:30", false)
+                .contains("Tailscale")
+        );
+    }
+
+    @Test
     public void damagedSettingsAreNotTrusted() {
         assertNull(PhotoCursor.parse(null));
         assertNull(PhotoCursor.parse(""));
