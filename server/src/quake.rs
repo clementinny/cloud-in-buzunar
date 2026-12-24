@@ -231,7 +231,7 @@ pub async fn admin(files: Arc<Files>, req: Request) -> Result<Response, Request>
         return Ok(error(StatusCode::UNAUTHORIZED, "Authentication required"));
     };
     let (db, id) = (files.db.clone(), session.user_id);
-    let mut response = match blocking(move || find_user(&open(&db, false).ok()?, id)?).await.filter(|u| u.active) {
+    let mut response = match blocking(move || find_user(&*open(&db, false).ok()?, id)?).await.filter(|u| u.active) {
         None => return Ok(error(StatusCode::UNAUTHORIZED, "Authentication required")),
         Some(user) if user.role != "admin" => error(StatusCode::FORBIDDEN, "Administrator access required"),
         Some(_) => match ACTIVE.get().and_then(|quakes| quakes.state.lock().ok()) {

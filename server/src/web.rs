@@ -14,7 +14,7 @@ use axum::{
 };
 use chrono::{DateTime, Duration as Span, SecondsFormat, Utc};
 use hmac::{Hmac, Mac};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, types::ValueRef};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, types::ValueRef};
 use serde_json::{Map, Value, json};
 use sha1::Sha1;
 use std::{
@@ -305,13 +305,7 @@ fn iso(time: DateTime<Utc>) -> String {
 }
 
 fn answer(path: &Path, route: Route, user_id: i64) -> rusqlite::Result<Option<Reply>> {
-    let flags = if route == Route::MonitorStatus {
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-    } else {
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-    };
-    let mut db = Connection::open_with_flags(path, flags)?;
-    db.busy_timeout(Duration::from_secs(3))?;
+    let mut db = crate::db::open(path, route == Route::MonitorStatus, false, Duration::from_secs(3))?;
     let user = db
         .query_row(
             "SELECT id, username, role, is_active FROM users WHERE id = ?1",

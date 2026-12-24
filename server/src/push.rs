@@ -585,7 +585,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     }
     let headers = req.headers().clone();
     let database = files.db.clone();
-    let Some((id, _)) = blocking(move || device(&open(&database, false).ok()?, &headers)).await else {
+    let Some((id, _)) = blocking(move || device(&*open(&database, false).ok()?, &headers)).await else {
         return Ok(error(StatusCode::UNAUTHORIZED, "Monitor device authentication required"));
     };
     let body = match tokio::time::timeout(Duration::from_secs(10), to_bytes(req.into_body(), 8192)).await {

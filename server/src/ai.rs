@@ -238,7 +238,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         return Err(req);
     };
     let (db, user_id) = (files.db.clone(), session.user_id);
-    let Some(user) = blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await.filter(|u| u.active) else {
+    let Some(user) = blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await.filter(|u| u.active) else {
         return Err(req);
     };
     let response = match route {
@@ -246,7 +246,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
             let (db, id) = (files.db.clone(), user.id);
             let result = blocking(move || match route {
                 Route::History => {
-                    let messages = recent(&open(&db, false).ok()?, id, 100)?
+                    let messages = recent(&*open(&db, false).ok()?, id, 100)?
                         .into_iter()
                         .map(|(role, content, created)| json!({"role": role, "content": content, "created_at": created}))
                         .collect::<Vec<_>>();

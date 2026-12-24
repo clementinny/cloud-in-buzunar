@@ -149,7 +149,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     let query = req.uri().query().map(str::to_owned);
     let worker = files.clone();
     let found = blocking(move || {
-        let user = find_user(&open(&worker.db, false).ok()?, session.user_id)?.filter(|u| u.active);
+        let user = find_user(&*open(&worker.db, false).ok()?, session.user_id)?.filter(|u| u.active);
         let Some(user) = user else {
             return Some(Err(error(StatusCode::UNAUTHORIZED, "Authentication required")));
         };

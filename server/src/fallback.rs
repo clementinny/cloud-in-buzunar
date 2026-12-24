@@ -166,7 +166,7 @@ async fn session(files: &Arc<Files>, headers: axum::http::HeaderMap) -> Session 
         return Session::Missing;
     };
     let (db, user_id) = (files.db.clone(), session.user_id);
-    match blocking(move || find_user(&open(&db, false).ok()?, user_id)).await {
+    match blocking(move || find_user(&*open(&db, false).ok()?, user_id)).await {
         Some(Some(user)) if user.active => Session::User(user, session),
         _ => Session::Gone,
     }

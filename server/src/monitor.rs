@@ -134,10 +134,8 @@ fn active_source(db: &Connection) -> rusqlite::Result<Option<Source>> {
     Ok(source)
 }
 
-fn write_db(files: &Files) -> rusqlite::Result<Connection> {
-    let db = open(&files.db, true)?;
-    db.pragma_update(None, "foreign_keys", true)?;
-    Ok(db)
+fn write_db(files: &Files) -> rusqlite::Result<crate::db::Db> {
+    crate::db::open(&files.db, true, true, std::time::Duration::from_secs(5))
 }
 
 /// Valoare text din mulțimea dată; `Some(None)`: altceva comparabil (400 în Python);
@@ -460,7 +458,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         (_, None) => return Err(req),
         (_, Some(session)) => {
             let (db, user_id) = (files.db.clone(), session.user_id);
-            match blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await {
+            match blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await {
                 Some(user) if user.active && user.role == "admin" => Some(user),
                 _ => return Err(req),
             }

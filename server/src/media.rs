@@ -174,7 +174,7 @@ pub(crate) fn requested(db: &Path, query: Option<&str>, current: &User) -> Optio
     let Ok(owner) = crate::multipart::python_int(Some(&owner)) else {
         return Some(Err(error(StatusCode::BAD_REQUEST, "Invalid owner ID")));
     };
-    match find_user(&open(db, false).ok()?, owner)? {
+    match find_user(&*open(db, false).ok()?, owner)? {
         Some(user) => Some(Ok(user)),
         None => Some(Err(error(StatusCode::NOT_FOUND, "User not found"))),
     }
@@ -551,7 +551,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     let query = req.uri().query().map(str::to_owned);
     let (db, user_id, owner_query) = (files.db.clone(), session.user_id, query.clone());
     let owner = blocking(move || {
-        let current = find_user(&open(&db, false).ok()?, user_id)??;
+        let current = find_user(&*open(&db, false).ok()?, user_id)??;
         if !current.active {
             return None;
         }

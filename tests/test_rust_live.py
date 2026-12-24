@@ -176,10 +176,20 @@ class LiveTests(unittest.TestCase):
 
     def test_zz_an_open_page_does_not_delay_stopping(self):
         self.until(self.stream(), "history")
+        # A film paused in the browser: the rest of the answer is never read.
+        film = self.data / "media" / "2" / "paused.mp4"
+        film.parent.mkdir(parents=True, exist_ok=True)
+        with film.open("wb") as file:
+            file.truncate(80_000_000)
+        paused = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        self.addCleanup(paused.close)
+        paused.request("GET", "/api/media/paused.mp4", headers=self.member)
+        response = paused.getresponse()
+        self.assertEqual((response.status, len(response.read(1000))), (200, 1000))
         started = time.time()
         self.server.terminate()
         self.server.wait(timeout=15)
-        self.assertLess(time.time() - started, 8)
+        self.assertLess(time.time() - started, 4)
 
 
 if __name__ == "__main__":

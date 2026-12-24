@@ -500,7 +500,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         return Err(req);
     };
     let (db, user_id) = (files.db.clone(), session.user_id);
-    let user: Option<User> = blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await;
+    let user: Option<User> = blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await;
     if !user.is_some_and(|user| user.active && user.role == "admin") {
         return Err(req);
     }
@@ -591,7 +591,7 @@ async fn create(files: &Files, data: &Path, user_id: i64, payload: &serde_json::
         _ => return bad("Invalid owner ID"),
     };
     let db = files.db.clone();
-    let Some(owner) = blocking(move || find_user(&open(&db, false).ok()?, owner_id)).await? else {
+    let Some(owner) = blocking(move || find_user(&*open(&db, false).ok()?, owner_id)).await? else {
         return bad("User not found");
     };
     let directory = match download_directory(data, owner.id, payload.get("destination")) {
@@ -720,7 +720,7 @@ async fn torrent_reply(files: &Files, data: &Path, _user: i64, spooled: &Path, b
         Err(message) => return bad(&message),
     };
     let db = files.db.clone();
-    let Some(owner) = blocking(move || find_user(&open(&db, false).ok()?, owner_id)).await? else {
+    let Some(owner) = blocking(move || find_user(&*open(&db, false).ok()?, owner_id)).await? else {
         return bad("User not found");
     };
     let destination = fields.get("destination").map(|d| json!(d));

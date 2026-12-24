@@ -597,7 +597,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         return Err(req);
     };
     let (db, user_id) = (files.db.clone(), session.user_id);
-    let user = blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await;
+    let user = blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await;
     if !user.is_some_and(|u| u.active && u.role == "admin") {
         return Err(req);
     }

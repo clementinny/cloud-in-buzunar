@@ -1117,11 +1117,8 @@ pub(crate) async fn ai_healthy() -> bool {
         .unwrap_or(false)
 }
 
-fn open_database(path: &Path) -> rusqlite::Result<Connection> {
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    db.pragma_update(None, "foreign_keys", true)?;
-    Ok(db)
+fn open_database(path: &Path) -> rusqlite::Result<crate::db::Db> {
+    crate::db::open(path, true, true, Duration::from_secs(5))
 }
 
 async fn blocking<T: Send + 'static>(

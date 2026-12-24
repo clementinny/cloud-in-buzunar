@@ -320,7 +320,7 @@ impl Hub {
 /// An active administrator behind this session?
 async fn access(files: &Files, user: i64) -> Result<(), Response> {
     let db = files.db.clone();
-    match blocking(move || find_user(&open(&db, false).ok()?, user)?).await.filter(|u| u.active) {
+    match blocking(move || find_user(&*open(&db, false).ok()?, user)?).await.filter(|u| u.active) {
         None => Err(error(StatusCode::UNAUTHORIZED, "Authentication required")),
         Some(user) if user.role != "admin" => Err(error(StatusCode::FORBIDDEN, "Administrator access required")),
         Some(_) => Ok(()),

@@ -150,19 +150,24 @@ Comparing two implementations line by line surfaces things that neither shows on
 | Password verification (scrypt) | 175 ms | 135 ms |
 | Log folder | 175 MB | 39 MB |
 
-Under load (24 December 2026, on the phone: eight clients without pause, six seconds per run, one
+Under load (24 December 2026, on the phone: eight clients without pause, five seconds per run, one
 run each, server on the six low-power cores, load generator on the two fast ones; Python as in
 production, one Gunicorn worker with four threads):
 
-| Request | Python | Rust | Median answer |
+| Request | Python | Rust, first version | Rust, connections kept |
 |---|---|---|---|
-| `GET /api/auth/me` | 77 / s | 299 / s | 101 → 25 ms |
-| `GET /api/files` | 35 / s | 327 / s | 232 → 23 ms |
-| `GET /api/system/alerts` | 38 / s | 276 / s | 210 → 27 ms |
-| Memory while answering | 68 MB | 11 MB | |
+| `GET /api/auth/me` | 76 / s | 307 / s | 1,955 / s |
+| `GET /api/files` | 41 / s | 327 / s | 1,395 / s |
+| `GET /api/system/alerts` | 45 / s | 269 / s | 1,192 / s |
+| Median answer | 104–200 ms | 23–28 ms | 3–6 ms |
+| CPU per request | 16–36 ms | 5.5–6.6 ms | 0.7–1.6 ms |
+| Memory while answering | 68 MB | 10–11 MB | 9–11 MB |
 
-Rust still spends 5 to 7 ms of CPU per request here. Every request opens its own SQLite
-connection, so that is the next thing to look at.
+The middle column was the surprise. A faster language had made the code around the database fast,
+but every request still opened its own SQLite connection, and parsing the schema cost 3.7 ms
+against 0.1 ms for the query itself. Connections are now kept between requests. The delicate part
+is a restored backup: a kept connection must not answer from the old data, so it is dropped when
+the file was replaced and forgets its cached pages when the file changed while it was idle.
 
 No user was logged out, no data format changed and the companion Android app needed no
 update for the backend switch.
