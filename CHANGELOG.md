@@ -1,6 +1,39 @@
 # Changelog
 +All notable changes to CloudInBuzunar are documented here.
 
+## [1.0.17] - 2026-12-24
+
+The server is now written in Rust, and Python no longer runs in production.
+
+### Added
+
+- Rust server and background agent, checked against the original with 659 differential
+  scenarios
+- One-command installation on a new phone, without Python and without root
+- Photos by day, albums, a full-screen viewer and expiring album links
+- One search over files, photos, messages, AI chats and what was said on the recordings
+- A whole day on one bar, with recordings, voices, alerts and photos
+- Questions about the server, answered from exact data and told by the local model
+- The phone's screen in the browser, with touch and typing
+- Network drive for Windows, with one key for each computer
+- Human voice detection and transcription on the phone itself
+- Encrypted push notifications without the VPN, pictures of whoever touches the phone,
+  earthquake alerts and a honeypot
+- Encrypted one-file move kit that rebuilds the server on another phone
+- Automatic upload of new camera photos from the Android app
+- Account management from the terminal (`cloud-server user`)
+
+### Changed
+
+- The web interface is in English, with live numbers and a new design
+- Visitors without an account see only a sign-in page
+
+### Notes
+
+- The Android app is still in Romanian.
+- The APK is signed with a different key than 1.0.11: uninstall the old app first, then
+  pair it again.
+
 ## [1.0.11] - 2026-09-14
 
 First public stable milestone of the complete phone-server stack.
@@ -33,4 +66,5 @@ First public stable milestone of the complete phone-server stack.
 - Administrative services should remain behind HTTPS and a trusted LAN or
   private VPN.
 
+[1.0.17]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.17
 [1.0.11]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.11

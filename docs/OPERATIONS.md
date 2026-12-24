@@ -262,7 +262,11 @@ The GitHub Actions workflow **Build Android monitor APK** builds a debug APK
 whenever `android-monitor/` changes. The newest development build is published
 as a rolling GitHub Release and can be downloaded without signing in:
 
-[Download CloudInBuzunar Monitor for Android](https://github.com/clementinny/cloud-in-buzunar/releases/download/android-monitor-latest/cloud-in-buzunar-monitor.apk)
+[Download CloudInBuzunar Monitor for Android](https://github.com/clementinny/cloud-in-buzunar/releases/latest)
+
+The rolling build named *CloudInBuzunar Monitor Android* is made by GitHub Actions and
+signed with another key, so Android does not install one over the other. Choose one and
+stay with it.
 
 After installation:
 
