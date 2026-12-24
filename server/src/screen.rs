@@ -152,7 +152,7 @@ async fn photo(files: Arc<Files>, req: Request, event: i64) -> Response {
     };
     let (worker, user_id) = (files.clone(), session.user_id);
     let found = blocking(move || {
-        let user = find_user(&open(&worker.db, false).ok()?, user_id)?.filter(|u| u.active)?;
+        let user = find_user(&*open(&worker.db, false).ok()?, user_id)?.filter(|u| u.active)?;
         let admin = user.role == "admin";
         Some((admin, admin.then(|| std::fs::read(folder(&worker).join(format!("{event}.jpg"))).ok()).flatten()))
     })

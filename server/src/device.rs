@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -116,9 +116,7 @@ pub async fn handle(s: Server, req: Request, action: Action) -> Response {
     };
     let result = tokio::task::spawn_blocking(move || -> Result<Reply> {
         let _slot = slot;
-        let mut db = Connection::open_with_flags(s.db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        db.busy_timeout(Duration::from_secs(3))?;
-        db.pragma_update(None, "foreign_keys", true)?;
+        let mut db = crate::db::open(&s.db, true, true, Duration::from_secs(3))?;
         // One short transaction per poll. Check revocation and ownership on every call.
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let reply = execute(&tx, &hash, action, &query, &body)?;

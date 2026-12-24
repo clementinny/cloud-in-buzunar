@@ -10,7 +10,7 @@
 //! înainte de orice scriere: segmente `.`/`..`/goale, cale în afara seifului, fișier
 //! lipsă, antete condiționale (`If-*`), `Range` complicat sau nesatisfiabil, nume ne-UTF-8.
 
-use crate::{mime_table, status::python_iso, web::Web};
+use crate::{db::Db, mime_table, status::python_iso, web::Web};
 use axum::{
     Json,
     body::Body,
@@ -19,7 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -629,11 +629,8 @@ fn parse(path: &str, query: Option<&str>) -> Option<Route> {
     (!token.contains('/')).then_some(Route::Share(token))
 }
 
-pub(crate) fn open(path: &Path, write: bool) -> rusqlite::Result<Connection> {
-    let flags = if write { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
-    let db = Connection::open_with_flags(path, flags)?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    Ok(db)
+pub(crate) fn open(path: &Path, write: bool) -> rusqlite::Result<Db> {
+    crate::db::open(path, write, false, Duration::from_secs(5))
 }
 
 pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
@@ -771,7 +768,7 @@ async fn answer(files: &Arc<Files>, route: Route, headers: &HeaderMap, user: Use
             let (db, uploads) = (files.db.clone(), files.uploads.clone());
             blocking(move || {
                 let target = match owner {
-                    Some(id) => match find_user(&open(&db, false).ok()?, id)? {
+                    Some(id) => match find_user(&*open(&db, false).ok()?, id)? {
                         Some(found) => found,
                         None => return Some(error(StatusCode::NOT_FOUND, "User not found")),
                     },
@@ -799,7 +796,7 @@ async fn answer(files: &Arc<Files>, route: Route, headers: &HeaderMap, user: Use
             let target_id = match owner {
                 Some(id) => {
                     let db = files.db.clone();
-                    match blocking(move || find_user(&open(&db, false).ok()?, id)).await? {
+                    match blocking(move || find_user(&*open(&db, false).ok()?, id)).await? {
                         Some(found) => found.id,
                         None => return Some(error(StatusCode::NOT_FOUND, "User not found")),
                     }
@@ -905,7 +902,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
                 return Err(req);
             };
             let (db, user_id) = (files.db.clone(), session.user_id);
-            match blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await {
+            match blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await {
                 Some(user) if user.active => answer(&files, route, req.headers(), user).await,
                 _ => None,
             }
@@ -1056,7 +1053,7 @@ async fn vault(files: &Arc<Files>, owner: Option<i64>, user: &User) -> Option<Re
         Some(_) if user.role != "admin" => return None,
         Some(id) => {
             let db = files.db.clone();
-            match blocking(move || find_user(&open(&db, false).ok()?, id)).await? {
+            match blocking(move || find_user(&*open(&db, false).ok()?, id)).await? {
                 Some(found) => found.id,
                 None => return Some(Err(error(StatusCode::NOT_FOUND, "User not found"))),
             }
@@ -1222,7 +1219,7 @@ async fn create_share(files: &Arc<Files>, headers: &HeaderMap, body: &[u8], user
         }
     };
     let db = files.db.clone();
-    if blocking(move || find_user(&open(&db, false).ok()?, owner_id)).await?.is_none() {
+    if blocking(move || find_user(&*open(&db, false).ok()?, owner_id)).await?.is_none() {
         return Some(error(StatusCode::NOT_FOUND, "User not found"));
     }
     // `resolve_shared_file(owner, path)`.
@@ -1312,7 +1309,7 @@ async fn handle_write(files: Arc<Files>, req: Request) -> Result<Response, Reque
     };
     let (parts, body) = crate::auth::buffer(req).await?;
     let (db, user_id) = (files.db.clone(), session.user_id);
-    let user = match blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await {
+    let user = match blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await {
         Some(user) if user.active => user,
         _ => return Err(Request::from_parts(parts, Body::from(body))),
     };
@@ -1581,7 +1578,7 @@ async fn upload(files: Arc<Files>, req: Request, owner: Option<i64>) -> Result<R
         _ => return Err(req),
     };
     let (db, user_id) = (files.db.clone(), session.user_id);
-    let user = match blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await {
+    let user = match blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await {
         Some(user) if user.active => user,
         _ => return Err(req),
     };

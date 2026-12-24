@@ -5,6 +5,7 @@ mod ai_runtime;
 mod auth;
 mod backup;
 mod dav;
+mod db;
 mod db_init;
 mod device;
 mod downloads;
@@ -90,7 +91,7 @@ async fn signed_in(s: &Server, headers: &HeaderMap) -> bool {
         return false;
     };
     let db = s.db.clone();
-    files::blocking(move || files::find_user(&files::open(&db, false).ok()?, session.user_id)?)
+    files::blocking(move || files::find_user(&*files::open(&db, false).ok()?, session.user_id)?)
         .await
         .is_some_and(|user| user.active)
 }

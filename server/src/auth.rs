@@ -16,7 +16,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Duration as Span, SecondsFormat, Utc};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -209,11 +209,8 @@ pub(crate) fn json_object(headers: &HeaderMap, body: &[u8]) -> Option<serde_json
     }
 }
 
-fn open(path: &Path) -> rusqlite::Result<Connection> {
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    db.pragma_update(None, "foreign_keys", true)?;
-    Ok(db)
+fn open(path: &Path) -> rusqlite::Result<crate::db::Db> {
+    crate::db::open(path, true, true, Duration::from_secs(5))
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {

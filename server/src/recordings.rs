@@ -486,8 +486,7 @@ fn control(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
     }) else {
         return bad("Invalid camera selection");
     };
-    let mut db = open(&files.db, true).ok()?;
-    db.pragma_update(None, "foreign_keys", true).ok()?;
+    let mut db = crate::db::open(&files.db, true, true, Duration::from_secs(5)).ok()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).ok()?;
     let cutoff = isoformat(Utc::now() - Span::seconds(30));
     tx.execute("DELETE FROM monitor_sources WHERE last_seen_at < ?1", [&cutoff]).ok()?;
@@ -767,7 +766,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     let user: Option<User> = match &session {
         Some(session) => {
             let (db, user_id) = (files.db.clone(), session.user_id);
-            match blocking(move || find_user(&open(&db, false).ok()?, user_id)).await {
+            match blocking(move || find_user(&*open(&db, false).ok()?, user_id)).await {
                 Some(Some(user)) if user.active => Some(user),
                 // Utilizator șters sau dezactivat: Python golește sesiunea.
                 _ => return Err(req),

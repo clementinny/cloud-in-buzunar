@@ -117,7 +117,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         return Err(req);
     };
     let (db, user_id) = (files.db.clone(), session.user_id);
-    let admin = blocking(move || find_user(&open(&db, false).ok()?, user_id)?).await;
+    let admin = blocking(move || find_user(&*open(&db, false).ok()?, user_id)?).await;
     if !admin.is_some_and(|user| user.active && user.role == "admin") {
         return Err(req);
     }
@@ -202,7 +202,7 @@ async fn validate(payload: &serde_json::Map<String, Value>) -> Option<Result<Val
 async fn save(database: &Path, watcher: Option<i64>, payload: &serde_json::Map<String, Value>) -> Option<Response> {
     if let Some(watcher) = watcher {
         let path = database.to_path_buf();
-        if blocking(move || find(&open(&path, false).ok()?, watcher)).await?.is_none() {
+        if blocking(move || find(&*open(&path, false).ok()?, watcher)).await?.is_none() {
             return Some(error(StatusCode::NOT_FOUND, "The watcher does not exist."));
         }
     }
@@ -369,7 +369,7 @@ async fn check_reply(database: &Path, watcher: i64) -> Option<Response> {
         return Some(error(StatusCode::NOT_FOUND, "The watcher does not exist."));
     };
     let path = database.to_path_buf();
-    let body = blocking(move || find(&open(&path, false).ok()?, watcher)).await?;
+    let body = blocking(move || find(&*open(&path, false).ok()?, watcher)).await?;
     result.as_object_mut()?.insert("watcher".into(), body.unwrap_or(Value::Null));
     Some(Json(result).into_response())
 }
