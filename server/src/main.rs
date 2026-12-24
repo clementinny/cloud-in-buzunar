@@ -425,6 +425,9 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
     legacy(&s, req).await
 }
 
+/// Below the two seconds that `restart_rust` in cloud-services.sh waits before starting again.
+const STOP_WITHIN: Duration = Duration::from_millis(1500);
+
 const PAGES: [(&str, &str, &str); 7] = [
     ("/", "dashboard", "index"),
     ("/ai", "ai.ai_page", "ai"),
@@ -591,11 +594,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         listener.local_addr()?
     );
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    axum::serve(listener, app.fallback(dispatch).with_state(server))
-        .with_graceful_shutdown(async move {
-            term.recv().await;
-            live::close();
-        })
-        .await?;
+    let stopping = Arc::new(tokio::sync::Notify::new());
+    let stop = stopping.clone();
+    let serving = axum::serve(listener, app.fallback(dispatch).with_state(server)).with_graceful_shutdown(async move {
+        term.recv().await;
+        live::close();
+        stop.notify_one();
+    });
+    // Requests in progress may finish, but not for ever: a paused video keeps its connection open,
+    // and until this process ends its agent and decoys run next to those of the new one.
+    tokio::select! {
+        ended = serving => ended?,
+        _ = async {
+            stopping.notified().await;
+            tokio::time::sleep(STOP_WITHIN).await;
+        } => {}
+    }
     Ok(())
 }
