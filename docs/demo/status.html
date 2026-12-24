@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+    <meta name="theme-color" content="#0f172a">
+
+    <title>Service status · CloudInBuzunar</title>
+
+    <link
+        rel="stylesheet"
+        href="static/css/app.css?v=status-2"
+    >
+    <link
+        rel="stylesheet"
+        href="static/css/status.css?v=9"
+    >
+
+    <script defer src="static/js/live.js?v=1"></script>
+    <script
+        defer
+        src="static/js/status.js?v=10"
+    ></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <link rel="stylesheet" href="static/css/live.css?v=1">
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+
+<body class="status-page">
+    <header class="status-header">
+        <a class="status-back-link" href="index.html">
+            ← Dashboard
+        </a>
+
+        <p class="status-label">CloudInBuzunar · System</p>
+        <h1>Service status</h1>
+        <p>
+            Health of the server and its local integrations, live.
+        </p>
+    </header>
+
+    <nav class="status-tabs" role="tablist" aria-label="Status sections">
+        <button type="button" role="tab" data-show="overview" aria-selected="true">Overview</button>
+        <button type="button" role="tab" data-show="processes" aria-selected="false">Processes</button>
+        <button type="button" role="tab" data-show="power" aria-selected="false">Power</button>
+        <button type="button" role="tab" data-show="alerts" aria-selected="false">Alerts<span id="alerts-tab-count" class="tab-count" hidden></span></button>
+        <button type="button" role="tab" data-show="security" aria-selected="false">Security</button>
+        <button type="button" role="tab" data-show="backups" aria-selected="false">Backups</button>
+    </nav>
+
+    <main class="status-main">
+        <section class="status-overview" aria-live="polite">
+            <div class="status-overview-copy">
+                <span id="overall-indicator" class="status-indicator"></span>
+                <div>
+                    <h2 id="overall-title">Checking the system...</h2>
+                    <p id="overall-summary">
+                        The first check can take a few seconds.
+                    </p>
+                </div>
+            </div>
+
+            <div class="status-overview-actions">
+                <p>Up <span data-live="uptime">—</span></p>
+                <span data-live-state="connecting">Connecting…</span>
+                <p id="last-updated" hidden>—</p>
+                <button id="refresh-status-button" type="button">
+                    Refresh
+                </button>
+            </div>
+        </section>
+
+        <p id="status-error" class="status-error" role="alert" hidden></p>
+
+        <section class="live-deck" data-tab="overview" data-live-panel aria-labelledby="live-title" hidden>
+            <h2 id="live-title">Vitals</h2>
+            <article class="live-tile is-wide" data-level="cpu">
+                <h3>Processor</h3>
+                <div class="live-split">
+                    <p class="live-value" data-live="cpu">—</p>
+                    <div class="live-cores" data-cores aria-hidden="true"></div>
+                </div>
+                <svg data-spark="cpu" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <p class="live-detail" data-live="cpuDetail">—</p>
+            </article>
+            <article class="live-tile" data-level="ram">
+                <h3>Memory</h3>
+                <p class="live-value" data-live="ram">—</p>
+                <svg data-spark="ram" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <p class="live-detail" data-live="ramDetail">—</p>
+            </article>
+            <article class="live-tile" data-level="heat">
+                <h3>Temperature</h3>
+                <p class="live-value" data-live="heat">—</p>
+                <svg data-spark="heat" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <p class="live-detail" data-live="heatDetail">—</p>
+            </article>
+            <article class="live-tile is-wide">
+                <h3>Network</h3>
+                <dl class="live-rates">
+                    <div><dt>↓ Received</dt><dd data-live="down">—</dd></div>
+                    <div><dt>↑ Sent</dt><dd data-live="up">—</dd></div>
+                </dl>
+                <svg data-spark="net" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+            </article>
+            <article class="live-tile" data-level="battery">
+                <h3>Battery</h3>
+                <p class="live-value" data-live="battery">—</p>
+                <div class="live-meter" data-meter="battery"></div>
+                <p class="live-detail" data-live="batteryDetail">—</p>
+            </article>
+            <article class="live-tile" data-level="disk">
+                <h3>Storage</h3>
+                <p class="live-value" data-live="disk">—</p>
+                <div class="live-meter" data-meter="disk"></div>
+                <p class="live-detail" data-live="diskDetail">—</p>
+            </article>
+        </section>
+
+        <section
+            id="service-grid"
+            data-tab="overview"
+            class="service-grid"
+            aria-label="Server services"
+        >
+            <article class="service-card is-loading">
+                <div class="service-card-heading">
+                    <h2>Loading...</h2>
+                    <span class="service-badge">Check</span>
+                </div>
+                <p>Waiting for the server results.</p>
+            </article>
+        </section>
+
+        <section class="status-legend" data-tab="overview">
+            <h2>How to read this</h2>
+            <div>
+                <span><i class="legend-dot is-healthy"></i>Working</span>
+                <span><i class="legend-dot is-warning"></i>Needs attention</span>
+                <span><i class="legend-dot is-idle"></i>Stopped on purpose</span>
+                <span><i class="legend-dot is-offline"></i>Unavailable</span>
+            </div>
+            <p>
+                The dedicated buttons control AI, aria2 and Transmission manually. If the thermal guardian is active, it can automatically suspend only the selected heavy services and restart them after cooling down. Restoring runs only after explicit confirmation by the administrator.
+            </p>
+        </section>
+
+        <section class="resource-monitor-panel" data-tab="processes">
+            <div class="resource-monitor-heading">
+                <div>
+                    <p class="status-section-label">Task Manager</p>
+                    <h2>Processes</h2>
+                    <p>
+                        See which processes use the phone, then stop only the managed services.
+                    </p>
+                </div>
+
+                <div class="resource-monitor-actions">
+                    <label for="process-sort">Sort processes</label>
+                    <select id="process-sort">
+                        <option value="cpu">CPU descending</option>
+                        <option value="ram">RAM descending</option>
+                        <option value="name">Name</option>
+                    </select>
+                    <button id="refresh-resources-button" type="button">
+                        Update
+                    </button>
+                </div>
+            </div>
+
+            <p id="resource-error" class="status-error" role="alert" hidden></p>
+
+            <div>
+                <h3 class="resource-subtitle">Controllable services</h3>
+                <div id="managed-service-list" class="managed-service-list"></div>
+            </div>
+
+            <div class="process-heading">
+                <div>
+                    <h3>Termux processes</h3>
+                    <p id="process-note">
+                        Only the processes Android allows Termux to inspect are shown.
+                    </p>
+                </div>
+                <p id="resource-updated">—</p>
+            </div>
+
+            <div class="process-table-wrapper">
+                <table class="process-table">
+                    <thead>
+                        <tr>
+                            <th>Process</th>
+                            <th>PID</th>
+                            <th>CPU</th>
+                            <th>RAM</th>
+                            <th>Memory</th>
+                            <th>Uptime</th>
+                        </tr>
+                    </thead>
+                    <tbody id="process-list"></tbody>
+                </table>
+            </div>
+
+            <p id="process-list-empty" class="backup-list-empty" hidden>
+                Android exposed no processes to Termux.
+            </p>
+
+            <div class="process-heading android-process-heading">
+                <div>
+                    <h3>Android processes (root)</h3>
+                    <p id="android-process-note">
+                        Checking root access and activity across the whole phone.
+                    </p>
+                </div>
+            </div>
+
+            <div class="process-table-wrapper">
+                <table class="process-table android-process-table">
+                    <thead>
+                        <tr>
+                            <th>Process</th>
+                            <th>PID</th>
+                            <th>CPU Android</th>
+                        </tr>
+                    </thead>
+                    <tbody id="android-process-list"></tbody>
+                </table>
+            </div>
+
+            <p
+                id="android-process-list-empty"
+                class="backup-list-empty"
+                hidden
+            >
+                The full list requires root permission for Termux.
+            </p>
+        </section>
+
+        <section class="power-panel" data-tab="power">
+            <div class="power-panel-heading">
+                <div>
+                    <p class="status-section-label">Root Power Center</p>
+                    <h2>Thermal and battery protection</h2>
+                    <p>
+                        The guardian runs through the watchdog even when this page is closed and keeps seven days of history.
+                    </p>
+                </div>
+                <div class="guardian-state">
+                    <span id="guardian-indicator"></span>
+                    <div>
+                        <strong id="guardian-title">Checking...</strong>
+                        <small id="guardian-detail">Waiting for the first reading.</small>
+                    </div>
+                </div>
+                <button
+                    id="refresh-power-button"
+                    class="secondary-button"
+                    type="button"
+                >
+                    Refresh temperatures
+                </button>
+            </div>
+
+            <p id="power-error" class="status-error" role="alert" hidden></p>
+            <div id="battery-metrics" class="battery-metrics"></div>
+
+            <div class="power-controls-grid">
+                <form id="thermal-policy-form" class="power-control-card">
+                    <h3>Automatic protection</h3>
+                    <label class="toggle-row">
+                        <input id="thermal-enabled" type="checkbox">
+                        <span>Thermal guardian enabled</span>
+                    </label>
+                    <div class="threshold-grid">
+                        <label>Warning °C<input id="warning-temperature" type="number" min="30" max="55" step="0.5"></label>
+                        <label>Critical °C<input id="critical-temperature" type="number" min="30" max="55" step="0.5"></label>
+                        <label>Recovery °C<input id="recovery-temperature" type="number" min="30" max="55" step="0.5"></label>
+                    </div>
+                    <label class="toggle-row"><input id="thermal-stop-ai" type="checkbox"><span>Stop AI when hot</span></label>
+                    <label class="toggle-row"><input id="thermal-stop-transmission" type="checkbox"><span>Stop Transmission when hot</span></label>
+                    <label class="toggle-row"><input id="thermal-stop-aria2" type="checkbox"><span>Stop aria2 only at the critical level</span></label>
+                    <button type="submit">Save protection</button>
+                </form>
+
+                <div class="power-control-card">
+                    <h3>Server charging mode</h3>
+                    <p id="charge-limit-note">Checking the support offered by the kernel.</p>
+                    <label for="charge-limit-select">Charge limit</label>
+                    <select id="charge-limit-select" disabled>
+                        <option value="80">80% · longest lifespan</option>
+                        <option value="85">85% · recommended for a server</option>
+                        <option value="100">100% · no limit</option>
+                    </select>
+                    <button id="apply-charge-limit" type="button" disabled>Apply limit</button>
+                    <p class="control-warning">
+                        Only the confirmed driver node is written, and the guardian reapplies the value after a restart.
+                    </p>
+                </div>
+            </div>
+
+            <details class="thermal-sensors-card">
+                <summary>Detected thermal sensors</summary>
+                <div id="thermal-sensors"></div>
+            </details>
+
+            <div class="history-heading">
+                <div><h3>Temperature and usage history</h3><p>One measurement per minute, kept for seven days.</p></div>
+                <select id="history-hours" aria-label="History interval">
+                    <option value="6">Last 6 hours</option>
+                    <option value="24" selected>Last 24 hours</option>
+                    <option value="48">Last 48 hours</option>
+                    <option value="168">Last 7 days</option>
+                </select>
+            </div>
+
+            <div class="history-grid">
+                <article class="history-chart-card">
+                    <h4>CPU and GPU</h4>
+                    <div class="chart-legend"><span class="is-cpu">CPU</span><span class="is-gpu">GPU</span></div>
+                    <svg id="usage-history-chart" viewBox="0 0 1000 240" role="img" aria-label="CPU and GPU history"></svg>
+                </article>
+                <article class="history-chart-card">
+                    <h4>Temperatures</h4>
+                    <div class="chart-legend"><span class="is-battery">Battery</span><span class="is-cpu-temp">CPU</span><span class="is-gpu-temp">GPU</span></div>
+                    <svg id="temperature-history-chart" viewBox="0 0 1000 240" role="img" aria-label="Temperature history"></svg>
+                </article>
+            </div>
+            <p id="history-empty" class="backup-list-empty" hidden>
+                History appears after the guardian’s first check.
+            </p>
+        </section>
+
+        <section class="alerts-panel" data-tab="alerts">
+            <div class="alerts-heading">
+                <div>
+                    <p class="status-section-label">Reliability Center</p>
+                    <h2>Alerts and notifications</h2>
+                    <p>
+                        Detects each problem once, then repeats the alert only after the chosen pause.
+                    </p>
+                </div>
+                <div class="alerts-actions">
+                    <button id="check-alerts-button" type="button">
+                        Check now
+                    </button>
+                    <button id="test-alert-button" type="button">
+                        Send test
+                    </button>
+                </div>
+            </div>
+
+            <p id="alerts-message" role="status" hidden></p>
+
+            <form id="alert-settings-form" class="alert-settings-form">
+                <label class="toggle-row alert-master-toggle">
+                    <input id="alerts-enabled" type="checkbox">
+                    <span>Automatic alerts enabled</span>
+                </label>
+
+                <div class="alert-toggle-grid">
+                    <label class="toggle-row"><input id="alert-server" type="checkbox"><span>Server and database</span></label>
+                    <label class="toggle-row"><input id="alert-charger" type="checkbox"><span>Charger disconnected</span></label>
+                    <label class="toggle-row"><input id="alert-battery" type="checkbox"><span>Low battery</span></label>
+                    <label class="toggle-row"><input id="alert-thermal" type="checkbox"><span>High temperature</span></label>
+                    <label class="toggle-row"><input id="alert-storage" type="checkbox"><span>Storage almost full</span></label>
+                    <label class="toggle-row"><input id="alert-services" type="checkbox"><span>Managed services</span></label>
+                </div>
+
+                <div class="alert-threshold-grid">
+                    <label>
+                        Battery below
+                        <span><input id="alert-battery-threshold" type="number" min="5" max="80" step="1"> %</span>
+                    </label>
+                    <label>
+                        Storage above
+                        <span><input id="alert-storage-threshold" type="number" min="50" max="99" step="1"> %</span>
+                    </label>
+                    <label>
+                        Temperature above
+                        <span><input id="alert-thermal-threshold" type="number" min="30" max="60" step="0.5"> °C</span>
+                    </label>
+                    <label>
+                        Repeat after
+                        <select id="alert-cooldown">
+                            <option value="15">15 minutes</option>
+                            <option value="30">30 minutes</option>
+                            <option value="60">1 hour</option>
+                            <option value="180">3 hours</option>
+                            <option value="360">6 hours</option>
+                            <option value="1440">24 hours</option>
+                        </select>
+                    </label>
+                </div>
+
+                <button type="submit">Save alerts</button>
+            </form>
+
+            <div>
+                <div class="alert-list-heading">
+                    <h3>Active alerts</h3>
+                    <span id="active-alert-count">—</span>
+                </div>
+                <div id="active-alert-list" class="alert-list"></div>
+                <p id="active-alert-empty" class="backup-list-empty" hidden>
+                    There are no active problems.
+                </p>
+            </div>
+
+            <details class="alert-history-card" open>
+                <summary>Alert history</summary>
+                <div id="alert-history-list" class="alert-list"></div>
+                <p id="alert-history-empty" class="backup-list-empty" hidden>
+                    No alerts have been recorded yet.
+                </p>
+            </details>
+        </section>
+
+        <section id="honeypot-panel" data-tab="security" class="honeypot-panel" aria-labelledby="honeypot-title" hidden>
+            <p class="honeypot-eyebrow">Intrusion tripwire</p>
+            <h2 id="honeypot-title">Honeypot</h2>
+            <p>
+                Decoy pages, fake credentials and fake SSH/Telnet services that no real
+                user has a reason to touch. Any visit is recorded and raises an alert.
+            </p>
+            <div class="honeypot-numbers">
+                <p><strong id="honeypot-day">—</strong> hits in 24 hours</p>
+                <p><strong id="honeypot-week">—</strong> hits in 7 days</p>
+                <p><strong id="honeypot-addresses">—</strong> addresses in 7 days</p>
+            </div>
+            <p id="honeypot-sources" class="backup-metadata"></p>
+            <details class="alert-history-card">
+                <summary>Latest events</summary>
+                <div id="honeypot-events" class="alert-list"></div>
+            </details>
+        </section>
+
+        <section id="quake-panel" data-tab="security" class="honeypot-panel" aria-labelledby="quake-title" hidden>
+            <p class="honeypot-eyebrow">Seismic feed</p>
+            <h2 id="quake-title">Earthquakes</h2>
+            <p>
+                Romania and its surroundings, magnitude 3 and above, from the public
+                EMSC (seismicportal.eu)
+                catalogue. Alerts start at magnitude <span id="quake-limit">4</span>. The data arrives minutes
+                after the shaking: this is not an early warning.
+            </p>
+            <div class="honeypot-numbers">
+                <p><strong id="quake-count">—</strong> in 7 days</p>
+                <p><strong id="quake-strongest">—</strong> strongest</p>
+                <p><strong id="quake-updated">—</strong> last check</p>
+            </div>
+            <details class="alert-history-card">
+                <summary>Latest earthquakes</summary>
+                <div id="quake-events" class="alert-list"></div>
+            </details>
+        </section>
+
+        <section class="backup-restore-panel" data-tab="backups">
+            <div class="backup-restore-heading">
+                <div>
+                    <p class="status-section-label">Recovery</p>
+                    <h2>Backups and restore</h2>
+                    <p>
+                        Verify the integrity of an archive or restore the database, the vaults and the message key.
+                    </p>
+                </div>
+                <button id="refresh-backups-button" type="button">
+                    Refresh list
+                </button>
+            </div>
+
+            <div class="migration-export-panel">
+                <div>
+                    <h3>Move to another phone</h3>
+                    <p>
+                        Create a verified portable archive, then download it together with its SHA-256 checksum.
+                    </p>
+                </div>
+                <div class="migration-options">
+                    <label><input id="migration-include-media" type="checkbox"> Media</label>
+                    <label><input id="migration-include-recordings" type="checkbox"> Recordings</label>
+                    <label><input id="migration-include-models" type="checkbox"> AI models</label>
+                    <button id="create-migration-button" type="button">
+                        Create archive
+                    </button>
+                </div>
+                <p class="migration-size-warning">
+                    Vaults and configuration are included automatically. AI models can add several GB to the archive.
+                </p>
+                <div class="migration-import-panel">
+                    <div>
+                        <h4>Import on the new phone</h4>
+                        <p>
+                            Upload the archive downloaded from the old phone. It is fully verified before it can be restored.
+                        </p>
+                    </div>
+                    <label class="migration-file-field">
+                        <span>.tar.gz archive</span>
+                        <input
+                            id="migration-import-file"
+                            type="file"
+                            accept=".gz,application/gzip"
+                        >
+                    </label>
+                    <label class="migration-checksum-field">
+                        <span>SHA-256 (optional, recommended)</span>
+                        <input
+                            id="migration-import-sha256"
+                            type="text"
+                            inputmode="text"
+                            maxlength="512"
+                            autocomplete="off"
+                            spellcheck="false"
+                            placeholder="The hash or the line from the .sha256 file"
+                        >
+                    </label>
+                    <button id="upload-migration-button" type="button">
+                        Upload and verify
+                    </button>
+                </div>
+                <div id="migration-restore-panel" class="migration-restore-panel" hidden>
+                    <div>
+                        <h4>Confirm restoring</h4>
+                        <p>
+                            Type exactly <strong id="migration-restore-name"></strong>. The current data will be archived automatically before the import.
+                        </p>
+                    </div>
+                    <input
+                        id="migration-restore-confirmation"
+                        type="text"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Exact archive confirmation"
+                    >
+                    <button id="restore-migration-button" type="button">
+                        Restore on this phone
+                    </button>
+                </div>
+                <p id="migration-action-status" role="status" hidden></p>
+                <div id="migration-list" class="backup-list" aria-live="polite"></div>
+                <p id="migration-list-empty" class="backup-list-empty" hidden>
+                    There are no portable archives yet.
+                </p>
+            </div>
+
+            <div class="restore-warning">
+                <strong>Restoring replaces the current data.</strong>
+                <span>
+                    A safety backup is created automatically before the operation. Typing the exact name is required.
+                </span>
+            </div>
+
+            <p id="backup-action-status" role="status" hidden></p>
+
+            <div
+                id="backup-list"
+                class="backup-list"
+                aria-live="polite"
+            ></div>
+
+            <p id="backup-list-empty" class="backup-list-empty" hidden>
+                There are no local backups yet.
+            </p>
+        </section>
+    </main>
+</body>
+</html>

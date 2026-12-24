@@ -35,6 +35,9 @@ read sensors.
 - **Correctness for the dangerous parts.** Password hashing, session signing, file-path
   resolution, archive extraction and backup restore are where bugs hurt the most. Rust's types
   and explicit error handling force every failure path to be written down.
+- **A language to grow with.** I wanted to invest in something with a long future. Rust is already
+  used in the Linux kernel, Android and Windows for new low-level code, and what I learned here
+  carries over.
 - **Async I/O fits the workload.** The server mostly waits on files, SQLite and local services
   (aria2, Transmission, llama.cpp), which Tokio handles in one lightweight process.
 
@@ -146,6 +149,20 @@ Comparing two implementations line by line surfaces things that neither shows on
 | `GET /api/ai/status` | 81 ms | 16 ms |
 | Password verification (scrypt) | 175 ms | 135 ms |
 | Log folder | 175 MB | 39 MB |
+
+Under load (24 December 2026, on the phone: eight clients without pause, six seconds per run, one
+run each, server on the six low-power cores, load generator on the two fast ones; Python as in
+production, one Gunicorn worker with four threads):
+
+| Request | Python | Rust | Median answer |
+|---|---|---|---|
+| `GET /api/auth/me` | 77 / s | 299 / s | 101 → 25 ms |
+| `GET /api/files` | 35 / s | 327 / s | 232 → 23 ms |
+| `GET /api/system/alerts` | 38 / s | 276 / s | 210 → 27 ms |
+| Memory while answering | 68 MB | 11 MB | |
+
+Rust still spends 5 to 7 ms of CPU per request here. Every request opens its own SQLite
+connection, so that is the next thing to look at.
 
 No user was logged out, no data format changed and the companion Android app needed no
 update for the backend switch.

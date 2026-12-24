@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+
+    <title>Media · CloudInBuzunar</title>
+
+    <link
+        rel="stylesheet"
+        href="static/css/app.css?v=media-2"
+    >
+    <link
+        rel="stylesheet"
+        href="static/css/media.css?v=4"
+    >
+
+    <script
+        defer
+        src="static/js/media.js?v=5"
+    ></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+
+<body class="media-page">
+    <header class="media-header">
+        <a class="back-link" href="index.html">
+            ← Dashboard
+        </a>
+
+        <p class="service-label">CloudInBuzunar · Media</p>
+        <h1>My library</h1>
+
+        <p>
+            Photos, music and movies straight from the server.
+        </p>
+    </header>
+
+    <main class="media-main">
+        <section class="media-status-panel">
+            <div>
+                <h2>Media</h2>
+                <p id="media-user-status">
+                    Checking session...
+                </p>
+            </div>
+
+            <button
+                id="refresh-media-button"
+                type="button"
+                disabled
+            >
+                Refresh
+            </button>
+        </section>
+
+<section
+    id="media-admin-panel"
+    class="media-admin-panel"
+    hidden
+>
+    <div class="media-mode-switch">
+        <button
+            id="personal-media-button"
+            class="is-active"
+            type="button"
+        >
+            My library
+        </button>
+
+        <button
+            id="admin-media-button"
+            type="button"
+        >
+            Media administration
+        </button>
+    </div>
+
+    <div
+        id="media-owner-controls"
+        class="media-owner-controls"
+        hidden
+    >
+        <label for="media-owner-select">
+            User library
+        </label>
+
+        <select id="media-owner-select"></select>
+
+        <span>Full administrator mode</span>
+    </div>
+</section>
+
+        <form
+            id="media-upload-form"
+            class="media-upload-panel"
+            hidden
+        >
+            <label
+                id="media-drop-zone"
+                class="media-drop-zone"
+                for="media-file-input"
+            >
+                <input
+                    id="media-file-input"
+                    type="file"
+                    accept="image/*,audio/*,video/*"
+                    hidden
+                >
+
+                <span class="media-upload-icon">↑</span>
+                <strong>Choose or drop a media file here</strong>
+                <span>Photo, music or video · Maximum 50 GB</span>
+            </label>
+
+            <div id="media-upload-details" hidden>
+                <div>
+                    <strong id="media-selected-name"></strong>
+                    <span id="media-selected-size"></span>
+                </div>
+
+                <div class="media-upload-actions">
+                    <button
+                        id="clear-media-button"
+                        class="secondary-button"
+                        type="button"
+                    >
+                        Cancel
+                    </button>
+
+                    <button
+                        id="upload-media-button"
+                        type="submit"
+                    >
+                        Upload
+                    </button>
+                </div>
+            </div>
+
+            <div id="media-progress-wrapper" hidden>
+                <div class="media-progress-label">
+                    <span>Loading...</span>
+                    <span id="media-upload-percent">0%</span>
+                </div>
+
+                <progress
+                    id="media-upload-progress"
+                    max="100"
+                    value="0"
+                ></progress>
+            </div>
+
+            <p id="media-upload-message" hidden></p>
+        </form>
+
+        <section class="media-library">
+            <div class="media-library-toolbar">
+                <div>
+                    <h2>Library</h2>
+                    <p id="media-count">0 items</p>
+                </div>
+
+                <div
+                    id="media-filters"
+                    class="media-filters"
+                    hidden
+                >
+                    <button
+                        class="media-filter is-active"
+                        data-filter="all"
+                        type="button"
+                    >
+                        All
+                    </button>
+
+                    <button
+                        class="media-filter"
+                        data-filter="image"
+                        type="button"
+                    >
+                        Photos
+                    </button>
+
+                    <button
+                        class="media-filter"
+                        data-filter="audio"
+                        type="button"
+                    >
+                        Music
+                    </button>
+
+                    <button
+                        class="media-filter"
+                        data-filter="video"
+                        type="button"
+                    >
+                        Movies
+                    </button>
+                </div>
+            </div>
+
+            <p id="media-message">
+                Sign in from the dashboard to see the library.
+            </p>
+
+            <div
+                id="media-grid"
+                class="media-grid"
+            ></div>
+        </section>
+    </main>
+</body>
+</html>

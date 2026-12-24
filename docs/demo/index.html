@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+    <meta name="theme-color" content="#0f172a">
+    <title>CloudInBuzunar</title>
+<link
+    rel="stylesheet"
+    href="static/css/app.css?v=26"
+>
+<script
+    src="static/js/app.js?v=24"
+    defer
+></script>
+    <script defer src="static/js/drive.js?v=1"></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <link rel="stylesheet" href="static/css/live.css?v=1">
+    <script defer src="static/js/live.js?v=1"></script>
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+
+<body>
+    <header>
+        <p>CloudInBuzunar</p>
+        <h1>My personal cloud</h1>
+        <p>Files, media, backups and AI straight from your pocket.</p>
+
+        <section class="live-strip" data-live-panel aria-label="Server vitals" hidden>
+            <span data-live-state="connecting">Connecting…</span>
+            <div class="live-item" data-level="cpu"><span>Processor</span><strong data-live="cpu">—</strong></div>
+            <div class="live-item" data-level="ram"><span>Memory</span><strong data-live="ram">—</strong></div>
+            <div class="live-item" data-level="heat"><span>Temperature</span><strong data-live="heat">—</strong></div>
+            <div class="live-item" data-level="battery"><span>Battery</span><strong data-live="battery">—</strong></div>
+            <div class="live-item is-rate"><span>↓ Received</span><strong data-live="down">—</strong></div>
+            <div class="live-item is-rate"><span>↑ Sent</span><strong data-live="up">—</strong></div>
+        </section>
+    </header>
+
+    <main>
+        <section aria-labelledby="services-title">
+            <h2 id="services-title">Services</h2>
+
+            <article>
+                <h3>Files</h3>
+                <p>Upload, organize and download your files.</p>
+                <a href="#files">Open File Manager</a>
+            </article>
+
+            <article>
+                <h3>Media</h3>
+                <p>Photos, music and movies from the server.</p>
+                <a href="media.html">
+    Open Media
+</a>
+            </article>
+<article>
+    <h3>Download Manager</h3>
+
+    <p>
+        Download files and magnet links directly on the server.
+    </p>
+
+    <a href="downloads.html">
+        Open Download Manager
+    </a>
+</article>
+
+
+            <article>
+                <h3>Local AI</h3>
+                <p>Private conversations with the Qwen model.</p>
+                <a href="ai.html">
+                    Open local AI
+                </a>
+            </article>
+
+            <article id="messages-service" hidden>
+                <div class="message-service-heading">
+                    <h3>Messages</h3>
+                    <span id="messages-unread-badge" hidden>0</span>
+                </div>
+                <p id="messages-summary">
+                    You have no unread messages.
+                </p>
+                <a href="messages.html">
+                    Open messages
+                </a>
+            </article>
+
+            <article>
+                <h3>Live monitor</h3>
+                <p>
+                    Camera and microphone, started explicitly from the phone.
+                </p>
+                <a href="monitor.html">
+                    Open Monitor
+                </a>
+            </article>
+
+            <article id="system-status-service" hidden>
+                <h3>Service status</h3>
+                <p>
+                    Check the server, storage, backups and local services from a single panel.
+                </p>
+                <a href="status.html">
+                    Open system status
+                </a>
+            </article>
+
+            <article id="web-watchers-service" hidden>
+                <h3>Automatic watchers</h3>
+                <p>
+                    Periodically checks public pages and alerts you when something important changes.
+                </p>
+                <a href="watchers.html">
+                    Open watchers
+                </a>
+            </article>
+
+            <article id="account-approvals-service" hidden>
+                <h3>Account approvals</h3>
+                <p id="account-approvals-summary">
+                    There are no new requests.
+                </p>
+                <a href="#registration-requests">
+                    View requests
+                </a>
+            </article>
+        </section>
+
+        <section
+            id="registration-requests"
+            aria-labelledby="registration-requests-title"
+            hidden
+        >
+            <div class="registration-toolbar">
+                <div>
+                    <h2 id="registration-requests-title">
+                        Account requests
+                    </h2>
+                    <p id="registration-requests-count">
+                        0 pending requests
+                    </p>
+                </div>
+
+                <button
+                    id="refresh-registration-requests"
+                    class="secondary-button"
+                    type="button"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            <p id="registration-requests-message">
+                There are no new requests.
+            </p>
+
+            <ul
+                id="registration-requests-list"
+                aria-live="polite"
+            ></ul>
+        </section>
+
+        <section id="files" aria-labelledby="files-title">
+    <div class="files-toolbar">
+        <div>
+            <h2 id="files-title">My files</h2>
+            <p id="connection-status">Not signed in</p>
+        </div>
+
+        <button id="login-button" type="button">
+            Sign in
+        </button>
+    </div>
+
+
+<div
+    id="vault-mode-switch"
+    class="vault-mode-switch"
+    hidden
+>
+    <button
+        id="personal-vault-button"
+        class="vault-mode-button is-active"
+        type="button"
+    >
+        My vault
+    </button>
+
+    <button
+        id="admin-vault-button"
+        class="vault-mode-button"
+        type="button"
+    >
+        Vault administration
+    </button>
+</div>
+
+<div
+    id="admin-vault-controls"
+    class="admin-vault-controls"
+    hidden
+>
+    <div>
+        <label for="admin-vault-select">
+            User vault
+        </label>
+
+        <select id="admin-vault-select"></select>
+    </div>
+
+    <p>
+        Full administrator mode
+    </p>
+</div>
+
+<div id="folder-toolbar" class="folder-toolbar" hidden>
+    <nav
+        id="folder-breadcrumbs"
+        class="folder-breadcrumbs"
+        aria-label="Current folder"
+    ></nav>
+
+    <div class="folder-toolbar-actions">
+        <button
+            id="open-drive-button"
+            class="secondary-button"
+            type="button"
+        >
+            Network drive
+        </button>
+
+        <button
+            id="manage-shares-button"
+            class="secondary-button"
+            type="button"
+            hidden
+        >
+            Shared links
+        </button>
+
+        <button
+            id="back-folder-button"
+            class="secondary-button"
+            type="button"
+            disabled
+        >
+            ← Back
+        </button>
+
+        <button id="new-folder-button" type="button">
+            + New folder
+        </button>
+    </div>
+</div>
+
+<form id="upload-form" class="upload-panel" hidden>
+    <label id="drop-zone" class="drop-zone" for="file-input">
+        <input id="file-input" type="file" hidden>
+
+        <span class="upload-icon" aria-hidden="true">↑</span>
+        <strong>Choose or drop a file here</strong>
+        <span>Maximum 100 MB</span>
+    </label>
+
+    <div id="upload-details" class="upload-details" hidden>
+        <div>
+            <strong id="selected-file-name"></strong>
+            <span id="selected-file-size"></span>
+        </div>
+
+        <div class="upload-actions">
+            <button
+                id="clear-file-button"
+                class="secondary-button"
+                type="button"
+            >
+                Cancel
+            </button>
+
+            <button id="upload-button" type="submit">
+                Upload
+            </button>
+        </div>
+    </div>
+
+    <div id="upload-progress-wrapper" hidden>
+        <div class="progress-label">
+            <span>Loading...</span>
+            <span id="upload-percent">0%</span>
+        </div>
+
+        <progress
+            id="upload-progress"
+            max="100"
+            value="0"
+        ></progress>
+    </div>
+
+    <p id="upload-message" role="status" hidden></p>
+</form>
+
+    <p id="files-message">
+        Sign in to see your files.
+    </p>
+
+    <ul id="file-list" aria-live="polite"></ul>
+</section>
+    </main>
+
+<dialog id="login-dialog">
+    <form id="login-form">
+        <div>
+            <p class="dialog-label">Private access</p>
+            <h2>Sign in to CloudInBuzunar</h2>
+            <p class="dialog-description">
+                Enter your username and password.
+            </p>
+        </div>
+
+        <label for="username-input">User</label>
+        <input
+            id="username-input"
+            name="username"
+            type="text"
+            autocomplete="username"
+            minlength="3"
+            maxlength="32"
+            required
+        >
+
+        <label for="password-input">Password</label>
+        <input
+            id="password-input"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        >
+
+        <p id="login-error" class="error-message" hidden>
+            Incorrect username or password.
+        </p>
+
+        <div class="dialog-actions">
+            <button
+                id="close-login"
+                class="secondary-button"
+                type="button"
+            >
+                Cancel
+            </button>
+
+            <button type="submit">
+                Sign in
+            </button>
+        </div>
+
+        <button
+            id="open-registration"
+            class="dialog-link-button"
+            type="button"
+        >
+            No account? Send a request
+        </button>
+    </form>
+</dialog>
+
+<dialog id="registration-dialog">
+    <form id="registration-form">
+        <div>
+            <p class="dialog-label">New account</p>
+            <h2>Request access</h2>
+            <p class="dialog-description">
+                The account becomes active once an administrator approves it.
+            </p>
+        </div>
+
+        <label for="registration-username-input">
+            User
+        </label>
+        <input
+            id="registration-username-input"
+            name="username"
+            type="text"
+            autocomplete="username"
+            minlength="3"
+            maxlength="32"
+            pattern="[A-Za-z0-9_.-]+"
+            required
+        >
+
+        <label for="registration-password-input">
+            Password
+        </label>
+        <input
+            id="registration-password-input"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="128"
+            required
+        >
+
+        <label for="registration-password-confirmation">
+            Confirm password
+        </label>
+        <input
+            id="registration-password-confirmation"
+            name="password-confirmation"
+            type="password"
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="128"
+            required
+        >
+
+        <p
+            id="registration-message"
+            class="error-message"
+            role="status"
+            hidden
+        ></p>
+
+        <div class="dialog-actions">
+            <button
+                id="close-registration"
+                class="secondary-button"
+                type="button"
+            >
+                Back
+            </button>
+
+            <button id="submit-registration" type="submit">
+                Send request
+            </button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="folder-dialog">
+    <form id="folder-form">
+        <div>
+            <p class="dialog-label">File Vault</p>
+            <h2>New folder</h2>
+            <p class="dialog-description">
+                Creates a folder in the current location.
+            </p>
+        </div>
+
+        <label for="folder-name-input">
+            Folder name
+        </label>
+
+        <input
+            id="folder-name-input"
+            name="folder-name"
+            type="text"
+            maxlength="100"
+            autocomplete="off"
+            required
+        >
+
+        <p
+            id="folder-error"
+            class="form-error"
+            role="alert"
+            hidden
+        ></p>
+
+        <div class="dialog-actions">
+            <button
+                id="cancel-folder-button"
+                class="secondary-button"
+                type="button"
+            >
+                Cancel
+            </button>
+
+            <button type="submit">
+                Create folder
+            </button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="rename-dialog">
+    <form id="rename-form">
+        <div>
+            <p class="dialog-label">File Vault</p>
+            <h2>Rename</h2>
+
+            <p class="dialog-description">
+                Enter the new name of the file or folder.
+            </p>
+        </div>
+
+        <p id="rename-current-name"></p>
+
+        <label for="rename-name-input">
+            New name
+        </label>
+
+        <input
+            id="rename-name-input"
+            name="rename-name"
+            type="text"
+            maxlength="200"
+            autocomplete="off"
+            required
+        >
+
+        <p
+            id="rename-error"
+            class="form-error"
+            role="alert"
+            hidden
+        ></p>
+
+        <div class="dialog-actions">
+            <button
+                id="cancel-rename-button"
+                class="secondary-button"
+                type="button"
+            >
+                Cancel
+            </button>
+
+            <button type="submit">
+                Save name
+            </button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="share-dialog">
+    <form id="share-form">
+        <div>
+            <p class="dialog-label">Temporary sharing</p>
+            <h2>Create a link</h2>
+            <p id="share-file-name" class="dialog-description"></p>
+        </div>
+
+        <label for="share-expiry">The link expires after</label>
+        <select id="share-expiry" required>
+            <option value="1">1 hour</option>
+            <option value="6">6 hours</option>
+            <option value="24" selected>24 hours</option>
+            <option value="72">3 days</option>
+            <option value="168">7 days</option>
+            <option value="720">30 days</option>
+        </select>
+
+        <label for="share-download-limit">
+            Maximum number of downloads (optional)
+        </label>
+        <input
+            id="share-download-limit"
+            type="number"
+            min="1"
+            max="10000"
+            inputmode="numeric"
+            placeholder="Unlimited"
+        >
+
+        <p id="share-error" class="form-error" role="alert" hidden></p>
+
+        <div id="created-share" class="created-share" hidden>
+            <label for="created-share-url">Created link</label>
+            <div>
+                <input id="created-share-url" type="text" readonly>
+                <button id="copy-share-url" type="button">Copy</button>
+            </div>
+            <small>
+                The link is shown only once. Save it now.
+            </small>
+        </div>
+
+        <div class="dialog-actions">
+            <button
+                id="cancel-share-button"
+                class="secondary-button"
+                type="button"
+            >
+                Close
+            </button>
+            <button id="create-share-button" type="submit">
+                Create link
+            </button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="shares-dialog" class="wide-dialog">
+    <div class="shares-dialog-content">
+        <div class="shares-dialog-heading">
+            <div>
+                <p class="dialog-label">File Vault</p>
+                <h2>Shared links</h2>
+            </div>
+            <button
+                id="close-shares-button"
+                class="secondary-button"
+                type="button"
+            >
+                Close
+            </button>
+        </div>
+        <p id="shares-message" class="dialog-description"></p>
+        <ul id="shares-list" class="shares-list"></ul>
+    </div>
+</dialog>
+
+<dialog id="drive-dialog" class="wide-dialog" aria-labelledby="drive-title">
+    <div class="shares-dialog-content">
+        <div class="shares-dialog-heading">
+            <div>
+                <p class="dialog-label">Your computer</p>
+                <h2 id="drive-title">Network drive</h2>
+            </div>
+            <button id="drive-close-button" class="secondary-button" type="button">
+                Close
+            </button>
+        </div>
+        <p class="dialog-description">
+            Open your files and media straight from File Explorer. Each computer gets its own key, so you never type your account password into Windows.
+        </p>
+
+        <form id="drive-form" class="drive-form">
+            <label for="drive-name">Name of this computer</label>
+            <div>
+                <input id="drive-name" type="text" maxlength="60" placeholder="Laptop" autocomplete="off" required>
+                <button id="drive-create-button" type="submit">Create key</button>
+            </div>
+        </form>
+        <p id="drive-message" role="status" hidden></p>
+
+        <div id="drive-made" class="drive-made" hidden>
+            <label for="drive-address">Address</label>
+            <div><input id="drive-address" type="text" readonly><button type="button" data-copy="#drive-address">Copy</button></div>
+            <label for="drive-user">User</label>
+            <div><input id="drive-user" type="text" readonly><button type="button" data-copy="#drive-user">Copy</button></div>
+            <label for="drive-key">Key · shown only now</label>
+            <div><input id="drive-key" type="text" readonly><button type="button" data-copy="#drive-key">Copy</button></div>
+            <ol>
+                <li>In File Explorer, right-click <strong>This PC</strong> and choose <strong>Map network drive</strong>.</li>
+                <li>Paste the address in <strong>Folder</strong> and tick <strong>Connect using different credentials</strong>.</li>
+                <li>Enter the user and the key, then tick <strong>Remember my credentials</strong>.</li>
+            </ol>
+        </div>
+
+        <p class="dialog-description">
+            Keep movies and other large files in <strong>Media</strong>. <strong>Files</strong> is part of every daily backup and takes files of at most 500 MB. Deleting from the drive is permanent.
+        </p>
+        <h3>Connected computers</h3>
+        <ul id="drive-keys" class="shares-list"></ul>
+    </div>
+</dialog>
+
+</body>
+
+</html>

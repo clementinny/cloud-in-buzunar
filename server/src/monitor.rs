@@ -259,7 +259,7 @@ fn stop(files: &Files, session: &str, query: Option<&str>, user: &User) -> Optio
     };
     let mut db = write_db(files).ok()?;
     let deleted = (|| -> rusqlite::Result<usize> {
-        let tx = db.transaction()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let deleted =
             tx.execute("DELETE FROM monitor_sessions WHERE session_id = ?1 AND source_user_id = ?2", params![session, user.id])?;
         if let Some(speaker) = speaker {
@@ -291,7 +291,7 @@ fn pairing_code(files: &Files, user: &User) -> Option<Response> {
     let now = Utc::now();
     let expires_at = isoformat(now + Span::seconds(300));
     let mut db = write_db(files).ok()?;
-    let tx = db.transaction().ok()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).ok()?;
     tx.execute(
         "DELETE FROM monitor_pairing_codes WHERE user_id = ?1 OR expires_at < ?2",
         params![user.id, isoformat(now)],
@@ -335,7 +335,7 @@ fn pair(files: &Files, payload: &Map<String, Value>) -> Option<Response> {
     let code_hash = sha256_hex(&normalized);
     let now = isoformat(Utc::now());
     let mut db = write_db(files).ok()?;
-    let tx = db.transaction().ok()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).ok()?;
     let owner = tx
         .query_row(
             "SELECT monitor_pairing_codes.user_id, users.username, users.role, users.is_active
@@ -420,7 +420,7 @@ async fn play(files: &Arc<Files>, recording: i64, query: Option<&str>, headers: 
 
 fn delete(files: &Files, recording: i64) -> Option<Response> {
     let mut db = write_db(files).ok()?;
-    let tx = db.transaction().ok()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).ok()?;
     let file_name = tx
         .query_row("SELECT file_name FROM monitor_recordings WHERE id = ?1", [recording], |r| r.get::<_, String>(0))
         .optional()

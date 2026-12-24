@@ -199,7 +199,7 @@ fn conversation(files: &Files, user: &User, contact: i64, query: Option<&str>, k
         return Some(error(StatusCode::NOT_FOUND, "The conversation is not available."));
     }
     let mut db = open(&files.db, true).ok()?;
-    let tx = db.transaction().ok()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).ok()?;
     let found = tx
         .query_row("SELECT id, username, role FROM users WHERE id = ?1 AND is_active = 1", [contact], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
@@ -276,7 +276,7 @@ fn send(files: &Files, user: &User, contact: i64, payload: &Map<String, Value>, 
         return bad("The message cannot exceed 2000 characters.");
     }
     let encrypted = encrypt(content, keys)?;
-    let tx = db.transaction().ok()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).ok()?;
     if active(&tx)?.is_none() {
         return bad("The user is not available.");
     }

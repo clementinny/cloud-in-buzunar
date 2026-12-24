@@ -303,7 +303,7 @@ aiForm.addEventListener("submit", async (event) => {
         );
 
         generationStatus.textContent = speed > 0
-            ? `Answer generated with ${speed.toFixed(1)} tokeni/s`
+            ? `Answer generated with ${speed.toFixed(1)} tokens/s`
             : "Answer generated locally";
         generationStatus.hidden = false;
         await loadAiStatus();
