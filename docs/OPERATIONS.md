@@ -767,8 +767,9 @@ for the account password every time; wrong passwords count as failed sign-ins.
   has to be installed on the phone and a still screen sends almost nothing.
 - One session at a time: opening a new one ends the previous one. It closes after 10
   minutes without a touch, and pauses 20 seconds after its tab is hidden.
-- A dark screen is turned on, past the swipe screen (a PIN still has to be entered),
-  and turned off again at the end. Meanwhile the "screen was turned on" alert is not
+- A sleeping phone is woken, past the swipe screen (a PIN still has to be entered), and
+  put back to sleep at the end. If it falls asleep in between, it is woken again, unless
+  you turned it off with **Power**. Meanwhile the "screen was turned on" alert is not
   sent. The camera recording uses another encoder and is not interrupted.
 - Android types only plain letters this way, so accents are dropped. Apps that forbid
   screenshots appear black.
