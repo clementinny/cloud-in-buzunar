@@ -656,6 +656,33 @@ and can be deleted at any time; they are left out of the move kit. Deleting a fi
 also deletes its thumbnail. This needs ffmpeg 6 or newer; without it the page
 shows the original photos.
 
+## Photos and albums
+
+**Dashboard > Photos** (`/photos`) shows the photos and films of the Media library by
+the day they were taken. The date comes from the photo itself (Exif), then from names
+such as `20261224_170249.jpg`, then from the file. Deleting a photo here deletes it
+from the library.
+
+An album only points at files of the library; deleting an album keeps its photos. It
+remembers the size and date of each file, so a different file that later takes the
+same name does not appear in it. Renaming a file from the network drive therefore
+takes it out of its albums.
+
+Ways to give photos to someone else:
+
+- **Send** passes the files to another app on the phone, such as WhatsApp. Android
+  and iOS browsers only, and the certificate of the server must be trusted.
+- **Download .zip**, up to 4 GB.
+- **Share link** opens the album without an account, for 1 day up to 1 year. It works
+  only where the server can be reached: the home network or Tailscale. The server
+  keeps only the SHA-256 of the link, so it is shown once, and each album has one
+  link at a time. Without the download permission, visitors get resized copies with
+  no metadata; films are always sent as they are. With it they get the originals,
+  including the place stored inside them.
+
+The large previews are kept in `~/cloud-in-buzunar-data/cache/previews` (at most 500)
+and, like the thumbnails, can be deleted at any time.
+
 ## Network drive
 
 Every user can open their files from the file manager of a computer, over WebDAV

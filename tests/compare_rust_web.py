@@ -926,6 +926,11 @@ def main():
                                     f"Content-Type: application/octet-stream\r\nContent-Length: {len(data)}".encode())
             return body, kind
 
+        # Analiza pornește în fundal: pe un procesor ocupat poate începe sau termina înaintea răspunsului.
+        def not_analyzed_yet(reply):
+            if reply.get("speech_status") in ("processing", "failed"):
+                reply["speech_status"] = "pending"
+
         token = {"Authorization": "Bearer token-test"}
         for label, form, cookie, extra in (
                 ("încărcare audio", recording_form(), A, None),
@@ -952,7 +957,7 @@ def main():
                 ("încărcare membru", recording_form(), M, None),
                 ("încărcare membru cu token", recording_form(), M, token)):
             body, kind = form
-            mutate(label, "POST", rec_list, body, cookie, content_type=kind, extra=extra, setup=device_setup)
+            mutate(label, "POST", rec_list, body, cookie, content_type=kind, extra=extra, setup=device_setup, transform=not_analyzed_yet)
         # Aplicația Android trimite înregistrările „chunked”, fără Content-Length (etapa 8g).
         chunk_results = []
         for port in (python_port, rust_port):
@@ -979,10 +984,8 @@ def main():
                     (recordings_dir / name[0]).unlink(missing_ok=True)
             live.commit()
             live.close()
-        # Analiza pornește în fundal: pe un procesor ocupat poate termina înaintea răspunsului.
         for _, reply in chunk_results:
-            if isinstance(reply, dict) and reply.get("speech_status") in ("processing", "failed"):
-                reply["speech_status"] = "pending"
+            not_analyzed_yet(reply)
         same = chunk_results[0] == chunk_results[1]
         print(f"{'identic' if same else 'DIFERIT':8} {chunk_results[0][0]} încărcare chunked (Android)")
         if not same:

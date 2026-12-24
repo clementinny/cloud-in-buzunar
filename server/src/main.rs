@@ -2,6 +2,8 @@ mod admin_archives;
 mod agent;
 mod ai;
 mod ai_runtime;
+mod album_share;
+mod albums;
 mod auth;
 mod backup;
 mod dav;
@@ -15,6 +17,7 @@ mod flask_routes;
 mod honeypot;
 mod html_tables;
 mod html_text;
+mod jpeg;
 mod kit;
 mod live;
 mod logs;
@@ -302,6 +305,14 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Ok(response) => return response,
             Err(original) => req = original,
         }
+        match albums::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match album_share::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
         match quake::admin(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
@@ -436,7 +447,7 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
 /// Below the two seconds that `restart_rust` in cloud-services.sh waits before starting again.
 const STOP_WITHIN: Duration = Duration::from_millis(1500);
 
-const PAGES: [(&str, &str, &str); 8] = [
+const PAGES: [(&str, &str, &str); 9] = [
     ("/", "dashboard", "index"),
     ("/ai", "ai.ai_page", "ai"),
     ("/downloads", "downloads.downloads_page", "downloads"),
@@ -449,6 +460,7 @@ const PAGES: [(&str, &str, &str); 8] = [
     ),
     ("/watchers", "web_watchers.watchers_page", "watchers"),
     ("/mirror", "mirror", "mirror"),
+    ("/photos", "photos", "photos"),
 ];
 
 fn public_page(name: &str) -> std::io::Result<String> {
@@ -597,6 +609,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     quake::start(&data);
     live::start(&data);
     dav::start(&data);
+    albums::start(&data);
     photos::clean_up(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {

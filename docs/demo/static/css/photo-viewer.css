@@ -1,0 +1,181 @@
+/* Photos over the whole screen. Used by the Photos page and, copied inside it, by the page of a shared album. */
+
+.pv {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    /* "clip" also refuses to scroll to a focused button of the next slide. */
+    overflow: hidden;
+    overflow: clip;
+    color: #e8fbff;
+    font-family: system-ui, sans-serif;
+    background: #000;
+    outline: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.pv button {
+    all: unset;
+    box-sizing: border-box;
+    display: inline-grid;
+    place-items: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 12px;
+    font: 600 0.9rem/1 system-ui, sans-serif;
+    border-radius: 22px;
+    background: rgba(10, 6, 24, 0.55);
+    cursor: pointer;
+}
+
+.pv button:hover {
+    background: rgba(0, 240, 255, 0.28);
+}
+
+.pv button:focus-visible {
+    outline: 2px solid #00f0ff;
+}
+
+.pv button[hidden] {
+    display: none;
+}
+
+.pv-strip,
+.pv-slide {
+    position: absolute;
+    inset: 0;
+}
+
+.pv-strip.is-moving {
+    transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Placed by its left edge, so the width has to be said. */
+.pv-slide {
+    right: auto;
+    width: 100%;
+    overflow: hidden;
+}
+
+.pv-zoom {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+}
+
+.pv-zoom img,
+.pv-slide video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.pv-zoom img {
+    pointer-events: none;
+}
+
+.pv-large {
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+
+.pv-large.is-ready {
+    opacity: 1;
+}
+
+.pv-bar {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: max(12px, env(safe-area-inset-top)) 14px 34px;
+    background: linear-gradient(rgba(0, 0, 0, 0.75), transparent);
+    pointer-events: none;
+    transition: opacity 0.2s;
+}
+
+.pv-bar button {
+    pointer-events: auto;
+}
+
+.pv-text {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.pv-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+@media (max-width: 700px) {
+    .pv-tools {
+        flex-basis: 100%;
+    }
+}
+
+.pv-text strong,
+.pv-text span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pv-text span {
+    margin-top: 3px;
+    color: #a9bcd6;
+    font-size: 0.82rem;
+}
+
+.pv .pv-side {
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    width: 52px;
+    height: 72px;
+    margin-top: -36px;
+    font-size: 1.9rem;
+    transition: opacity 0.2s;
+}
+
+.pv .pv-previous {
+    left: 12px;
+}
+
+.pv .pv-next {
+    right: 12px;
+}
+
+.pv.is-quiet .pv-bar,
+.pv.is-quiet .pv-side {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.pv.is-quiet .pv-bar button {
+    pointer-events: none;
+}
+
+@media (pointer: coarse) {
+    .pv .pv-side {
+        width: 44px;
+        height: 54px;
+        margin-top: -27px;
+        background: rgba(10, 6, 24, 0.35);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pv-strip.is-moving {
+        transition: none;
+    }
+}

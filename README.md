@@ -58,6 +58,7 @@
 
 - **Files and sharing:** per-user file vaults, uploads with integrity checks, expiring public download links with download limits
 - **Media:** photo, audio and video library with thumbnails, streaming, range requests and browser-friendly audio conversion
+- **Photos:** a timeline by the day each photo was taken, albums, a full-screen viewer with swipe and zoom, `.zip` downloads and expiring album links that show nothing else of the server
 - **Network drive:** the vault and the media library in Windows File Explorer, through a WebDAV server written in Rust, with one revocable key per computer
 - **Live status:** sensors, services and alerts pushed to the page over one connection; one shared sampler that stops when nobody is watching
 - **Phone screen:** the server phone's live screen in the browser, with touch, keys and typing; H.264 decoded by the browser, input written straight to the Linux input device

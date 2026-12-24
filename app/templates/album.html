@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#05010d">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Shared album</title>
+    <style>
+        :root { color-scheme: dark; }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { margin: 0; min-height: 100vh; color: #e8fbff; font-family: system-ui, sans-serif;
+            background: radial-gradient(circle at 10% 0%, rgba(255, 43, 214, 0.2), transparent 30rem), radial-gradient(circle at 100% 20%, rgba(0, 240, 255, 0.15), transparent 28rem), #05010d; }
+        header { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; max-width: 1200px; margin: auto; padding: 34px 18px 20px; }
+        header div { flex: 1 1 240px; min-width: 0; }
+        h1 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.6rem); overflow-wrap: anywhere; }
+        header p { margin: 6px 0 0; color: #a9bcd6; }
+        .get { padding: 12px 18px; color: #05010d; font-weight: 700; text-decoration: none; background: #00f0ff; }
+        .get:hover { background: #fcee0a; }
+        main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(31%, 190px), 1fr)); gap: 4px; max-width: 1200px; margin: auto; padding: 0 6px 40px; }
+        .tile { position: relative; aspect-ratio: 1; padding: 0; border: 0; overflow: hidden; background: #140a2c; cursor: pointer; }
+        .tile img { width: 100%; height: 100%; object-fit: cover; }
+        .tile:focus-visible { outline: 2px solid #00f0ff; outline-offset: 2px; }
+        .tile span { position: absolute; right: 8px; bottom: 8px; padding: 4px 8px; font-size: 0.8rem; border-radius: 12px; background: rgba(0, 0, 0, 0.65); color: #fff; }
+/* photo-viewer.css */
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <h1 id="name">Album</h1>
+            <p id="facts" role="status">Loading…</p>
+        </div>
+        <a id="all" class="get" hidden>Download all</a>
+    </header>
+    <main id="grid"></main>
+    <script>
+/* photo-viewer.js */
+    </script>
+    <script>
+        (async () => {
+            "use strict";
+            const base = location.pathname.replace(/\/$/, "");
+            const facts = document.querySelector("#facts");
+            const day = (photo) => {
+                const date = photo.taken ? new Date(photo.taken.length === 10 ? `${photo.taken}T12:00:00` : photo.taken) : new Date(photo.modified_at * 1000);
+                return date.toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"});
+            };
+            try {
+                const response = await fetch(`${base}/photos`, {cache: "no-store"});
+                if (!response.ok) {
+                    throw new Error(response.status === 404 ? "This link has expired or was withdrawn." : "The album could not be loaded.");
+                }
+                const album = await response.json();
+                const when = (photo) => photo.taken || new Date(photo.modified_at * 1000).toISOString();
+                album.photos.sort((a, b) => (when(a) < when(b) ? -1 : 1));
+                document.title = album.name;
+                document.querySelector("#name").textContent = album.name;
+                const count = album.photos.length;
+                facts.textContent = count ? `${count} ${count === 1 ? "item" : "items"} · ${[...new Set([day(album.photos[0]), day(album.photos.at(-1))])].join(" – ")}` : "This album is empty.";
+                if (album.allow_download && count) {
+                    const all = document.querySelector("#all");
+                    all.href = `${base}/zip`;
+                    all.hidden = false;
+                }
+                const items = album.photos.map((photo) => {
+                    const video = photo.media_type === "video";
+                    const file = `${base}/f/${photo.id}`;
+                    return {video, title: day(photo), detail: "", small: `${base}/s/${photo.id}`, large: `${base}/l/${photo.id}`, name: photo.name,
+                        file: video || album.allow_download ? file : null, download: album.allow_download ? `${file}?download=1` : null};
+                });
+                document.querySelector("#grid").append(...items.map((item, index) => {
+                    const tile = document.createElement("button");
+                    const image = document.createElement("img");
+                    tile.className = "tile";
+                    tile.type = "button";
+                    tile.setAttribute("aria-label", `${item.video ? "Film" : "Photo"}, ${item.title}`);
+                    image.loading = "lazy";
+                    image.decoding = "async";
+                    image.alt = "";
+                    image.addEventListener("error", () => { if (item.file && !item.video) { image.src = item.file; } }, {once: true});
+                    image.src = item.small;
+                    tile.append(image);
+                    if (item.video) {
+                        const mark = document.createElement("span");
+                        mark.textContent = "▶";
+                        tile.append(mark);
+                    }
+                    tile.addEventListener("click", () => PhotoViewer.open(items.slice(), index));
+                    return tile;
+                }));
+            } catch (error) {
+                facts.textContent = error.message;
+            }
+        })();
+    </script>
+</body>
+</html>
