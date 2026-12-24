@@ -1047,6 +1047,7 @@ function renderFiles(entries) {
         const openButton = document.createElement("button");
 
         item.className = "file-row";
+        item.dataset.path = entry.path;
         information.className = "file-information";
         actions.className = "file-actions";
         name.className = "file-name";
@@ -1403,22 +1404,23 @@ function showVaultError(error) {
 }
 
 
+function choosePersonalVault() {
+    vaultMode = "personal";
+    selectedVaultUserId = null;
+    selectedVaultOwner = null;
+    currentPath = "";
+    currentParentPath = null;
+
+    personalVaultButton.classList.add("is-active");
+    adminVaultButton.classList.remove("is-active");
+    adminVaultControls.hidden = true;
+}
+
+
 personalVaultButton.addEventListener(
     "click",
     async () => {
-        vaultMode = "personal";
-        selectedVaultUserId = null;
-        selectedVaultOwner = null;
-        currentPath = "";
-        currentParentPath = null;
-
-        personalVaultButton.classList.add(
-            "is-active",
-        );
-        adminVaultButton.classList.remove(
-            "is-active",
-        );
-        adminVaultControls.hidden = true;
+        choosePersonalVault();
 
         try {
             await loadFiles("");
@@ -1941,6 +1943,46 @@ uploadForm.addEventListener("submit", async (event) => {
     }
 });
 
+// "/#file=Folder%2Fname.pdf", from a search result: opens the folder and points at the file.
+async function openLinkedFile() {
+    const target = location.hash.match(/^#file=(.+)$/)?.[1];
+
+    if (!target || currentUser === null) {
+        return;
+    }
+
+    try {
+        const path = decodeURIComponent(target);
+        const folder = path.includes("/")
+            ? path.slice(0, path.lastIndexOf("/"))
+            : "";
+
+        if (vaultMode === "admin") {
+            choosePersonalVault();
+        }
+
+        await loadFiles(folder);
+        const row = [...fileList.children].find(
+            (item) => item.dataset.path === path,
+        );
+
+        if (!row) {
+            throw new Error("This file is no longer here.");
+        }
+
+        row.scrollIntoView({block: "center"});
+        row.classList.remove("is-found");
+        void row.offsetWidth;
+        row.classList.add("is-found");
+    } catch (error) {
+        showVaultError(error);
+    }
+}
+
+
+window.addEventListener("hashchange", openLinkedFile);
+
+
 async function initializeApplication() {
     try {
         const user = await restoreSession();
@@ -1952,6 +1994,7 @@ async function initializeApplication() {
 
         currentUser = user;
         await loadFiles();
+        await openLinkedFile();
         await loadUnreadMessages();
 
         if (currentUser.role === "admin") {

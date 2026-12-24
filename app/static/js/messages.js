@@ -272,6 +272,10 @@ async function loadConversation({initial = false, quiet = false} = {}) {
             clearPageError();
         }
 
+        if (initial) {
+            showLinkedMessage();
+        }
+
         await loadContacts({quiet: true});
     } catch (error) {
         if (!quiet) {
@@ -357,11 +361,54 @@ async function initializeMessagesPage() {
         const data = await readJsonResponse(response);
         signedInUser.textContent = `Signed in as ${data.user.username}`;
         await loadContacts();
+        openLinkedMessage();
     } catch (error) {
         showPageError(error.message);
     }
 }
 
+
+// "#contact-2-message-15", from a search result.
+let linkedMessageId = null;
+
+function openLinkedMessage() {
+    const target = location.hash.match(/^#contact-(\d+)-message-(\d+)$/);
+
+    if (!target) {
+        return;
+    }
+
+    linkedMessageId = target[2];
+    contactsList
+        .querySelector(`[data-contact-id="${target[1]}"]`)
+        ?.click();
+}
+
+
+function showLinkedMessage() {
+    if (linkedMessageId === null) {
+        return;
+    }
+
+    const bubble = document.querySelector(
+        `[data-message-id="${linkedMessageId}"]`,
+    );
+    linkedMessageId = null;
+
+    if (bubble) {
+        bubble.scrollIntoView({block: "center"});
+        bubble.classList.remove("is-found");
+        void bubble.offsetWidth;
+        bubble.classList.add("is-found");
+    } else {
+        showPageError(
+            "This message is older than the last 100 shown here.",
+        );
+    }
+}
+
+
+window.addEventListener("hashchange", openLinkedMessage);
 
 refreshContactsButton.addEventListener("click", () => loadContacts());
 messageForm.addEventListener("submit", sendMessage);

@@ -424,6 +424,27 @@
             state.media = state.media.filter((m) => m.path !== found[1]);
             return {deleted: found[1]};
         }
+        if (is("POST", "/api/search")) {
+            const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+            const words = fold(body?.query || "").split(/\s+/).filter(Boolean);
+            const has = (text) => words.every((word) => fold(text).includes(word));
+            const day = (seconds) => new Date(seconds * 1000);
+            const dates = (m) => `${m.name} ${day(m.modified_at).toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"})} ${day(m.modified_at).toLocaleDateString("ro-RO", {month: "long"})}`;
+            const link = encodeURIComponent;
+            const groups = [
+                ["photos", state.media.filter((m) => m.media_type !== "audio" && has(dates(m))).map((m) => ({title: m.name, film: m.media_type === "video", day: day(m.modified_at).toISOString().slice(0, 10),
+                    size_bytes: m.size_bytes, picture: `/api/media-thumbnails/${m.name}`, link: `photos.html#photo=${link(m.path)}`}))],
+                ["albums", state.albums.filter((a) => has(a.name)).map((a) => ({title: a.name, link: `photos.html#album-${a.id}`}))],
+                ["files", state.files[1].filter((f) => has(f.path)).map((f) => ({title: f.path.split("/").pop(), detail: f.path.split("/").slice(0, -1).join("/"), folder: f.type === "folder",
+                    size_bytes: f.size_bytes, link: `index.html#file=${link(f.path)}`}))],
+                ["music", state.media.filter((m) => m.media_type === "audio" && has(m.name)).map((m) => ({title: m.name, size_bytes: m.size_bytes, link: `/api/media/${link(m.path)}`}))],
+                ["messages", state.messages.filter((m) => has(m.content)).map((m) => ({title: "alex", mine: m.sender_id === 1, text: m.content, when: m.created_at, link: `messages.html#contact-2-message-${m.id}`})).reverse()],
+                ["voices", state.recordings.flatMap((r) => r.voices.filter((v) => v[2] && has(v[2])).map(([start, , text]) => ({title: r.mode === "video" ? "Video recording" : "Audio recording", text,
+                    when: ago(r.start), link: `monitor.html#recording-${r.id}-${Math.floor(start)}`})))],
+                ["ai", state.chat.filter((c) => has(c.content)).map((c) => ({title: c.role === "user" ? "You" : "Local AI", text: c.content, when: c.created_at, link: "ai.html"}))],
+            ];
+            return {groups: groups.filter(([, items]) => items.length).map(([kind, items]) => ({kind, total: items.length, items}))};
+        }
         if (is("GET", "/api/photos")) return {photos: state.media.filter((m) => m.media_type !== "audio").map(demoPhoto)};
         if (is("GET", "/api/albums")) return {albums: state.albums.map(demoAlbum)};
         if (is("POST", "/api/albums")) {
@@ -686,6 +707,12 @@
     document.addEventListener("click", (event) => {
         const link = event.target instanceof Element && event.target.closest("a[href]");
         const url = link && new URL(link.href, location.href);
+        if (url && link.closest("#search-dialog") && /^\/[a-z]*$/.test(url.pathname)) {
+            // A page of the server, found by its name.
+            event.preventDefault();
+            location.href = `${url.pathname.slice(1) || "index"}.html`;
+            return;
+        }
         if (!url || !isApi(url)) {
             return;
         }
