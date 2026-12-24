@@ -278,12 +278,48 @@ fn current_rotation() -> Option<u8> {
     after(&output("dumpsys", &["input"]), "SurfaceOrientation:")?.parse().ok().filter(|r| *r < 4)
 }
 
-fn screen_is_on() -> bool {
-    after(&output("dumpsys", &["power"]), "Display Power: state=").is_some_and(|state| state == "ON")
+/// Not „is the display on”: a phone that shows its clock while asleep has the display on, and
+/// neither shows its apps nor answers to touches. `None`: Android did not say.
+fn awake_in(power: &str) -> Option<bool> {
+    ["getWakefulnessLocked()=", "mWakefulness="].iter().find_map(|name| after(power, name)).map(|state| state == "Awake")
 }
+
+fn awake() -> bool {
+    awake_in(&output("dumpsys", &["power"])).unwrap_or(true)
+}
+
+/// Removes only the swipe screen; a PIN, if there is one, still has to be entered.
+fn pass_swipe_screen() {
+    let _ = quiet("wm", &["dismiss-keyguard"]).status();
+}
+
+fn wake(shared: &Shared, keys: &Keys) {
+    for attempt in 0..3 {
+        // Closing turns the screen off; it must not be lit again after that.
+        if shared.stopping.load(Ordering::SeqCst) {
+            return;
+        }
+        if attempt < 2 {
+            let _ = keys.send(key("wake").ok_or(String::new()));
+        } else {
+            // Slower, but it does not need the virtual keypad.
+            let _ = quiet("input", &["keyevent", "224"]).status();
+        }
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(200));
+            if awake() {
+                return pass_swipe_screen();
+            }
+        }
+    }
+}
+
+type Keys = mpsc::Sender<Result<u16, String>>;
 
 struct Shared {
     stopping: AtomicBool,
+    /// Turned off with the Power button of the page: it stays off until the next command.
+    resting: AtomicBool,
     rotation: AtomicU8,
     /// Milliseconds since the start, at the last command.
     used: AtomicU64,
@@ -348,8 +384,9 @@ fn stop_recorder(shared: &Shared) {
     }
 }
 
-/// Something on screen may turn it sideways; looked at soon after a command, otherwise rarely.
-fn follow_rotation(shared: &Shared, start: Instant) {
+/// Something on screen may turn it sideways, and the phone falls asleep by itself while someone is
+/// only looking. Checked soon after a command, otherwise rarely.
+fn follow(shared: &Shared, start: Instant, keys: &Keys) {
     let mut checked = Instant::now();
     while !shared.stopping.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(500));
@@ -359,6 +396,9 @@ fn follow_rotation(shared: &Shared, start: Instant) {
             continue;
         }
         checked = Instant::now();
+        if !shared.resting.load(Ordering::SeqCst) && !awake() {
+            wake(shared, keys);
+        }
         if let Some(rotation) = current_rotation() {
             if shared.rotation.swap(rotation, Ordering::SeqCst) != rotation {
                 stop_recorder(shared);
@@ -408,34 +448,30 @@ pub fn command(arguments: &[String]) -> i32 {
     let start = Instant::now();
     let shared = Arc::new(Shared {
         stopping: AtomicBool::new(false),
+        resting: AtomicBool::new(false),
         rotation: AtomicU8::new(current_rotation().unwrap_or(0)),
         used: AtomicU64::new(0),
         recorder: Mutex::new(None),
     });
-    let was_dark = !screen_is_on();
+    let was_dark = !awake();
     let (keys, waiting) = mpsc::channel();
     let writer = std::thread::spawn(move || write_keys(waiting));
-    if was_dark {
-        let _ = keys.send(key("wake").ok_or(String::new()));
-    }
     let recorder = {
         let shared = shared.clone();
         std::thread::spawn(move || record(&shared, width, long, &rate))
     };
     {
-        let shared = shared.clone();
-        std::thread::spawn(move || follow_rotation(&shared, start));
+        let (shared, keys) = (shared.clone(), keys.clone());
+        std::thread::spawn(move || {
+            // The swipe screen may also cover a phone that is awake.
+            if was_dark { wake(&shared, &keys) } else { pass_swipe_screen() }
+            follow(&shared, start, &keys);
+        });
     }
-    // Only removes the swipe screen, which may also cover a lit phone; a PIN still has to be entered.
-    std::thread::spawn(move || {
-        if was_dark {
-            std::thread::sleep(Duration::from_millis(900));
-        }
-        let _ = quiet("wm", &["dismiss-keyguard"]).status();
-    });
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         shared.used.store(start.elapsed().as_millis() as u64, Ordering::SeqCst);
+        shared.resting.store(matches!(line.as_str(), "key power" | "key sleep"), Ordering::SeqCst);
         if let Some(text) = line.strip_prefix("text ") {
             let _ = keys.send(Err(text.to_owned()));
             continue;
@@ -479,6 +515,15 @@ mod tests {
         assert_eq!(at(2), (971, 1919));
         assert_eq!(at(3), (215, 2159));
         assert_eq!(on_panel(-5, 99_999, 0, 1079, 2399), (0, 2399));
+    }
+
+    #[test]
+    fn asleep_with_the_display_on_is_not_awake() {
+        // As the A70 answers while it shows only the clock.
+        let dozing = "  getWakefulnessLocked()=Dozing\n  mHalInteractiveModeEnabled=true\nDisplay Power: state=ON\n";
+        assert_eq!(awake_in(dozing), Some(false));
+        assert_eq!(awake_in("  mWakefulness=Awake\n  mWakefulnessChanging=false\n"), Some(true));
+        assert_eq!(awake_in("Display Power: state=ON"), None);
     }
 
     #[test]
