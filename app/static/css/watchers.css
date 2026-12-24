@@ -69,6 +69,12 @@
     min-height: 48px;
 }
 
+#watcher-form input:not([type="checkbox"]):not([type="hidden"]),
+#watcher-form select {
+    min-height: 46px;
+    padding: 10px 12px;
+}
+
 .switch-field input {
     width: 20px;
     height: 20px;

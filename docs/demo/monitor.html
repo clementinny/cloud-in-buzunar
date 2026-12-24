@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+    <meta name="theme-color" content="#0f172a">
+
+    <title>Live monitor · CloudInBuzunar</title>
+
+    <link
+        rel="stylesheet"
+        href="static/css/app.css?v=monitor-2"
+    >
+    <link
+        rel="stylesheet"
+        href="static/css/monitor.css?v=10"
+    >
+
+    <script
+        defer
+        src="static/js/monitor.js?v=17"
+    ></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+
+<body class="monitor-page">
+    <header class="monitor-header">
+        <a class="monitor-back-link" href="index.html">
+            ← Dashboard
+        </a>
+
+        <p class="monitor-label">
+            CloudInBuzunar · Live monitor
+        </p>
+        <h1>Camera and microphone</h1>
+        <p>
+            Live stream from the phone’s Android app, available only to signed-in administrators.
+        </p>
+    </header>
+
+    <main class="monitor-main">
+        <section class="monitor-status-panel">
+            <div>
+                <h2>Source status</h2>
+                <p id="monitor-status">Checking...</p>
+            </div>
+
+            <div class="monitor-status-actions">
+                <label class="monitor-camera-control">
+                    Camera in use
+                    <select id="monitor-camera-facing" disabled>
+                        <option value="environment">Rear camera</option>
+                        <option value="user">Front camera</option>
+                    </select>
+                </label>
+
+                <button
+                    id="refresh-monitor-button"
+                    class="secondary-button"
+                    type="button"
+                >
+                    Refresh
+                </button>
+
+                <button
+                    id="start-remote-button"
+                    type="button"
+                    disabled
+                >
+                    Start camera
+                </button>
+
+                <button id="start-speaker-button" type="button" disabled>
+                    Start A70 speaker
+                </button>
+
+                <button
+                    id="connect-monitor-button"
+                    class="secondary-button"
+                    type="button"
+                    disabled
+                >
+                    Reconnect
+                </button>
+            </div>
+        </section>
+
+        <section class="monitor-video-panel">
+            <div class="monitor-video-heading">
+                <div>
+                    <h2>Stream</h2>
+                    <p id="monitor-connection-status">
+                        Waiting for the source to start on the phone.
+                    </p>
+                </div>
+
+                <span
+                    id="monitor-live-badge"
+                    class="monitor-live-badge"
+                    hidden
+                >
+                    LIVE
+                </span>
+            </div>
+
+            <div class="monitor-video-frame">
+                <video
+                    id="remote-video"
+                    playsinline
+                    autoplay
+                    controls
+                ></video>
+
+                <p id="monitor-placeholder">
+                    There is no active stream right now.
+                </p>
+            </div>
+
+            <p
+                id="monitor-error"
+                class="monitor-error"
+                role="alert"
+                hidden
+            ></p>
+
+            <div class="monitor-viewer-actions">
+                <button id="speaker-mic-button" type="button" disabled hidden>
+                    Start my microphone
+                </button>
+                <button id="speaker-file-button" type="button" disabled hidden>
+                    Play an audio file
+                </button>
+                <input id="speaker-file-input" type="file" accept="audio/*" hidden>
+                <button
+                    id="stop-source-button"
+                    class="danger-button"
+                    type="button"
+                    disabled
+                >
+                    Stop camera and microphone
+                </button>
+            </div>
+        </section>
+
+        <section class="monitor-recording-panel">
+            <div class="monitor-recording-heading">
+                <div>
+                    <h2>Recordings</h2>
+                    <p id="recording-status">
+                        Checking recording status...
+                    </p>
+                </div>
+
+                <div class="monitor-recording-controls">
+                    <label>
+                        Mode
+                        <select id="recording-mode" disabled>
+                            <option value="off">Off</option>
+                            <option value="audio">Microphone only</option>
+                            <option value="video">Video + microphone · 480p</option>
+                        </select>
+                    </label>
+
+                    <label>
+                        Keep for
+                        <select id="recording-retention" disabled>
+                            <option value="24">24 hours</option>
+                            <option value="48" selected>48 hours</option>
+                            <option value="72">3 days</option>
+                            <option value="96">4 days</option>
+                            <option value="120">5 days</option>
+                        </select>
+                    </label>
+
+                    <label>
+                        Recording camera
+                        <select id="recording-camera-facing" disabled>
+                            <option value="environment">
+                                Rear camera
+                            </option>
+                            <option value="user">
+                                Front camera
+                            </option>
+                        </select>
+                    </label>
+
+                    <button id="apply-recording-button" type="button" disabled>
+                        Apply
+                    </button>
+                </div>
+            </div>
+
+            <p class="monitor-recording-note">
+                10-minute segments. Without a live stream they are recorded on the phone; during a stream, the browser archives the same video and audio it plays. After saving, the server marks when a human voice is heard and writes down what was said. Everything is processed on the phone; text needs a clear voice near the phone and can contain mistakes.
+            </p>
+
+            <div class="monitor-recording-summary">
+                <strong id="recording-count">0 recordings</strong>
+                <span id="recording-storage">0 B used</span>
+                <label id="voice-filter-label" class="monitor-voice-filter" hidden>
+                    <input id="voice-filter" type="checkbox">
+                    Only with voices (<span id="voice-filter-count">0</span>)
+                </label>
+            </div>
+
+            <div id="recording-list" class="monitor-recording-list">
+                <p class="monitor-recording-empty">
+                    There are no recordings yet.
+                </p>
+            </div>
+        </section>
+
+        <section class="monitor-pairing-panel">
+            <div>
+                <h2>Pair the Android app</h2>
+                <p>
+                    Generate a one-time code, then enter it in the CloudInBuzunar Monitor app on the phone. The code expires after 5 minutes and can be used only once.
+                </p>
+            </div>
+
+            <div class="monitor-pairing-actions">
+                <button
+                    id="create-pairing-code-button"
+                    class="secondary-button"
+                    type="button"
+                >
+                    Generate code
+                </button>
+
+                <output
+                    id="pairing-code"
+                    class="monitor-pairing-code"
+                    hidden
+                ></output>
+
+                <p id="pairing-code-status" hidden></p>
+            </div>
+        </section>
+
+        <section class="monitor-instructions">
+            <h2>How to start streaming with the screen off</h2>
+
+            <ol>
+                <li>
+                    Install and open the app
+                    <strong>CloudInBuzunar Monitor</strong> on the phone.
+                </li>
+                <li>
+                    Generate the code above and pair the app.
+                </li>
+                <li>
+                    Tap “Armează” (Arm), grant the permissions and keep the permanent notification active.
+                </li>
+                <li>
+                    On the PC, press “Start camera”. The connection is made automatically even if the screen is off.
+                </li>
+            </ol>
+
+            <p>
+                While armed, the camera and microphone are off. You choose the camera in the browser before each start. Android keeps a visible notification, and the privacy indicators appear when capture actually begins.
+            </p>
+
+            <a
+                class="monitor-source-link"
+                href="monitor.html"
+            >
+                Use the browser source temporarily
+            </a>
+        </section>
+    </main>
+</body>
+</html>

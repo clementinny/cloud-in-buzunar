@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
+    <title>Automatic watchers · CloudInBuzunar</title>
+    <link
+        rel="stylesheet"
+        href="static/css/app.css?v=24"
+    >
+    <link
+        rel="stylesheet"
+        href="static/css/watchers.css?v=3"
+    >
+    <script
+        defer
+        src="static/js/watchers.js?v=2"
+    ></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+<body class="watchers-page">
+    <header>
+        <a href="index.html">← Dashboard</a>
+        <p class="page-label">CloudInBuzunar · Automations</p>
+        <h1>Automatic watchers</h1>
+        <p>
+            The server periodically checks public pages and tells you when it finds what you are looking for or when the content changes.
+        </p>
+    </header>
+
+    <main>
+        <p id="page-message" role="alert" hidden></p>
+
+        <section class="watcher-editor" aria-labelledby="editor-title">
+            <div>
+                <p class="eyebrow">NEW WATCHER</p>
+                <h2 id="editor-title">What should I check?</h2>
+                <p>
+                    Use public pages only. The server sends no passwords or cookies and does not access addresses on the local network.
+                </p>
+            </div>
+
+            <form id="watcher-form">
+                <input id="watcher-id" type="hidden">
+
+                <label>
+                    Name
+                    <input
+                        id="watcher-name"
+                        maxlength="80"
+                        placeholder="Example: The product I want"
+                        required
+                    >
+                </label>
+
+                <label class="wide-field">
+                    Page address
+                    <input
+                        id="watcher-url"
+                        type="url"
+                        maxlength="2048"
+                        placeholder="https://example.com/page"
+                        required
+                    >
+                </label>
+
+                <label>
+                    What to watch for
+                    <select id="watcher-mode">
+                        <option value="contains">A text appears</option>
+                        <option value="missing">A text disappears</option>
+                        <option value="change">The page changes</option>
+                    </select>
+                </label>
+
+                <label id="needle-field" class="wide-field">
+                    Watched text
+                    <input
+                        id="watcher-needle"
+                        maxlength="500"
+                        placeholder="Example: In stock"
+                        required
+                    >
+                </label>
+
+                <label>
+                    Check every
+                    <select id="watcher-interval">
+                        <option value="15">15 minutes</option>
+                        <option value="30">30 minutes</option>
+                        <option value="60" selected>1 hour</option>
+                        <option value="180">3 hours</option>
+                        <option value="360">6 hours</option>
+                        <option value="720">12 hours</option>
+                        <option value="1440">24 hours</option>
+                    </select>
+                </label>
+
+                <label class="switch-field">
+                    <input id="watcher-enabled" type="checkbox" checked>
+                    <span>Active immediately</span>
+                </label>
+
+                <div class="form-actions wide-field">
+                    <button id="save-watcher" type="submit">
+                        Save watcher
+                    </button>
+                    <button
+                        id="cancel-edit"
+                        class="secondary-button"
+                        type="button"
+                        hidden
+                    >
+                        Cancel editing
+                    </button>
+                </div>
+                <p id="form-message" class="wide-field" role="status"></p>
+            </form>
+        </section>
+
+        <section class="watcher-list-section" aria-labelledby="list-title">
+            <div class="list-heading">
+                <div>
+                    <p class="eyebrow">BOT 24/7</p>
+                    <h2 id="list-title">Your watchers</h2>
+                    <p id="watcher-count">Loading...</p>
+                </div>
+                <button id="refresh-watchers" class="secondary-button" type="button">
+                    Refresh
+                </button>
+            </div>
+
+            <div id="watcher-list" class="watcher-list"></div>
+            <p id="watcher-empty" class="empty-state" hidden>
+                You have not set up any watchers yet.
+            </p>
+        </section>
+
+        <p class="privacy-note">
+            The minimum interval is 15 minutes, the maximum response is 1 MB, and alerts reach the paired app through the existing system. Pages that require signing in or render content only through JavaScript may not be suitable for this feature.
+        </p>
+    </main>
+</body>
+</html>

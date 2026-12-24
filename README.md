@@ -15,6 +15,7 @@
 
 ![CloudInBuzunar: a home server that fits in your pocket](docs/social-preview.jpg)
 
+**[Try the demo](https://clementinny.github.io/cloud-in-buzunar/demo/)** ·
 **[Project page](https://clementinny.github.io/cloud-in-buzunar/)** ·
 **[Case study: migrating a live server to Rust](docs/CASE_STUDY.md)** ·
 **[Architecture](#architecture)** ·
@@ -26,6 +27,9 @@
 > media, messaging, downloads, local AI and home-network security. Then I rewrote its
 > 15,000-line Python backend in Rust, one feature at a time, without taking it offline and
 > with every step checked against the original in 659 side-by-side tests.
+
+> **[Try it in your browser](https://clementinny.github.io/cloud-in-buzunar/demo/):** the real interface with invented
+> data. No sign-in, and nothing you do there leaves your browser.
 
 ---
 
@@ -263,6 +267,7 @@ app/                 Original Flask implementation, HTML templates and static as
 android-monitor/     Native Android companion app (camera source and server alerts)
 scripts/             Installation, service manager, watchdog, HTTPS and DNS setup
 tests/               Unit tests and Rust-vs-Python differential test harnesses
+demo/                In-browser stand-in for the server, used by the public demo
 docs/                Case study, migration log, operations guide, project page, screenshots
 ```
 

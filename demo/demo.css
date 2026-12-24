@@ -1,0 +1,65 @@
+/* Only in the public demo. */
+#demo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 22px;
+    padding: 10px 76px 10px 18px;
+    color: #e8fbff;
+    font-size: 0.9rem;
+    background: #12042a;
+    border-bottom: 1px solid rgba(255, 43, 214, 0.55);
+}
+
+#demo-bar strong {
+    margin-right: 8px;
+    padding: 3px 8px;
+    color: #05010d;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    background: #fcee0a;
+}
+
+#demo-bar nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+}
+
+#demo-bar a,
+#demo-bar button {
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 0;
+    color: #00f0ff;
+    font: inherit;
+    letter-spacing: 0;
+    text-decoration: underline;
+    text-transform: none;
+    text-underline-offset: 4px;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    clip-path: none;
+}
+
+#demo-bar a:hover,
+#demo-bar button:hover {
+    color: #fcee0a;
+    animation: none;
+}
+
+#demo-note {
+    position: fixed;
+    z-index: 9999;
+    bottom: 56px;
+    left: 50%;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    margin: 0;
+    padding: 12px 18px;
+    color: #05010d;
+    background: #fcee0a;
+    transform: translateX(-50%);
+}

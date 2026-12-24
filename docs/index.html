@@ -124,6 +124,7 @@
   <div class="wrap">
     <a class="brand" href="#">Cloud<span>In</span>Buzunar</a>
     <div class="links">
+      <a href="demo/">Demo</a>
       <a href="#why">Why</a>
       <a href="#rust">Rust rewrite</a>
       <a href="#how">How</a>
@@ -142,7 +143,8 @@
       was then rewritten in Rust, one feature at a time, with no downtime and every step checked
       against the original.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/clementinny/cloud-in-buzunar">View the code on GitHub</a>
+      <a class="btn primary" href="demo/">Try the live demo</a>
+      <a class="btn" href="https://github.com/clementinny/cloud-in-buzunar">View the code on GitHub</a>
       <a class="btn" href="https://github.com/clementinny/cloud-in-buzunar/blob/main/docs/CASE_STUDY.md">Read the case study</a>
     </div>
     <div class="stats">
@@ -213,6 +215,49 @@
   </div>
 </section>
 
+<section id="why-rust">
+  <div class="wrap">
+    <h2>Why Rust</h2>
+    <p class="sub">I wanted to learn a language with a long future, not only finish a project. Rust is where new systems software is being written: it is in the Linux kernel, in Android, in Windows and behind large parts of the web. A phone on a shelf turned out to be a very good reason to use it.</p>
+    <div class="grid3">
+      <div class="card">
+        <h3>No garbage collector</h3>
+        <p>Memory is freed at a moment the compiler already knows, so there are no pauses and no extra RAM kept in reserve. Under load the server stays at about 11 MB.</p>
+      </div>
+      <div class="card">
+        <h3>Mistakes caught before they run</h3>
+        <p>In safe Rust, use after free and data races do not compile, and every possible failure is part of a function's type. On a server that holds other people's files, that is worth the stricter rules.</p>
+      </div>
+      <div class="card">
+        <h3>One small program</h3>
+        <p>A single executable replaced an interpreter, a virtual environment and a web server with its workers. There is less to start, to update and to break.</p>
+      </div>
+    </div>
+
+    <h2 style="margin-top:64px">Under load, on the same phone</h2>
+    <p class="sub">Requests answered per second with eight clients asking without pause, same data, same six low-power cores. Longer is better.</p>
+    <div class="legend"><span><i style="background:#5b6987"></i>Python / Flask</span><span><i style="background:var(--rust)"></i>Rust</span></div>
+    <div class="bars">
+      <div class="bar-row">
+        <div class="label">Folder listing<small>half of the answers within 232 ms, now 23 ms</small></div>
+        <div class="track"><div class="bar py" style="width:11%"></div><div class="bar rs" style="width:100%"></div></div>
+        <div class="gain">35 → 327</div>
+      </div>
+      <div class="bar-row">
+        <div class="label">Alert history<small>half of the answers within 210 ms, now 27 ms</small></div>
+        <div class="track"><div class="bar py" style="width:14%"></div><div class="bar rs" style="width:100%"></div></div>
+        <div class="gain">38 → 276</div>
+      </div>
+      <div class="bar-row">
+        <div class="label">Session check<small>half of the answers within 101 ms, now 25 ms</small></div>
+        <div class="track"><div class="bar py" style="width:26%"></div><div class="bar rs" style="width:100%"></div></div>
+        <div class="gain">77 → 299</div>
+      </div>
+    </div>
+    <p class="sub" style="margin:28px 0 0">Memory while answering: 68 MB for Python, 11 MB for Rust. Measured on 24 December 2026 in one run of six seconds each; the Python side ran as it did in production, with one Gunicorn worker and four threads.</p>
+  </div>
+</section>
+
 <section id="how">
   <div class="wrap">
     <h2>How you replace a backend that people are using</h2>
@@ -258,7 +303,7 @@
     </div>
 
     <h2 style="margin-top:64px">A look at the interface</h2>
-    <p class="sub">A responsive web dashboard, plus a native Android companion for the camera source and independent outage alerts. The web screenshots use a demo account with sample data.</p>
+    <p class="sub"><a href="demo/">Open the demo</a> and click through the real pages, with invented data and no sign-in. A responsive web dashboard, plus a native Android companion for the camera source and independent outage alerts. The web screenshots use a demo account with sample data.</p>
     <div class="gallery">
       <figure><img src="screenshots/01-dashboard.png" alt="Main dashboard" loading="lazy"><figcaption>Dashboard</figcaption></figure>
       <figure><img src="screenshots/03-system-status.png" alt="Resource monitoring" loading="lazy"><figcaption>Live resource monitoring</figcaption></figure>
@@ -284,7 +329,7 @@
 <footer>
   <div class="wrap">
     <span>CloudInBuzunar, a personal engineering project.</span>
-    <span><a href="https://github.com/clementinny/cloud-in-buzunar">Source code</a> · <a href="https://github.com/clementinny/cloud-in-buzunar/blob/main/docs/CASE_STUDY.md">Case study</a></span>
+    <span><a href="demo/">Demo</a> · <a href="https://github.com/clementinny/cloud-in-buzunar">Source code</a> · <a href="https://github.com/clementinny/cloud-in-buzunar/blob/main/docs/CASE_STUDY.md">Case study</a></span>
   </div>
 </footer>
 

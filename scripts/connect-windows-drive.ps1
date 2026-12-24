@@ -3,7 +3,7 @@ Connects this PC to the network drive of CloudInBuzunar.
 
   powershell -ExecutionPolicy Bypass -File scripts\connect-windows-drive.ps1 -Address https://HOST:8443/dav -User NAME
 
-The key is asked for in a separate window and kept by Windows Credential Manager. Make one on
+The key is asked for here, without showing it, and kept by Windows Credential Manager. Make one on
 the dashboard: My files > Network drive.
 
   -AllowLargeFiles   Windows stops WebDAV downloads at 50 MB. This raises the limit to 4 GB, the
@@ -51,7 +51,9 @@ if ($Address -notmatch '^https://[^/\s]+/dav/?$') { throw 'The address looks lik
 if (-not $User) { throw 'Give the account name with -User.' }
 if (Test-Path "$drive\") { throw "$drive is already used. Choose another letter with -Letter." }
 
-$secret = Get-Credential -UserName $User -Message 'Paste the drive key made on the dashboard.'
+Write-Host 'Paste the drive key made on the dashboard (right-click pastes; it stays hidden), then press Enter.'
+$typed = Read-Host 'Key' -AsSecureString
+$secret = if ($typed.Length) { New-Object pscredential $User, $typed }
 if (-not $secret) { return }
 # Through the Windows interfaces, so the key never appears in a command line.
 Add-Type -Namespace Cloud -Name Drive -MemberDefinition @'

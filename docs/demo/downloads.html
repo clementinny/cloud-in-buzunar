@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+
+    <title>Download Manager · CloudInBuzunar</title>
+
+    <link
+        rel="stylesheet"
+        href="static/css/app.css?v=downloads-2"
+    >
+    <link
+        rel="stylesheet"
+        href="static/css/downloads.css?v=4"
+    >
+
+    <script
+        defer
+        src="static/js/downloads.js?v=6"
+    ></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+
+<body class="downloads-page">
+    <header class="downloads-header">
+        <a class="back-link" href="index.html">
+            ← Dashboard
+        </a>
+
+        <p class="downloads-label">
+            CloudInBuzunar · aria2
+        </p>
+
+        <h1>Download Manager</h1>
+
+        <p>
+            Send a link and the server downloads the file in the background.
+        </p>
+    </header>
+
+    <main class="downloads-main">
+        <section class="downloads-status-panel">
+            <div>
+                <h2>Service</h2>
+                <p id="downloads-service-status">
+                    Checking...
+                </p>
+            </div>
+
+            <div class="downloads-service-actions">
+                <button
+                    id="transmission-service-button"
+                    class="secondary-button"
+                    type="button"
+                    disabled
+                >
+                    Checking Transmission...
+                </button>
+
+                <button
+                    id="refresh-downloads-button"
+                    type="button"
+                    disabled
+                >
+                    Refresh
+                </button>
+            </div>
+        </section>
+
+        <p
+            id="transmission-service-message"
+            class="transmission-service-message"
+        >
+            You can stop the whole service or only the seeding of one torrent.
+        </p>
+
+        <form
+            id="new-download-form"
+            class="new-download-panel"
+            hidden
+        >
+            <div>
+                <h2>New download</h2>
+                <p>
+                    HTTP, HTTPS and magnet links are accepted.
+                </p>
+            </div>
+
+            <label for="download-url-input">
+                File link
+            </label>
+
+            <textarea
+                id="download-url-input"
+                rows="4"
+                placeholder="https://... or magnet:?xt=..."
+                required
+            ></textarea>
+
+            <div class="download-options">
+                <label>
+                    User
+
+                    <select
+                        id="download-owner-select"
+                        required
+                    ></select>
+                </label>
+
+                <label>
+                    Destination
+
+                    <select
+                        id="download-destination-select"
+                        required
+                    >
+                        <option value="media">
+                            Media library
+                        </option>
+
+                        <option value="files">
+                            File Vault
+                        </option>
+                    </select>
+                </label>
+            </div>
+
+<div class="torrent-upload">
+    <div>
+        <strong>Or upload a .torrent file</strong>
+
+        <p>
+            The server will download the torrent contents automatically.
+        </p>
+    </div>
+
+    <input
+        id="torrent-file-input"
+        type="file"
+        accept=".torrent,application/x-bittorrent"
+    >
+
+    <button
+        id="start-torrent-button"
+        class="secondary-button"
+        type="button"
+        disabled
+    >
+        Start torrent
+    </button>
+</div>
+
+            <div class="new-download-actions">
+                <p
+                    id="new-download-message"
+                    hidden
+                ></p>
+
+                <button
+                    id="start-download-button"
+                    type="submit"
+                >
+                    Start download
+                </button>
+            </div>
+        </form>
+
+        <section class="downloads-list-panel">
+            <div class="downloads-list-toolbar">
+                <div>
+                    <h2>Downloads</h2>
+                    <p id="downloads-count">
+                        0 downloads
+                    </p>
+                </div>
+
+                <span id="downloads-total-speed">
+                    0 B/s
+                </span>
+            </div>
+
+            <p id="downloads-message">
+                There are no downloads.
+            </p>
+
+            <div id="downloads-list"></div>
+        </section>
+    </main>
+</body>
+</html>

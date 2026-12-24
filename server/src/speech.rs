@@ -181,7 +181,8 @@ fn voices_json(voices: &[(f64, f64)]) -> Value {
 /// Salvează momentele și, pentru o înregistrare proaspătă, trimite alerta codată.
 pub(crate) fn save(db: &Path, recording: i64, voices: &[(f64, f64)]) -> rusqlite::Result<()> {
     let mut db = open(db, true)?;
-    let tx = db.transaction()?;
+    // From the start: a transaction that begins by reading gives up at once if someone else writes.
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute(TABLE, [])?;
     let status = if voices.is_empty() { "complete" } else { "pending" };
     let changed = tx.execute(
@@ -547,6 +548,23 @@ pub(crate) fn start(data: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_waits_for_another_writer() {
+        let data = std::env::temp_dir().join(format!("cloud-speech-{}", std::process::id()));
+        crate::db_init::initialize(&data).unwrap();
+        let path = data.join("cloud-in-buzunar.sqlite3");
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE; UPDATE system_alert_settings SET enabled = enabled;").unwrap();
+        let worker = {
+            let path = path.clone();
+            std::thread::spawn(move || save(&path, 1, &[(1.0, 2.0)]))
+        };
+        std::thread::sleep(Duration::from_millis(400));
+        other.execute_batch("COMMIT").unwrap();
+        worker.join().unwrap().unwrap();
+        std::fs::remove_dir_all(&data).unwrap();
+    }
 
     #[test]
     fn short_sounds_are_not_a_voice() {

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+    <meta name="theme-color" content="#0f172a">
+
+    <title>Messages · CloudInBuzunar</title>
+
+    <link
+        rel="stylesheet"
+        href="static/css/app.css?v=22"
+    >
+    <link
+        rel="stylesheet"
+        href="static/css/messages.css?v=2"
+    >
+
+    <script
+        defer
+        src="static/js/messages.js?v=2"
+    ></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+
+<body class="messages-page">
+    <header class="messages-header">
+        <a class="messages-back-link" href="index.html">← Dashboard</a>
+        <p class="messages-label">CloudInBuzunar · Private</p>
+        <h1>Messages</h1>
+        <p>
+            Private conversations between the active accounts on this server.
+        </p>
+    </header>
+
+    <main class="messages-main">
+        <p id="messages-error" role="alert" hidden></p>
+
+        <section class="messenger" aria-label="Private messaging">
+            <aside class="contacts-panel">
+                <div class="contacts-heading">
+                    <div>
+                        <h2>Conversations</h2>
+                        <p id="signed-in-user">Loading...</p>
+                    </div>
+                    <button
+                        id="refresh-contacts"
+                        class="icon-button"
+                        type="button"
+                        aria-label="Refresh users"
+                        title="Refresh"
+                    >
+                        ↻
+                    </button>
+                </div>
+
+                <div
+                    id="contacts-list"
+                    class="contacts-list"
+                    aria-live="polite"
+                ></div>
+
+                <p id="contacts-empty" class="contacts-empty" hidden>
+                    There are no other active users yet.
+                </p>
+            </aside>
+
+            <section class="conversation-panel">
+                <div id="conversation-placeholder" class="conversation-placeholder">
+                    <div aria-hidden="true">✦</div>
+                    <h2>Choose a conversation</h2>
+                    <p>
+                        Select a user to see the history and send a message.
+                    </p>
+                </div>
+
+                <div id="conversation" class="conversation" hidden>
+                    <div class="conversation-heading">
+                        <div>
+                            <h2 id="conversation-name">—</h2>
+                            <p id="conversation-role">Active user</p>
+                        </div>
+                        <span class="encryption-badge">
+                            Encrypted on the server
+                        </span>
+                    </div>
+
+                    <div
+                        id="message-list"
+                        class="message-list"
+                        aria-live="polite"
+                    ></div>
+
+                    <form id="message-form" class="message-form">
+                        <label for="message-content">Your message</label>
+                        <div class="message-composer">
+                            <textarea
+                                id="message-content"
+                                maxlength="2000"
+                                rows="2"
+                                placeholder="Write a message..."
+                                required
+                            ></textarea>
+                            <button id="send-message" type="submit">
+                                Send
+                            </button>
+                        </div>
+                        <div class="composer-footer">
+                            <p id="message-status" role="status"></p>
+                            <span id="message-counter">0 / 2000</span>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        </section>
+
+        <p class="messages-privacy-note">
+            Messages are encrypted in the database, and the interface shows a conversation only to its two participants. This is not end-to-end encryption: the server holds the key needed to display them.
+        </p>
+    </main>
+</body>
+</html>

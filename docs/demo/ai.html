@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+
+    <title>Local AI · CloudInBuzunar</title>
+
+    <link
+        rel="stylesheet"
+        href="static/css/app.css?v=ai-2"
+    >
+    <link
+        rel="stylesheet"
+        href="static/css/ai.css?v=3"
+    >
+
+    <script
+        defer
+        src="static/js/ai.js?v=6"
+    ></script>
+    <link rel="stylesheet" href="static/css/cyber.css?v=5">
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+
+<body class="ai-page">
+    <header class="ai-header">
+        <a class="ai-back-link" href="index.html">
+            ← Dashboard
+        </a>
+
+        <p class="ai-label">CloudInBuzunar · Local AI</p>
+        <h1>Chat with Qwen</h1>
+        <p>
+            Messages are processed locally on your phone.
+        </p>
+    </header>
+
+    <main class="ai-main">
+        <section class="ai-status-panel">
+            <div>
+                <h2>Model</h2>
+                <p id="ai-status">Checking...</p>
+            </div>
+
+            <div
+                id="ai-model-controls"
+                class="ai-model-controls"
+                hidden
+            >
+                <label for="ai-model-select">
+                    AI mode
+                </label>
+
+                <div class="ai-model-row">
+                    <select id="ai-model-select"></select>
+                    <button
+                        id="ai-model-switch-button"
+                        class="secondary-button"
+                        type="button"
+                    >
+                        Enable
+                    </button>
+                </div>
+
+                <p
+                    id="ai-model-message"
+                    class="ai-model-message"
+                    hidden
+                ></p>
+            </div>
+
+            <button
+                id="clear-chat-button"
+                class="secondary-button"
+                type="button"
+            >
+                Clear conversation
+            </button>
+        </section>
+
+        <section
+            class="ai-chat-panel"
+            aria-labelledby="chat-title"
+        >
+            <div class="ai-chat-heading">
+                <div>
+                    <h2 id="chat-title">Chat</h2>
+                    <p id="ai-user-status">Checking session...</p>
+                </div>
+
+                <p id="ai-generation-status" hidden></p>
+            </div>
+
+            <div
+                id="ai-messages"
+                class="ai-messages"
+                aria-live="polite"
+            ></div>
+
+            <p
+                id="ai-error"
+                class="ai-error"
+                role="alert"
+                hidden
+            ></p>
+
+            <form id="ai-form" class="ai-form" hidden>
+                <label for="ai-prompt-input">
+                    Your message
+                </label>
+
+                <textarea
+                    id="ai-prompt-input"
+                    rows="4"
+                    maxlength="2000"
+                    placeholder="Ask a question..."
+                    required
+                ></textarea>
+
+                <div class="ai-form-footer">
+                    <p>
+                        History is stored in the server database.
+                    </p>
+
+                    <button id="ai-send-button" type="submit">
+                        Send
+                    </button>
+                </div>
+            </form>
+        </section>
+    </main>
+</body>
+</html>
