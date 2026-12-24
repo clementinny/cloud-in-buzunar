@@ -656,6 +656,21 @@ and can be deleted at any time; they are left out of the move kit. Deleting a fi
 also deletes its thumbnail. This needs ffmpeg 6 or newer; without it the page
 shows the original photos.
 
+## Day timeline
+
+**Dashboard > Day timeline** (`/day`, administrators only) shows one day on a bar:
+recordings, human voices, the phone being touched, moved or unplugged, alerts and your
+own photos.
+
+- Click anywhere to play the recording from that moment. Recordings follow one another
+  by themselves. **6 h** and **1 h** enlarge the bar.
+- The list below has the same moments, with what was said and the pictures taken when
+  the phone was touched. The hour of a row plays the recording from a few seconds before.
+- `/day#2026-12-24T14:05` opens a day at a minute.
+
+Recordings are kept as long as the Monitor page says, alerts for 30 days. Photos that
+say only the day they were taken, not the hour, are left out.
+
 ## Search
 
 The magnifier on every page, **Ctrl+K** or **/** searches everything the signed-in user

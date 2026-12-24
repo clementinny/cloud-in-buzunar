@@ -7,7 +7,7 @@
         ["Dashboard", "/", "home start files vault upload"], ["Photos", "/photos", "pictures albums timeline gallery poze"],
         ["Media", "/media", "music movies films upload muzica filme"], ["Downloads", "/downloads", "torrent magnet aria2 transmission descarcari"],
         ["Messages", "/messages", "chat conversations mesaje"], ["Local AI", "/ai", "assistant qwen chat"],
-        ["Live monitor", "/monitor", "camera microphone recordings voices inregistrari", true], ["Service status", "/status", "cpu battery temperature alerts backups earthquakes stare baterie", true],
+        ["Live monitor", "/monitor", "camera microphone recordings voices inregistrari", true], ["Day timeline", "/day", "today yesterday events what happened zi cronologie", true], ["Service status", "/status", "cpu battery temperature alerts backups earthquakes stare baterie", true],
         ["Automatic watchers", "/watchers", "web pages verificari", true], ["Phone screen", "/mirror", "mirror remote control ecran telefon", true],
     ];
     const KINDS = {
