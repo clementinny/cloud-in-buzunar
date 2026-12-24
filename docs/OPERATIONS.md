@@ -656,6 +656,25 @@ and can be deleted at any time; they are left out of the move kit. Deleting a fi
 also deletes its thumbnail. This needs ffmpeg 6 or newer; without it the page
 shows the original photos.
 
+## Asking about the server
+
+On the **Local AI** page, administrators can tick **Ask about my server** and ask in
+Romanian or English: what happened today, last night or on a date, whether everything is
+well, what was said, whether anyone touched the phone.
+
+The answer comes in two parts:
+
+1. **From the server**, at once and without the model: rules read the day and the subject
+   from the question and pick the exact lines. Each links to its moment on the Day page.
+   A question without a day (`Când ajunge pachetul?`) looks for its words in everything
+   that was said on the recordings.
+2. **Qwen, in words**: the local model tells the same lines in a few sentences, shown as
+   they are written. It receives nothing but those lines. On the A70 this takes one to two
+   minutes, more if the model has to start. It can be stopped or switched off.
+
+The first part is exact. The model can be wrong, the 1.5B one often in Romanian. Private
+messages are never used. Neither the questions nor the answers are stored.
+
 ## Day timeline
 
 **Dashboard > Day timeline** (`/day`, administrators only) shows one day on a bar:

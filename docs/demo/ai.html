@@ -17,13 +17,14 @@
     >
     <link
         rel="stylesheet"
-        href="static/css/ai.css?v=3"
+        href="static/css/ai.css?v=4"
     >
 
     <script
         defer
-        src="static/js/ai.js?v=6"
+        src="static/js/ai.js?v=7"
     ></script>
+    <script defer src="static/js/ask.js?v=1"></script>
     <link rel="stylesheet" href="static/css/cyber.css?v=6">
     <script defer src="static/js/cyber.js?v=2"></script>
     <script defer src="static/js/notifications.js?v=5"></script>
@@ -114,6 +115,26 @@
             ></p>
 
             <form id="ai-form" class="ai-form" hidden>
+                <div id="ai-server" class="ai-server" hidden>
+                    <label>
+                        <input id="ai-about-server" type="checkbox">
+                        Ask about my server
+                    </label>
+
+                    <div id="ai-examples" class="ai-examples" hidden>
+                        <button type="button">Ce s-a întâmplat azi?</button>
+                        <button type="button">E totul ok cu serverul?</button>
+                        <button type="button">Ce s-a vorbit ieri?</button>
+                        <button type="button">A umblat cineva la telefon?</button>
+                        <button type="button">What happened last night?</button>
+                    </div>
+
+                    <label hidden>
+                        <input id="ai-words" type="checkbox" checked>
+                        Let the AI also put it in words (one to two minutes)
+                    </label>
+                </div>
+
                 <label for="ai-prompt-input">
                     Your message
                 </label>
@@ -128,8 +149,17 @@
 
                 <div class="ai-form-footer">
                     <p>
-                        History is stored in the server database.
+                        History is stored in the server database. Questions about the server are not.
                     </p>
+
+                    <button
+                        id="ai-stop-button"
+                        class="secondary-button"
+                        type="button"
+                        hidden
+                    >
+                        Stop
+                    </button>
 
                     <button id="ai-send-button" type="submit">
                         Send

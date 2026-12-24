@@ -278,3 +278,92 @@
     }
 }
 
+
+/* Questions about the server. */
+.ai-server {
+    display: grid;
+    gap: 12px;
+}
+
+.ai-server label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.ai-server label[hidden],
+.ai-examples[hidden] {
+    display: none;
+}
+
+.ai-server input {
+    width: auto;
+}
+
+.ai-examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ai-examples button {
+    min-height: 0;
+    padding: 8px 12px;
+    font-size: 0.8rem;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.ai-facts {
+    width: min(100%, 720px);
+}
+
+.ai-facts ul {
+    display: grid;
+    gap: 5px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ai-facts li {
+    overflow-wrap: anywhere;
+}
+
+.ai-message.ai-facts a {
+    display: inline;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--neon-cyan);
+    font: inherit;
+    letter-spacing: 0;
+    text-decoration: underline;
+    text-decoration-color: rgba(0, 240, 255, 0.35);
+    text-transform: none;
+    text-underline-offset: 3px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    clip-path: none;
+}
+
+.ai-message.ai-facts a:hover {
+    color: var(--neon-yellow);
+}
+
+.ai-facts ul + .ai-message-label {
+    margin-top: 16px;
+}
+
+.ai-facts .is-writing::after {
+    content: "▌";
+    color: var(--neon-green);
+    animation: cyber-blink 1s steps(1) infinite;
+}
+
+.ai-facts-note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+}

@@ -4,6 +4,7 @@ mod ai;
 mod ai_runtime;
 mod album_share;
 mod albums;
+mod ask;
 mod auth;
 mod backup;
 mod dav;
@@ -308,6 +309,10 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Err(original) => req = original,
         }
         match albums::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match ask::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
         }

@@ -388,6 +388,24 @@
             state.ai = {mode: body.mode, online: true};
             return aiStatus();
         }
+        if (is("POST", "/api/ai/facts")) {
+            const romanian = /[ăâîșț]|\b(ce|cine|azi|ieri|e|a)\b/i.test(body.message);
+            const time = (minutes) => new Date(now - minutes * 60_000).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+            const place = (minutes) => `day.html#${new Date(now - minutes * 60_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)}`;
+            const title = new Date().toLocaleDateString(romanian ? "ro-RO" : "en-GB", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
+            const lines = romanian
+                ? [["Serverul merge normal, toate serviciile verificate răspund.", "status.html"], ["Voci: 3 conversații."], [`${time(33)}: „Did you water the plants?”`, place(33)],
+                    [`${time(235)}: cineva a aprins ecranul telefonului`, place(235)], [`${time(236)}: telefonul a fost scos din priză`, place(236)], ["Poze: 3.", "photos.html"]]
+                : [["The server works normally; all checked services answer.", "status.html"], ["Voices: 3 conversations."], [`${time(33)}: “Did you water the plants?”`, place(33)],
+                    [`${time(235)}: someone turned on the phone screen`, place(235)], [`${time(236)}: the phone was unplugged`, place(236)], ["Photos: 3.", "photos.html"]];
+            return {language: romanian ? "ro" : "en", title, lines: lines.map(([text, link = null]) => ({text, link}))};
+        }
+        if (is("POST", "/api/ai/ask")) {
+            state.ai.online = true;
+            return new Blob([/[ăâîșț]|\b(ce|cine|azi|ieri|e|a)\b/i.test(body.message)
+                ? "Azi serverul a mers normal. S-a vorbit despre udatul plantelor, iar cineva a scos telefonul din priză și i-a aprins ecranul."
+                : "The server worked normally today. Someone talked about watering the plants, and the phone was unplugged and its screen turned on."]);
+        }
         if (is("POST", "/api/ai/chat")) {
             const [, text] = ANSWERS.find(([pattern]) => pattern.test(body.message)) || [null, "The demo has no language model, so I only know a few answers. On the phone, Qwen2.5 runs locally through llama.cpp and answers anything. Try asking about Rust, privacy or the phone."];
             const at = () => new Date().toISOString();

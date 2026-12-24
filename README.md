@@ -58,6 +58,7 @@
 
 - **Files and sharing:** per-user file vaults, uploads with integrity checks, expiring public download links with download limits
 - **Media:** photo, audio and video library with thumbnails, streaming, range requests and browser-friendly audio conversion
+- **Ask the server:** "what happened today?" in Romanian or English; exact facts in a moment, found by rules, then told by the local model from those facts only
 - **Day timeline:** a whole day on one zoomable bar, with recordings, voices, alerts and photos; click any moment to play it
 - **Search:** one box, on every page, over files, photos (also by date), encrypted messages, AI chats and what was said on the recordings; no index and no query log
 - **Photos:** a timeline by the day each photo was taken, albums, a full-screen viewer with swipe and zoom, `.zip` downloads and expiring album links that show nothing else of the server

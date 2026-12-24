@@ -69,6 +69,11 @@ async function loadServerMessages() {
 
 
 function createMessageElement(message) {
+    // An answer about the server, already drawn by ask.js.
+    if (message.element) {
+        return message.element;
+    }
+
     const article = document.createElement("article");
     const label = document.createElement("p");
     const content = document.createElement("p");
