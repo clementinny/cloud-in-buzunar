@@ -653,7 +653,8 @@ when their tab is opened.
 photo or a video. ffmpeg makes it on first use, one at a time, on the slow cores.
 The results are kept in `~/cloud-in-buzunar-data/cache/thumbnails` (at most 3,000)
 and can be deleted at any time; they are left out of the move kit. Deleting a file
-also deletes its thumbnail.
+also deletes its thumbnail. This needs ffmpeg 6 or newer; without it the page
+shows the original photos.
 
 ## Vaultwarden password vault
 
