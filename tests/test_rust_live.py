@@ -4,7 +4,6 @@ import http.client
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import sqlite3
 import subprocess
@@ -152,16 +151,13 @@ class LiveTests(unittest.TestCase):
         (library / "broken.jpg").write_bytes(b"not a picture")
         (library / "list.jpg").write_text(f"#EXTM3U\n#EXTINF:1,\nfile://{library}/clip.mp4\n#EXT-X-ENDLIST\n")
         path = "/api/media-thumbnails/"
-        # Older versions of ffmpeg ignore the EXIF note, so the picture stays on its side.
-        banner = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True, check=True).stdout.split()[2]
-        turned = "480,640" if int(re.match(r"n?(\d+)|", banner)[1] or 99) >= 8 else "640,480"
 
         def size(content):
             (library.parent / "check.jpg").write_bytes(content)
             return subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
                                    str(library.parent / "check.jpg")], capture_output=True, text=True, check=True).stdout.strip()
 
-        for name, expected in (("large%20%25d.jpg", "640,480"), ("turned.jpg", turned), ("small.png", "120,90"), ("clip.mp4", "640,360")):
+        for name, expected in (("large%20%25d.jpg", "640,480"), ("turned.jpg", "480,640"), ("small.png", "120,90"), ("clip.mp4", "640,360")):
             status, content, headers = self.call("GET", path + name, headers=self.member)
             self.assertEqual((status, headers["Content-Type"]), (200, "image/jpeg"), name)
             self.assertEqual(size(content), expected, name)
