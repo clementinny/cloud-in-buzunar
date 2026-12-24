@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
+    <title>Day · CloudInBuzunar</title>
+    <link rel="stylesheet" href="static/css/app.css?v=26">
+    <link rel="stylesheet" href="static/css/cyber.css?v=6">
+    <link rel="stylesheet" href="static/css/photo-viewer.css?v=1">
+    <link rel="stylesheet" href="static/css/day.css?v=1">
+    <script defer src="static/js/photo-viewer.js?v=1"></script>
+    <script defer src="static/js/day.js?v=1"></script>
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=5"></script>
+    <script defer src="static/js/search.js?v=1"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+<body class="day-page">
+    <header>
+        <a href="index.html">← Dashboard</a>
+        <p class="page-label">CloudInBuzunar · Day</p>
+        <h1 id="day-title">Day</h1>
+        <p id="day-facts" role="status">Loading…</p>
+    </header>
+
+    <main>
+        <section class="day-panel" aria-label="The day">
+            <div class="day-tools">
+                <button id="day-previous" type="button" aria-label="The day before">‹</button>
+                <input id="day-date" type="date" aria-label="Date">
+                <button id="day-next" type="button" aria-label="The next day">›</button>
+                <button id="day-today" type="button">Today</button>
+                <div class="day-zoom" role="group" aria-label="How much is shown">
+                    <button type="button" data-zoom="1" aria-pressed="true">24 h</button>
+                    <button type="button" data-zoom="4" aria-pressed="false">6 h</button>
+                    <button type="button" data-zoom="24" aria-pressed="false">1 h</button>
+                </div>
+            </div>
+
+            <div class="day-frame">
+                <div class="day-names" aria-hidden="true">
+                    <span></span><span>Rec</span><span>Voices</span><span>Phone</span><span>Alerts</span><span>Photos</span>
+                </div>
+                <div id="day-scroll" class="day-scroll">
+                    <div id="day-track" class="day-track" aria-hidden="true"></div>
+                </div>
+            </div>
+            <p id="day-hint" class="day-hint">Click anywhere on the bar to play the recording from that moment. Everything on it is also in the list below.</p>
+            <p id="day-message" class="day-message" role="alert" hidden></p>
+        </section>
+
+        <section id="day-player" class="day-player" aria-label="Player" hidden>
+            <video id="day-video" controls playsinline preload="metadata"></video>
+            <p id="day-now" role="status"></p>
+        </section>
+
+        <section class="day-list" aria-label="What happened">
+            <div class="day-filters" role="group" aria-label="Show">
+                <button type="button" data-kind="all" aria-pressed="true">All</button>
+                <button type="button" data-kind="voice" aria-pressed="false">Voices</button>
+                <button type="button" data-kind="touch" aria-pressed="false">Phone</button>
+                <button type="button" data-kind="alert" aria-pressed="false">Alerts</button>
+                <button type="button" data-kind="photo" aria-pressed="false">Photos</button>
+            </div>
+            <ol id="day-events"></ol>
+        </section>
+    </main>
+</body>
+</html>

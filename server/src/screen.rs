@@ -34,6 +34,10 @@ fn folder(files: &Files) -> PathBuf {
     files.db.with_file_name("screen-photos")
 }
 
+pub(crate) fn has_photo(files: &Files, event: i64) -> bool {
+    folder(files).join(format!("{event}.jpg")).is_file()
+}
+
 fn store(folder: &Path, event: i64, photo: &[u8]) -> std::io::Result<()> {
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
     let path = folder.join(format!("{event}.jpg"));

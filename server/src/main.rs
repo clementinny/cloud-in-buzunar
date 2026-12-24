@@ -7,6 +7,7 @@ mod albums;
 mod auth;
 mod backup;
 mod dav;
+mod day;
 mod db;
 mod db_init;
 mod device;
@@ -310,6 +311,10 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Ok(response) => return response,
             Err(original) => req = original,
         }
+        match day::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
         match search::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
@@ -452,7 +457,7 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
 /// Below the two seconds that `restart_rust` in cloud-services.sh waits before starting again.
 const STOP_WITHIN: Duration = Duration::from_millis(1500);
 
-const PAGES: [(&str, &str, &str); 9] = [
+const PAGES: [(&str, &str, &str); 10] = [
     ("/", "dashboard", "index"),
     ("/ai", "ai.ai_page", "ai"),
     ("/downloads", "downloads.downloads_page", "downloads"),
@@ -466,6 +471,7 @@ const PAGES: [(&str, &str, &str); 9] = [
     ("/watchers", "web_watchers.watchers_page", "watchers"),
     ("/mirror", "mirror", "mirror"),
     ("/photos", "photos", "photos"),
+    ("/day", "day", "day"),
 ];
 
 fn public_page(name: &str) -> std::io::Result<String> {

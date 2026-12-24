@@ -424,6 +424,24 @@
             state.media = state.media.filter((m) => m.path !== found[1]);
             return {deleted: found[1]};
         }
+        if (is("GET", "/api/day")) {
+            const [from, to] = [Number(query.get("from")), Number(query.get("to"))];
+            const inside = (at) => at >= from && at < to;
+            const recordings = [];
+            // The same short films, as if the monitor had recorded since two days ago, with a pause for lunch.
+            for (let at = Math.floor(now / 1000) - 2 * 86400, id = 0; at < now / 1000 - 600; at += 600, id += 1) {
+                const hour = new Date(at * 1000).getHours();
+                if (at + 50 > from && at < to && hour !== 12) {
+                    const source = state.recordings[id % 11 === 4 ? 0 : id % 17 === 9 ? 2 : 1];
+                    recordings.push({id: at, mode: "video", start: at, end: at + 600, play_url: "/api/monitor/recordings/1",
+                        voices: hour > 6 && hour < 23 ? source.voices.map(([start, end, text]) => ({start, end, text})) : []});
+                }
+            }
+            const alerts = state.alerts.map((a) => ({...a, type: a.event_type, at: Date.parse(a.created_at) / 1000})).filter((a) => a.category !== "voice" && inside(a.at))
+                .map((a) => ({...a, touched: /^device:.*:(screen|movement)$/.test(a.alert_key), photo: /:screen$/.test(a.alert_key)}));
+            const photos = state.media.filter((m) => m.media_type !== "audio" && inside(m.modified_at)).map((m) => ({path: m.path, film: m.media_type === "video", modified_at: Math.floor(m.modified_at), at: m.modified_at}));
+            return {recordings, alerts, photos, first: now / 1000 - 2 * 86400};
+        }
         if (is("POST", "/api/search")) {
             const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
             const words = fold(body?.query || "").split(/\s+/).filter(Boolean);
