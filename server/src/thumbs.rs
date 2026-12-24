@@ -82,7 +82,8 @@ async fn draw(target: &Path, video: bool, to: &Path) -> Option<()> {
     // A film often starts black; a very short one has nothing after the first second.
     for start in if video { &["1", "0"][..] } else { &["0"][..] } {
         let mut command = speech::quiet(&ffmpeg);
-        command.args(["-hide_banner", "-loglevel", "error", "-threads", "1", "-lowres", reduction(video, bytes)]);
+        // `-nostdin`: the picture arrives there; ffmpeg must not read it as keyboard commands.
+        command.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "1", "-lowres", reduction(video, bytes)]);
         if *start != "0" {
             command.args(["-ss", start]);
         }
