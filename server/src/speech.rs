@@ -126,7 +126,7 @@ fn cpu_temperature() -> Option<f64> {
 }
 
 /// Programele de calcul rulează cu prioritate mică: serverul și înregistrarea au întâietate.
-fn quiet(program: &Path) -> tokio::process::Command {
+pub(crate) fn quiet(program: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new("nice");
     command.args(["-n", "15"]).arg(program).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
     static SMALL: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| small_cores(&core_speeds()));

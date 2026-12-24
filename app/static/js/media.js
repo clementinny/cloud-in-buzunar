@@ -116,6 +116,17 @@ function getMediaUrl(path, download = false) {
 
 
 
+// The small picture; the date makes a replaced file load again.
+function getThumbnailUrl(file) {
+    const owner = getOwnerQuery(false);
+
+    return (
+        `/api/media-thumbnails/${encodeMediaPath(file.path)}` +
+        `${owner}${owner ? "&" : "?"}v=${Math.round(file.modified_at)}`
+    );
+}
+
+
 function clearSelectedFile() {
     selectedFile = null;
     fileInput.value = "";
@@ -144,6 +155,17 @@ function selectFile(file) {
 }
 
 
+// "poster" has no lazy loading of its own.
+const videoPosters = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+        if (entry.isIntersecting) {
+            entry.target.poster = entry.target.dataset.poster;
+            videoPosters.unobserve(entry.target);
+        }
+    }
+}, {rootMargin: "300px"});
+
+
 function createPreview(file) {
     const preview = document.createElement("div");
     const mediaUrl = getMediaUrl(file.path);
@@ -154,11 +176,23 @@ function createPreview(file) {
     if (file.media_type === "image") {
         const image = document.createElement("img");
 
-        image.src = mediaUrl;
+        const link = document.createElement("a");
+
+        link.href = mediaUrl;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.className = "media-preview-link";
+
         image.alt = file.name;
         image.loading = "lazy";
+        image.decoding = "async";
+        image.addEventListener("error", () => {
+            image.src = mediaUrl;
+        }, {once: true});
+        image.src = getThumbnailUrl(file);
 
-        preview.append(image);
+        link.append(image);
+        preview.append(link);
         return preview;
     }
 
@@ -167,7 +201,9 @@ function createPreview(file) {
 
         video.src = mediaUrl;
         video.controls = true;
-        video.preload = "metadata";
+        video.preload = "none";
+        videoPosters.observe(video);
+        video.dataset.poster = getThumbnailUrl(file);
 
         preview.append(video);
         return preview;
@@ -268,8 +304,10 @@ function renderMedia() {
 
         name.textContent = file.name;
         details.textContent =
-            `${formatBytes(file.size_bytes)} · ` +
-            file.media_type;
+            `${new Date(file.modified_at * 1000).toLocaleDateString(
+                "en-GB",
+                {day: "numeric", month: "short", year: "numeric"},
+            )} · ${formatBytes(file.size_bytes)}`;
 
         downloadLink.href = getMediaUrl(
             file.path,

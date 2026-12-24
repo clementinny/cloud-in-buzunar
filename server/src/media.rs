@@ -85,7 +85,7 @@ pub(crate) fn validate_media_name(value: Option<&Value>) -> Option<Result<String
 
 /// `detect_media_type(name)`: (tipul media, tipul MIME); `None` pentru nume cu `:`
 /// (pe care `mimetypes` le citește ca URL-uri).
-fn detect(name: &str) -> Option<(Option<&'static str>, Option<&'static str>)> {
+pub(crate) fn detect(name: &str) -> Option<(Option<&'static str>, Option<&'static str>)> {
     if name.contains(':') {
         return None;
     }
@@ -161,7 +161,7 @@ fn valid_upload_id(id: &str) -> bool {
 }
 
 /// `get_requested_media_user()`; `Err(răspuns)` ca `MediaOwnerError`.
-fn requested(db: &Path, query: Option<&str>, current: &User) -> Option<Result<User, Response>> {
+pub(crate) fn requested(db: &Path, query: Option<&str>, current: &User) -> Option<Result<User, Response>> {
     let owner = match query_param(query, "owner_id")? {
         None => return Some(Ok(current.clone())),
         Some(owner) if owner.is_empty() => return Some(Ok(current.clone())),
@@ -238,6 +238,7 @@ fn delete(files: &Files, user: &User, path: &str) -> Option<Response> {
         return Some(error(StatusCode::NOT_FOUND, "Media file not found"));
     }
     let name = target.file_name()?.to_str()?.to_owned();
+    crate::thumbs::forget(files, &target);
     if std::fs::remove_file(&target).is_err() {
         return Some(crate::fallback::server_error());
     }

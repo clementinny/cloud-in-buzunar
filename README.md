@@ -53,7 +53,8 @@
 ## What it does
 
 - **Files and sharing:** per-user file vaults, uploads with integrity checks, expiring public download links with download limits
-- **Media:** photo, audio and video library with streaming, range requests and browser-friendly audio conversion
+- **Media:** photo, audio and video library with thumbnails, streaming, range requests and browser-friendly audio conversion
+- **Live status:** sensors, services and alerts pushed to the page over one connection; one shared sampler that stops when nobody is watching
 - **Camera backup:** the companion app can copy new camera photos to the server by itself; it is off until the user turns it on
 - **Downloads:** HTTP and BitTorrent management through aria2 and Transmission
 - **Private messaging:** messages between users, encrypted at rest (AES-CTR + HMAC)
@@ -161,7 +162,7 @@ under `~/cloud-in-buzunar-data` and are never committed.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/03-system-status.png" alt="Resource dashboard"></td>
+    <td width="50%"><img src="docs/screenshots/03-system-status.png" alt="Live server vitals"></td>
     <td width="50%"><img src="docs/screenshots/05-status-history.png" alt="Thermal and battery history"></td>
   </tr>
   <tr>
@@ -191,6 +192,14 @@ under `~/cloud-in-buzunar-data` and are never committed.
   <tr>
     <td align="center"><sub>Honeypot: decoy hits and canary credentials</sub></td>
     <td align="center"><sub>Download manager</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/15-media-library.png" alt="Media library"></td>
+    <td width="50%"><img src="docs/screenshots/06-service-health.png" alt="Service health"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Media library with server-made thumbnails</sub></td>
+    <td align="center"><sub>Health of every service</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/10-android-source.png" alt="Android companion source controls"></td>

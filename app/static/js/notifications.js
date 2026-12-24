@@ -210,6 +210,7 @@
         };
         window.setInterval(update, REFRESH_MS);
         document.addEventListener("visibilitychange", update);
+        window.addEventListener("cloud-live-alert", update);
     }
 
     start();

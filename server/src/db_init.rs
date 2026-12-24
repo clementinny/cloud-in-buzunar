@@ -48,6 +48,19 @@ pub fn ensure_message_key(data: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
 }
 
+/// Without Python nobody creates the message key on first use. It is made at startup, but only
+/// while there are no messages: with some, a missing key must be restored, not replaced.
+pub fn first_message_key(data: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    if !data.join("message-encryption-key").exists() {
+        let db = Connection::open(data.join("cloud-in-buzunar.sqlite3"))?;
+        if db.query_row("SELECT count(*) FROM private_messages", [], |r| r.get::<_, i64>(0))? > 0 {
+            return Err("the message encryption key is missing; restore it from a backup".into());
+        }
+        ensure_message_key(data)?;
+    }
+    Ok(())
+}
+
 fn table_sql(db: &Connection, table: &str) -> rusqlite::Result<String> {
     db.query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |r| r.get(0))
 }

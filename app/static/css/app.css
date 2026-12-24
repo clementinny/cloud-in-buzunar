@@ -84,7 +84,7 @@ h1 {
     letter-spacing: -0.055em;
 }
 
-header > p:last-child {
+header > p:not(:first-child) {
     max-width: 620px;
     margin: 0;
     color: var(--muted);
@@ -127,7 +127,7 @@ article {
     min-height: 190px;
     padding: 20px;
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.72);
     transition:
         transform 180ms ease,
@@ -192,7 +192,7 @@ button {
     font-weight: 700;
     text-decoration: none;
     border: 1px solid rgba(139, 92, 246, 0.45);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(139, 92, 246, 0.15);
     cursor: pointer;
 }
@@ -237,7 +237,7 @@ button:disabled {
 
     section {
         padding: 18px;
-        border-radius: 18px;
+        border-radius: 3px;
     }
 
     article {
@@ -282,7 +282,7 @@ button:disabled {
     gap: 16px;
     padding: 14px 16px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.55);
 }
 
@@ -304,7 +304,7 @@ dialog {
     padding: 0;
     color: var(--text);
     border: 1px solid rgba(139, 92, 246, 0.4);
-    border-radius: 22px;
+    border-radius: 3px;
     background: #101827;
     box-shadow: 0 30px 100px rgba(0, 0, 0, 0.65);
 }
@@ -351,7 +351,7 @@ dialog input {
     color: var(--text);
     font: inherit;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     outline: none;
     background: rgba(2, 6, 23, 0.6);
 }
@@ -430,7 +430,7 @@ dialog input:focus {
     padding: 24px;
     text-align: center;
     border: 1px dashed rgba(139, 92, 246, 0.55);
-    border-radius: 18px;
+    border-radius: 3px;
     background: rgba(139, 92, 246, 0.06);
     cursor: pointer;
     transition:
@@ -458,7 +458,7 @@ dialog input:focus {
     place-items: center;
     color: white;
     font-size: 1.5rem;
-    border-radius: 14px;
+    border-radius: 3px;
     background: linear-gradient(135deg, var(--accent), #6366f1);
 }
 
@@ -469,7 +469,7 @@ dialog input:focus {
     gap: 16px;
     padding: 14px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.55);
 }
 
@@ -605,7 +605,7 @@ progress::-moz-progress-bar {
     margin: 18px 0;
     padding: 14px;
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.55);
 }
 
@@ -678,7 +678,7 @@ progress::-moz-progress-bar {
     margin-bottom: 16px;
     padding: 6px;
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.55);
 }
 
@@ -717,7 +717,7 @@ progress::-moz-progress-bar {
     margin-bottom: 16px;
     padding: 16px;
     border: 1px solid rgba(34, 211, 238, 0.28);
-    border-radius: 16px;
+    border-radius: 3px;
     background: rgba(34, 211, 238, 0.06);
 }
 
@@ -742,7 +742,7 @@ progress::-moz-progress-bar {
     padding: 0 12px;
     color: white;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     outline: none;
     background: #111827;
 }
@@ -807,7 +807,7 @@ progress::-moz-progress-bar {
 .registration-request-row {
     padding: 14px 16px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.55);
 }
 
@@ -866,7 +866,7 @@ progress::-moz-progress-bar {
     padding: 10px 12px;
     color: white;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     outline: none;
     background: #0f172a;
 }
@@ -883,7 +883,7 @@ progress::-moz-progress-bar {
     gap: 8px;
     padding: 14px;
     border: 1px solid rgba(34, 211, 238, 0.4);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(8, 145, 178, 0.1);
 }
 
@@ -943,7 +943,7 @@ progress::-moz-progress-bar {
 .share-row {
     padding: 14px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.55);
 }
 

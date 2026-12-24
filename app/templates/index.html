@@ -10,15 +10,17 @@
     <title>CloudInBuzunar</title>
 <link
     rel="stylesheet"
-    href="{{ url_for('static', filename='css/app.css') }}?v=24"
+    href="{{ url_for('static', filename='css/app.css') }}?v=25"
 >
 <script
     src="{{ url_for('static', filename='js/app.js') }}?v=24"
     defer
 ></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/live.css') }}?v=1">
+    <script defer src="{{ url_for('static', filename='js/live.js') }}?v=1"></script>
     <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
-    <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=4"></script>
+    <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=5"></script>
 </head>
 
 <body>
@@ -26,6 +28,16 @@
         <p>CloudInBuzunar</p>
         <h1>My personal cloud</h1>
         <p>Files, media, backups and AI straight from your pocket.</p>
+
+        <section class="live-strip" data-live-panel aria-label="Server vitals" hidden>
+            <span data-live-state="connecting">Connecting…</span>
+            <div class="live-item" data-level="cpu"><span>Processor</span><strong data-live="cpu">—</strong></div>
+            <div class="live-item" data-level="ram"><span>Memory</span><strong data-live="ram">—</strong></div>
+            <div class="live-item" data-level="heat"><span>Temperature</span><strong data-live="heat">—</strong></div>
+            <div class="live-item" data-level="battery"><span>Battery</span><strong data-live="battery">—</strong></div>
+            <div class="live-item is-rate"><span>↓ Received</span><strong data-live="down">—</strong></div>
+            <div class="live-item is-rate"><span>↑ Sent</span><strong data-live="up">—</strong></div>
+        </section>
     </header>
 
     <main>
