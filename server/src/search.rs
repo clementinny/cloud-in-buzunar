@@ -44,7 +44,7 @@ static TURN: Semaphore = Semaphore::const_new(2);
 
 // ----------------------------------------------------------------- words
 
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     text.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
 }
 
@@ -99,7 +99,7 @@ fn snippet(text: &str, words: &[String]) -> String {
     format!("{}{}{}", if start > 0 { "… " } else { "" }, middle.trim(), if end < clean.len() { " …" } else { "" })
 }
 
-const MONTHS: [(&str, &str); 12] = [
+pub(crate) const MONTHS: [(&str, &str); 12] = [
     ("january", "ianuarie"),
     ("february", "februarie"),
     ("march", "martie"),
@@ -287,8 +287,17 @@ fn assistant(db: &Connection, user: i64, words: &[String]) -> rusqlite::Result<V
     Ok(found)
 }
 
-/// What was said, with the moment it was said. Without the speech tools the table does not exist.
-fn voices(db: &Connection, words: &[String]) -> rusqlite::Result<Vec<Found>> {
+pub(crate) struct Spoken {
+    recording: i64,
+    video: bool,
+    /// Seconds from the start of the recording, and Unix seconds.
+    offset: i64,
+    pub at: i64,
+    pub text: String,
+}
+
+/// Everything that was said and written down. Without the speech tools the table does not exist.
+pub(crate) fn spoken(db: &Connection) -> rusqlite::Result<Vec<Spoken>> {
     let mut statement = db.prepare(
         "SELECT monitor_recordings.id, monitor_recordings.started_at, monitor_transcripts.voices_json, monitor_recordings.mode = 'video'
          FROM monitor_transcripts JOIN monitor_recordings ON monitor_recordings.id = monitor_transcripts.recording_id
@@ -302,15 +311,23 @@ fn voices(db: &Connection, words: &[String]) -> rusqlite::Result<Vec<Found>> {
         let (id, started, stored, video) = row?;
         let Ok(Value::Array(said)) = serde_json::from_str::<Value>(&stored) else { continue };
         for voice in said {
-            let Some(text) = voice["text"].as_str().filter(|text| all_in(&fold(text), words)) else { continue };
-            let at = voice["start"].as_f64().unwrap_or(0.0).max(0.0) as i64;
-            let when = seconds(&started) + at;
-            let value = json!({"title": if video { "Video recording" } else { "Audio recording" }, "text": snippet(text, words),
-                               "when": iso(when), "link": format!("/monitor#recording-{id}-{at}")});
-            found.push(Found { rank: 0, when, value });
+            let Some(text) = voice["text"].as_str() else { continue };
+            let offset = voice["start"].as_f64().unwrap_or(0.0).max(0.0) as i64;
+            found.push(Spoken { recording: id, video, offset, at: seconds(&started) + offset, text: text.to_owned() });
         }
     }
+    found.sort_by_key(|spoken| spoken.at);
     Ok(found)
+}
+
+fn voices(db: &Connection, words: &[String]) -> rusqlite::Result<Vec<Found>> {
+    let found = spoken(db)?.into_iter().filter(|s| all_in(&fold(&s.text), words)).map(|s| Found {
+        rank: 0,
+        when: s.at,
+        value: json!({"title": if s.video { "Video recording" } else { "Audio recording" }, "text": snippet(&s.text, words),
+                      "when": iso(s.at), "link": format!("/monitor#recording-{}-{}", s.recording, s.offset)}),
+    });
+    Ok(found.collect())
 }
 
 fn search(files: &Files, user: &User, words: &[String]) -> Option<Value> {

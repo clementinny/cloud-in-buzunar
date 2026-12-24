@@ -72,7 +72,7 @@ fn alerts(files: &Files, db: &Connection, from: &str, to: &str) -> rusqlite::Res
         let (id, key, created): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(7)?);
         let touched = key.starts_with("device:") && (key.ends_with(":screen") || key.ends_with(":movement"));
         Ok(json!({
-            "id": id, "category": r.get::<_, String>(2)?, "severity": r.get::<_, String>(3)?, "title": r.get::<_, String>(4)?,
+            "id": id, "key": key, "category": r.get::<_, String>(2)?, "severity": r.get::<_, String>(3)?, "title": r.get::<_, String>(4)?,
             "message": r.get::<_, String>(5)?, "type": r.get::<_, String>(6)?, "at": seconds(&created),
             "touched": touched, "photo": touched && screen::has_photo(files, id),
         }))
@@ -106,7 +106,7 @@ fn first(db: &Connection) -> Option<f64> {
         .reduce(f64::min)
 }
 
-fn day(files: &Files, user: i64, from: i64, to: i64) -> Option<Value> {
+pub(crate) fn day(files: &Files, user: i64, from: i64, to: i64) -> Option<Value> {
     let db = open(&files.db, false).ok()?;
     let (start, end) = (time(from)?, time(to)?);
     let log = |problem: &rusqlite::Error| eprintln!("day: {problem}");
