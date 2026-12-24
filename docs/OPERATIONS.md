@@ -633,6 +633,29 @@ RO-ALERT enabled on the phone.
 Like every other alert, it is silent on the home Wi-Fi. Set
 `CLOUD_EARTHQUAKES=false` to turn the feature off.
 
+## Live numbers
+
+The Status page and the strip on the dashboard receive their numbers over one
+Server-Sent Events connection, `GET /api/system/live`, for administrators only:
+sensors every two seconds, the service checks every ten, and a notice the moment
+an alert is stored. All open pages share one sampler. It starts with the first
+page, stops about ten seconds after the last one closes, and reads the sensors
+that need root through a single root shell, without starting a process per
+reading. A page left in a background tab disconnects by itself.
+
+If the connection is not available, the Status page asks for the service checks
+every ten seconds instead. Processes, power, security and backups are read only
+when their tab is opened.
+
+## Media thumbnails
+
+`GET /api/media-thumbnails/<file>` returns a picture of at most 640 pixels for a
+photo or a video. ffmpeg makes it on first use, one at a time, on the slow cores.
+The results are kept in `~/cloud-in-buzunar-data/cache/thumbnails` (at most 3,000)
+and can be deleted at any time; they are left out of the move kit. Deleting a file
+also deletes its thumbnail. This needs ffmpeg 6 or newer; without it the page
+shows the original photos.
+
 ## Vaultwarden password vault
 
 Vaultwarden runs from the official ARM64 image inside an unprivileged Termux

@@ -14,6 +14,7 @@ mod honeypot;
 mod html_tables;
 mod html_text;
 mod kit;
+mod live;
 mod logs;
 mod media;
 mod messages;
@@ -31,6 +32,7 @@ mod screen;
 mod speech;
 mod status;
 mod status_admin;
+mod thumbs;
 mod urlsplit;
 mod watch_fetch;
 mod watchers;
@@ -280,6 +282,14 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Ok(response) => return response,
             Err(original) => req = original,
         }
+        match live::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
+        match thumbs::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
         match quake::admin(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
@@ -501,6 +511,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         eprintln!("The database could not be prepared: {problem}");
     }
+    let standalone = env::var("CLOUD_RUST_STANDALONE").is_ok_and(|v| v == "true" || v == "1");
+    if standalone {
+        if let Err(problem) = db_init::first_message_key(&data) {
+            eprintln!("Messages: {problem}");
+        }
+    }
     let web = match (public_page("status"), public_page("messages")) {
         (Ok(status), Ok(messages)) => web::Web::load(&data, status, messages).map(Arc::new),
         _ => None,
@@ -522,7 +538,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: data.join("cloud-in-buzunar.sqlite3"),
         db_slots: Arc::new(Semaphore::new(4)),
         upstream: format!("http://127.0.0.1:{upstream}"),
-        standalone: env::var("CLOUD_RUST_STANDALONE").is_ok_and(|v| v == "true" || v == "1"),
+        standalone,
         files: web.clone().map(|web| {
             Arc::new(files::Files {
                 web,
@@ -552,6 +568,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     push::start(&data);
     speech::start(&data);
     quake::start(&data);
+    live::start(&data);
     photos::clean_up(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
@@ -566,6 +583,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app.fallback(dispatch).with_state(server))
         .with_graceful_shutdown(async move {
             term.recv().await;
+            live::close();
         })
         .await?;
     Ok(())

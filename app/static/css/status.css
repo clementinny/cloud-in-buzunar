@@ -107,7 +107,7 @@
     padding: 14px 18px;
     color: #fecdd3;
     border: 1px solid rgba(251, 113, 133, 0.45);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(127, 29, 29, 0.35);
 }
 
@@ -290,7 +290,7 @@
     gap: 7px;
     padding: 16px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.52);
 }
 
@@ -335,7 +335,7 @@
     gap: 12px;
     padding: 14px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.52);
 }
 
@@ -383,7 +383,7 @@
 .process-table-wrapper {
     overflow-x: auto;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
 }
 
 .process-table {
@@ -479,7 +479,7 @@
     margin: 22px 0;
     padding: 18px;
     border: 1px solid rgba(139, 92, 246, 0.35);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(139, 92, 246, 0.06);
 }
 
@@ -556,7 +556,7 @@
     grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr) auto;
     padding: 14px;
     border: 1px solid rgba(251, 191, 36, 0.35);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(133, 77, 14, 0.14);
 }
 
@@ -579,7 +579,7 @@
     min-height: 38px;
     padding: 8px 12px;
     border: 1px solid rgba(139, 92, 246, 0.65);
-    border-radius: 10px;
+    border-radius: 3px;
     color: #f8fafc;
     text-decoration: none;
 }
@@ -619,7 +619,7 @@
     padding: 14px 16px;
     color: #fde68a;
     border: 1px solid rgba(251, 191, 36, 0.3);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(133, 77, 14, 0.18);
 }
 
@@ -630,7 +630,7 @@
 #backup-action-status {
     margin: 0;
     padding: 12px 14px;
-    border-radius: 12px;
+    border-radius: 3px;
 }
 
 #backup-action-status.is-success {
@@ -658,7 +658,7 @@
     gap: 18px;
     padding: 16px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.52);
 }
 
@@ -712,7 +712,7 @@
     padding: 24px;
     text-align: center;
     border: 1px dashed var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
 }
 
 .status-legend {
@@ -786,7 +786,7 @@
     justify-content: flex-start;
     padding: 13px 16px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.6);
 }
 
@@ -837,7 +837,7 @@
 .battery-metric {
     padding: 15px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.5);
 }
 
@@ -869,7 +869,7 @@
 .thermal-sensors-card {
     padding: 18px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.48);
 }
 
@@ -949,7 +949,7 @@
 .history-chart-card svg {
     display: block;
     width: 100%;
-    height: 210px;
+    height: auto;
     margin-top: 12px;
     overflow: visible;
 }
@@ -1031,7 +1031,7 @@
     gap: 16px;
     padding: 18px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.48);
 }
 
@@ -1050,7 +1050,7 @@
 .alert-threshold-grid label {
     padding: 12px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(30, 41, 59, 0.5);
 }
 
@@ -1082,7 +1082,7 @@
     padding: 12px 14px;
     color: #a7f3d0;
     border: 1px solid rgba(52, 211, 153, 0.3);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(6, 78, 59, 0.24);
 }
 
@@ -1105,7 +1105,7 @@
     gap: 12px;
     padding: 14px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.52);
 }
 

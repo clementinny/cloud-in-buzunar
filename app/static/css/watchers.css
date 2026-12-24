@@ -104,7 +104,7 @@
     margin: 0;
     padding: 14px 16px;
     border: 1px solid rgba(248, 113, 113, 0.45);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(127, 29, 29, 0.24);
 }
 
@@ -116,7 +116,7 @@
 .watcher-card {
     padding: 18px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(2, 6, 23, 0.42);
 }
 
@@ -190,7 +190,7 @@
     color: var(--muted);
     text-align: center;
     border: 1px dashed var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
 }
 
 .privacy-note {

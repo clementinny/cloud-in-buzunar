@@ -1455,8 +1455,11 @@ def list_system_alert_events(limit=100, device_id=None):
                     WHERE system_alert_deliveries.device_id = ?
                       AND system_alert_deliveries.event_id = system_alert_events.id
                 )
+                AND created_at >= (
+                    SELECT created_at FROM monitor_devices WHERE id = ?
+                )
             """
-            parameters.append(int(device_id))
+            parameters.extend([int(device_id), int(device_id)])
 
         parameters.append(limit)
         rows = connection.execute(

@@ -68,7 +68,7 @@
 .monitor-instructions,
 .monitor-pairing-panel {
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: 3px;
     background: rgba(15, 23, 42, 0.88);
 }
 
@@ -114,7 +114,7 @@
     padding: 9px 38px 9px 12px;
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(2, 6, 23, 0.72);
     font: inherit;
     font-size: 0.95rem;
@@ -176,7 +176,7 @@
     padding: 9px 36px 9px 12px;
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(2, 6, 23, 0.72);
     font: inherit;
     font-size: 0.95rem;
@@ -201,7 +201,7 @@
 .monitor-recording-item {
     padding: 14px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 3px;
     background: rgba(2, 6, 23, 0.42);
 }
 
@@ -228,7 +228,7 @@
     padding: 4px 8px;
     color: #cffafe;
     border-color: rgba(34, 211, 238, 0.42);
-    border-radius: 8px;
+    border-radius: 3px;
     background: rgba(8, 145, 178, 0.16);
     font-size: 0.8rem;
 }
@@ -242,7 +242,7 @@
     padding: 4px 9px;
     color: var(--muted);
     border-color: var(--border);
-    border-radius: 8px;
+    border-radius: 3px;
     background: rgba(30, 41, 59, 0.45);
     font-size: 0.78rem;
 }
@@ -289,7 +289,7 @@
     letter-spacing: 0.14em;
     text-align: center;
     border: 1px solid rgba(34, 211, 238, 0.45);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(8, 145, 178, 0.12);
 }
 
@@ -345,7 +345,7 @@
     overflow: hidden;
     place-items: center;
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: 3px;
     background: #020617;
 }
 
@@ -417,7 +417,7 @@
     font-weight: 700;
     text-decoration: none;
     border: 1px solid rgba(139, 92, 246, 0.72);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(109, 40, 217, 0.35);
 }
 
@@ -442,7 +442,7 @@
     padding: 11px 13px;
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 3px;
     background: rgba(2, 6, 23, 0.72);
     font: inherit;
 }
@@ -508,7 +508,7 @@
     margin-top: 12px;
     padding: 10px 12px;
     border: 1px solid rgba(34, 211, 238, 0.28);
-    border-radius: 10px;
+    border-radius: 3px;
     background: rgba(8, 47, 73, 0.28);
 }
 

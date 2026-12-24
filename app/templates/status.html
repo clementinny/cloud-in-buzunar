@@ -12,20 +12,22 @@
 
     <link
         rel="stylesheet"
-        href="{{ url_for('static', filename='css/app.css') }}?v=status-1"
+        href="{{ url_for('static', filename='css/app.css') }}?v=status-2"
     >
     <link
         rel="stylesheet"
-        href="{{ url_for('static', filename='css/status.css') }}?v=8"
+        href="{{ url_for('static', filename='css/status.css') }}?v=9"
     >
 
+    <script defer src="{{ url_for('static', filename='js/live.js') }}?v=1"></script>
     <script
         defer
-        src="{{ url_for('static', filename='js/status.js') }}?v=9"
+        src="{{ url_for('static', filename='js/status.js') }}?v=10"
     ></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/live.css') }}?v=1">
     <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
-    <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=4"></script>
+    <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=5"></script>
 </head>
 
 <body class="status-page">
@@ -37,9 +39,18 @@
         <p class="status-label">CloudInBuzunar · System</p>
         <h1>Service status</h1>
         <p>
-            Health of the server and its local integrations, updated automatically.
+            Health of the server and its local integrations, live.
         </p>
     </header>
+
+    <nav class="status-tabs" role="tablist" aria-label="Status sections">
+        <button type="button" role="tab" data-show="overview" aria-selected="true">Overview</button>
+        <button type="button" role="tab" data-show="processes" aria-selected="false">Processes</button>
+        <button type="button" role="tab" data-show="power" aria-selected="false">Power</button>
+        <button type="button" role="tab" data-show="alerts" aria-selected="false">Alerts<span id="alerts-tab-count" class="tab-count" hidden></span></button>
+        <button type="button" role="tab" data-show="security" aria-selected="false">Security</button>
+        <button type="button" role="tab" data-show="backups" aria-selected="false">Backups</button>
+    </nav>
 
     <main class="status-main">
         <section class="status-overview" aria-live="polite">
@@ -54,7 +65,9 @@
             </div>
 
             <div class="status-overview-actions">
-                <p id="last-updated">—</p>
+                <p>Up <span data-live="uptime">—</span></p>
+                <span data-live-state="connecting">Connecting…</span>
+                <p id="last-updated" hidden>—</p>
                 <button id="refresh-status-button" type="button">
                     Refresh
                 </button>
@@ -63,13 +76,86 @@
 
         <p id="status-error" class="status-error" role="alert" hidden></p>
 
-        <section class="resource-monitor-panel">
+        <section class="live-deck" data-tab="overview" data-live-panel aria-labelledby="live-title" hidden>
+            <h2 id="live-title">Vitals</h2>
+            <article class="live-tile is-wide" data-level="cpu">
+                <h3>Processor</h3>
+                <div class="live-split">
+                    <p class="live-value" data-live="cpu">—</p>
+                    <div class="live-cores" data-cores aria-hidden="true"></div>
+                </div>
+                <svg data-spark="cpu" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <p class="live-detail" data-live="cpuDetail">—</p>
+            </article>
+            <article class="live-tile" data-level="ram">
+                <h3>Memory</h3>
+                <p class="live-value" data-live="ram">—</p>
+                <svg data-spark="ram" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <p class="live-detail" data-live="ramDetail">—</p>
+            </article>
+            <article class="live-tile" data-level="heat">
+                <h3>Temperature</h3>
+                <p class="live-value" data-live="heat">—</p>
+                <svg data-spark="heat" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <p class="live-detail" data-live="heatDetail">—</p>
+            </article>
+            <article class="live-tile is-wide">
+                <h3>Network</h3>
+                <dl class="live-rates">
+                    <div><dt>↓ Received</dt><dd data-live="down">—</dd></div>
+                    <div><dt>↑ Sent</dt><dd data-live="up">—</dd></div>
+                </dl>
+                <svg data-spark="net" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+            </article>
+            <article class="live-tile" data-level="battery">
+                <h3>Battery</h3>
+                <p class="live-value" data-live="battery">—</p>
+                <div class="live-meter" data-meter="battery"></div>
+                <p class="live-detail" data-live="batteryDetail">—</p>
+            </article>
+            <article class="live-tile" data-level="disk">
+                <h3>Storage</h3>
+                <p class="live-value" data-live="disk">—</p>
+                <div class="live-meter" data-meter="disk"></div>
+                <p class="live-detail" data-live="diskDetail">—</p>
+            </article>
+        </section>
+
+        <section
+            id="service-grid"
+            data-tab="overview"
+            class="service-grid"
+            aria-label="Server services"
+        >
+            <article class="service-card is-loading">
+                <div class="service-card-heading">
+                    <h2>Loading...</h2>
+                    <span class="service-badge">Check</span>
+                </div>
+                <p>Waiting for the server results.</p>
+            </article>
+        </section>
+
+        <section class="status-legend" data-tab="overview">
+            <h2>How to read this</h2>
+            <div>
+                <span><i class="legend-dot is-healthy"></i>Working</span>
+                <span><i class="legend-dot is-warning"></i>Needs attention</span>
+                <span><i class="legend-dot is-idle"></i>Stopped on purpose</span>
+                <span><i class="legend-dot is-offline"></i>Unavailable</span>
+            </div>
+            <p>
+                The dedicated buttons control AI, aria2 and Transmission manually. If the thermal guardian is active, it can automatically suspend only the selected heavy services and restart them after cooling down. Restoring runs only after explicit confirmation by the administrator.
+            </p>
+        </section>
+
+        <section class="resource-monitor-panel" data-tab="processes">
             <div class="resource-monitor-heading">
                 <div>
                     <p class="status-section-label">Task Manager</p>
-                    <h2>Resource usage</h2>
+                    <h2>Processes</h2>
                     <p>
-                        See what is using CPU, RAM, storage and network on the phone, then stop only the managed services.
+                        See which processes use the phone, then stop only the managed services.
                     </p>
                 </div>
 
@@ -87,15 +173,6 @@
             </div>
 
             <p id="resource-error" class="status-error" role="alert" hidden></p>
-
-            <div id="resource-summary" class="resource-summary">
-                <article><span>CPU</span><strong>—</strong><small>Measuring</small></article>
-                <article><span>RAM</span><strong>—</strong><small>Measuring</small></article>
-                <article><span>Storage</span><strong>—</strong><small>Measuring</small></article>
-                <article><span>Network</span><strong>—</strong><small>Measuring</small></article>
-                <article><span>GPU</span><strong>—</strong><small>Checking</small></article>
-                <article><span>Temperature</span><strong>—</strong><small>Checking</small></article>
-            </div>
 
             <div>
                 <h3 class="resource-subtitle">Controllable services</h3>
@@ -163,7 +240,7 @@
             </p>
         </section>
 
-        <section class="power-panel">
+        <section class="power-panel" data-tab="power">
             <div class="power-panel-heading">
                 <div>
                     <p class="status-section-label">Root Power Center</p>
@@ -257,7 +334,7 @@
             </p>
         </section>
 
-        <section class="alerts-panel">
+        <section class="alerts-panel" data-tab="alerts">
             <div class="alerts-heading">
                 <div>
                     <p class="status-section-label">Reliability Center</p>
@@ -342,7 +419,7 @@
             </details>
         </section>
 
-        <section id="honeypot-panel" class="honeypot-panel" aria-labelledby="honeypot-title" hidden>
+        <section id="honeypot-panel" data-tab="security" class="honeypot-panel" aria-labelledby="honeypot-title" hidden>
             <p class="honeypot-eyebrow">Intrusion tripwire</p>
             <h2 id="honeypot-title">Honeypot</h2>
             <p>
@@ -361,7 +438,7 @@
             </details>
         </section>
 
-        <section id="quake-panel" class="honeypot-panel" aria-labelledby="quake-title" hidden>
+        <section id="quake-panel" data-tab="security" class="honeypot-panel" aria-labelledby="quake-title" hidden>
             <p class="honeypot-eyebrow">Seismic feed</p>
             <h2 id="quake-title">Earthquakes</h2>
             <p>
@@ -381,21 +458,7 @@
             </details>
         </section>
 
-        <section
-            id="service-grid"
-            class="service-grid"
-            aria-label="Server services"
-        >
-            <article class="service-card is-loading">
-                <div class="service-card-heading">
-                    <h2>Loading...</h2>
-                    <span class="service-badge">Check</span>
-                </div>
-                <p>Waiting for the server results.</p>
-            </article>
-        </section>
-
-        <section class="backup-restore-panel">
+        <section class="backup-restore-panel" data-tab="backups">
             <div class="backup-restore-heading">
                 <div>
                     <p class="status-section-label">Recovery</p>
@@ -500,19 +563,6 @@
 
             <p id="backup-list-empty" class="backup-list-empty" hidden>
                 There are no local backups yet.
-            </p>
-        </section>
-
-        <section class="status-legend">
-            <h2>How to read this</h2>
-            <div>
-                <span><i class="legend-dot is-healthy"></i>Working</span>
-                <span><i class="legend-dot is-warning"></i>Needs attention</span>
-                <span><i class="legend-dot is-idle"></i>Stopped on purpose</span>
-                <span><i class="legend-dot is-offline"></i>Unavailable</span>
-            </div>
-            <p>
-                The dedicated buttons control AI, aria2 and Transmission manually. If the thermal guardian is active, it can automatically suspend only the selected heavy services and restart them after cooling down. Restoring runs only after explicit confirmation by the administrator.
             </p>
         </section>
     </main>

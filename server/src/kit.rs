@@ -36,12 +36,13 @@ const SMALL_FILE: u64 = 8 * 1024 * 1024;
 const MEDIA_LIMIT: u64 = 512 * 1024 * 1024;
 
 /// Din dosarul de date intră tot, în afară de ce se reface singur sau e prea mare.
-const SKIPPED: [&str; 21] = [
+const SKIPPED: [&str; 22] = [
     "adguardhome/work/data/querylog.json",
     "adguardhome/work/data/querylog.json.1",
     "adguardhome/work/data/sessions.db",
     "adguardhome/work/data/stats.db",
     "backups",
+    "cache",
     "caddy/data/caddy/locks",
     "code-backups",
     "development-backups",

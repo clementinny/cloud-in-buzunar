@@ -142,7 +142,7 @@ fn log(message: &str) {
 
 // ---------------------------------------------------------------- root shell
 
-struct RootShell {
+pub(crate) struct RootShell {
     _child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -150,7 +150,7 @@ struct RootShell {
 }
 
 impl RootShell {
-    fn spawn() -> std::io::Result<Self> {
+    pub(crate) fn spawn() -> std::io::Result<Self> {
         let mut child = Command::new("su")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -168,7 +168,7 @@ impl RootShell {
     }
 
     /// Rulează un script fix (scris în acest fișier) și întoarce ieșirea lui.
-    async fn run(&mut self, script: &str, limit: Duration) -> std::io::Result<String> {
+    pub(crate) async fn run(&mut self, script: &str, limit: Duration) -> std::io::Result<String> {
         self.counter += 1;
         let marker = format!("__CLOUD_DONE_{}_{}__", std::process::id(), self.counter);
         // stdin din /dev/null: nicio comandă nu poate consuma scripturile următoare.

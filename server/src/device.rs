@@ -338,7 +338,8 @@ fn feed(db: &Connection, device: i64, limit: i64, now: &str) -> Result<Value> {
         |row| row.get(0),
     )?;
     let mut events=db.prepare("SELECT id,alert_key,category,severity,title,message,event_type,created_at FROM system_alert_events e
-        WHERE NOT EXISTS (SELECT 1 FROM system_alert_deliveries d WHERE d.device_id=? AND d.event_id=e.id) ORDER BY id DESC LIMIT ?")?;
+        WHERE NOT EXISTS (SELECT 1 FROM system_alert_deliveries d WHERE d.device_id=?1 AND d.event_id=e.id)
+          AND e.created_at>=(SELECT created_at FROM monitor_devices WHERE id=?1) ORDER BY id DESC LIMIT ?2")?;
     let mut alerts=events.query_map(params![device,limit], |r|Ok(json!({
         "id":r.get::<_,i64>(0)?,"alert_key":r.get::<_,String>(1)?,"category":r.get::<_,String>(2)?,
         "severity":r.get::<_,String>(3)?,"title":r.get::<_,String>(4)?,"message":r.get::<_,String>(5)?,

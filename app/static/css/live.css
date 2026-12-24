@@ -1,0 +1,373 @@
+/* Live numbers: the deck on the Status page and the strip on the dashboard. */
+
+[data-live-state] {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    color: var(--muted);
+    font: 700 0.74rem/1 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    border: 1px solid currentColor;
+}
+
+[data-live-state]::before {
+    width: 8px;
+    height: 8px;
+    content: "";
+    border-radius: 50%;
+    background: currentColor;
+}
+
+[data-live-state="live"] {
+    color: var(--neon-green);
+}
+
+[data-live-state="live"]::before {
+    box-shadow: 0 0 10px var(--neon-green);
+    animation: cyber-pulse 2s ease-in-out infinite;
+}
+
+[data-live-state="connecting"] {
+    color: var(--neon-yellow);
+}
+
+.live-deck {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.live-deck[hidden],
+.live-strip[hidden] {
+    display: none;
+}
+
+.live-deck h2 {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.live-tile {
+    --tone: var(--neon-cyan);
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+    padding: 18px;
+}
+
+.live-tile.is-wide {
+    grid-column: span 2;
+}
+
+.live-tile h3 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-shadow: none;
+}
+
+.live-value {
+    margin: 0;
+    color: var(--text);
+    font: 700 2.1rem/1 var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.live-detail {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.4;
+}
+
+.is-warning.live-tile,
+.is-warning.live-item {
+    --tone: var(--neon-yellow);
+}
+
+.is-critical.live-tile,
+.is-critical.live-item {
+    --tone: #ff6b86;
+}
+
+.is-warning .live-value,
+.is-critical .live-value,
+.is-warning.live-item strong,
+.is-critical.live-item strong {
+    color: var(--tone);
+}
+
+.live-tile svg {
+    display: block;
+    width: 100%;
+    height: 56px;
+    overflow: visible;
+    border-bottom: 1px solid rgba(0, 240, 255, 0.2);
+}
+
+.live-tile polyline {
+    fill: none;
+    stroke: var(--tone);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.live-tile polygon {
+    fill: var(--tone);
+    opacity: 0.14;
+}
+
+.live-tile polyline.spark-1 {
+    stroke: var(--neon-pink);
+}
+
+.live-tile polygon.spark-1 {
+    fill: var(--neon-pink);
+}
+
+.live-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 16px;
+}
+
+.live-cores {
+    display: flex;
+    align-items: end;
+    gap: 5px;
+    height: 46px;
+}
+
+.live-cores i {
+    width: 9px;
+    height: 100%;
+    background:
+        linear-gradient(var(--neon-cyan), var(--neon-cyan)) bottom / 100% calc(var(--share, 0) * 100%) no-repeat,
+        rgba(0, 240, 255, 0.12);
+}
+
+.live-cores i.is-high {
+    background:
+        linear-gradient(var(--neon-yellow), var(--neon-yellow)) bottom / 100% calc(var(--share, 0) * 100%) no-repeat,
+        rgba(252, 238, 10, 0.12);
+}
+
+.live-rates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 28px;
+    margin: 0;
+}
+
+.live-rates div {
+    min-width: 8.5em;
+}
+
+.live-rates dt {
+    color: var(--neon-cyan);
+    font-size: 0.84rem;
+}
+
+.live-rates div + div dt {
+    color: var(--accent-light);
+}
+
+.live-rates dd {
+    margin: 4px 0 0;
+    font: 700 1.45rem/1 var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.live-meter {
+    height: 10px;
+    background: rgba(0, 240, 255, 0.12);
+}
+
+.live-meter::before {
+    display: block;
+    height: 100%;
+    content: "";
+    background: repeating-linear-gradient(90deg, var(--tone, var(--neon-cyan)) 0 8px, transparent 8px 11px);
+    clip-path: inset(0 calc(100% - var(--share, 0) * 100%) 0 0);
+    transition: clip-path 400ms ease;
+}
+
+/* Dashboard strip */
+.live-strip {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 26px;
+    padding: 16px 22px;
+}
+
+.live-item {
+    display: grid;
+    gap: 5px;
+}
+
+.live-item span {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.live-item strong {
+    font: 700 1.2rem/1 var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.live-item.is-rate strong {
+    min-width: 6.2em;
+}
+
+/* The numbers matter here, not the title: they should be on the first screen. */
+.status-page > header {
+    padding: 26px 0 18px;
+}
+
+.status-page .status-back-link {
+    margin-bottom: 14px;
+}
+
+.status-page h1 {
+    margin: 6px 0;
+    font-size: clamp(1.9rem, 4.5vw, 2.7rem);
+}
+
+/* Status tabs */
+.status-tabs {
+    position: sticky;
+    z-index: 20;
+    top: 0;
+    display: flex;
+    gap: 6px;
+    width: min(calc(100% - 32px), 1180px);
+    margin: 0 auto 18px;
+    padding: 10px 70px 10px 0;
+    overflow-x: auto;
+    background: #07020f;
+    border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+}
+
+.status-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.status-tabs button {
+    flex: 0 0 auto;
+    min-height: 42px;
+    margin: 0;
+    padding: 8px 15px;
+    color: var(--muted);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.status-tabs button[aria-selected="true"] {
+    color: #05010d;
+    background: var(--neon-cyan);
+}
+
+.status-tabs button:hover:not([aria-selected="true"]) {
+    color: var(--neon-cyan);
+    background: rgba(0, 240, 255, 0.1);
+    box-shadow: none;
+}
+
+.status-tabs .tab-count {
+    margin-left: 8px;
+    padding: 2px 6px;
+    color: #05010d;
+    background: var(--neon-yellow);
+}
+
+.status-main > .is-other-tab {
+    display: none !important;
+}
+
+@media (max-width: 900px) {
+    .live-deck {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* The bell stays in the corner: the tabs end before it. */
+@media (max-width: 760px) {
+    .status-tabs {
+        width: calc(100% - 84px);
+        margin-right: 72px;
+        margin-left: 12px;
+        padding-right: 0;
+    }
+}
+
+@media (max-width: 680px) {
+    .status-overview .status-overview-actions {
+        flex-flow: row wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 14px;
+    }
+
+    .status-overview .status-overview-actions p {
+        min-width: 0;
+        text-align: left;
+    }
+
+    .status-overview .status-overview-actions button {
+        width: auto;
+    }
+
+    .live-strip [data-live-state] {
+        grid-column: 1 / -1;
+        justify-self: start;
+    }
+
+    .live-tile {
+        padding: 14px;
+    }
+
+    .live-value {
+        font-size: 1.7rem;
+    }
+
+    .live-rates dd {
+        font-size: 1.15rem;
+    }
+
+    .live-rates div {
+        min-width: 7em;
+    }
+
+    .live-cores i {
+        width: 7px;
+    }
+
+    .live-strip {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        padding: 16px;
+    }
+
+    .live-strip[hidden] {
+        display: none;
+    }
+
+    .live-item.is-rate strong {
+        min-width: 0;
+        font-size: 1rem;
+    }
+}

@@ -76,7 +76,7 @@ fn number(values: &HashMap<String, String>, name: &str) -> Option<f64> {
     values.get(name)?.trim().parse::<f64>().ok()
 }
 
-fn normalize_temperature(value: Option<f64>) -> Option<f64> {
+pub(crate) fn normalize_temperature(value: Option<f64>) -> Option<f64> {
     let mut value = value?;
     if value.abs() > 1000.0 {
         value /= 1000.0;
@@ -86,7 +86,7 @@ fn normalize_temperature(value: Option<f64>) -> Option<f64> {
     Some(round(value, 1))
 }
 
-fn normalize_micro(value: Option<f64>) -> Option<f64> {
+pub(crate) fn normalize_micro(value: Option<f64>) -> Option<f64> {
     let value = value?;
     Some(round(if value.abs() > 10_000.0 { value / 1_000_000.0 } else { value }, 3))
 }
@@ -378,7 +378,7 @@ fn processes() -> BTreeMap<u32, Process> {
     found
 }
 
-fn meminfo() -> HashMap<String, u64> {
+pub(crate) fn meminfo() -> HashMap<String, u64> {
     std::fs::read_to_string("/proc/meminfo")
         .unwrap_or_default()
         .lines()
@@ -548,7 +548,7 @@ fn android_cpu(text: &str, requested: bool) -> Value {
                 else { "Android currently reported no processes with CPU activity." }})
 }
 
-fn storage(data: &Path) -> Value {
+pub(crate) fn storage(data: &Path) -> Value {
     use std::os::unix::ffi::OsStrExt;
     let Ok(path) = std::ffi::CString::new(data.as_os_str().as_bytes()) else {
         return json!({"available": false});

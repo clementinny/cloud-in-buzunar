@@ -874,3 +874,18 @@ canvas:not(#cyber-rain) {
     background: #05010d;
     border: 1px solid rgba(0, 240, 255, 0.35);
 }
+
+/* Dashboard: the button of every service sits on the same line. */
+section[aria-labelledby="services-title"] article:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+section[aria-labelledby="services-title"] article > a {
+    margin-top: auto;
+}
+
+section[aria-labelledby="services-title"] article > p {
+    margin: 0 0 18px;
+}

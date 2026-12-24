@@ -54,7 +54,6 @@ const refreshResourcesButton = document.querySelector(
 );
 const processSort = document.querySelector("#process-sort");
 const resourceError = document.querySelector("#resource-error");
-const resourceSummary = document.querySelector("#resource-summary");
 const managedServiceList = document.querySelector(
     "#managed-service-list",
 );
@@ -121,11 +120,10 @@ const alertHistoryList = document.querySelector("#alert-history-list");
 const alertHistoryEmpty = document.querySelector("#alert-history-empty");
 
 const refreshIntervalMilliseconds = 10_000;
-// Citirile complete ale proceselor Android necesită root. O actualizare rară
-// evită apelurile `su` și notificările de superuser repetate cât timp pagina
-// rămâne deschisă; butonul „Actualizează” rămâne disponibil oricând.
-let refreshTimer = null;
-let resourceRefreshTimer = null;
+const sections = document.querySelectorAll(".status-main > [data-tab]");
+const tabButtons = document.querySelectorAll(".status-tabs [data-show]");
+const alertsTabCount = document.querySelector("#alerts-tab-count");
+let shownServices = "";
 let refreshInProgress = false;
 let backupRefreshInProgress = false;
 let migrationRefreshInProgress = false;
@@ -224,6 +222,7 @@ function renderStatus(payload) {
     overallSummary.textContent = payload.summary || "—";
 
     const generatedAt = new Date(payload.generated_at);
+    statusError.hidden = true;
     lastUpdated.textContent = Number.isNaN(generatedAt.getTime())
         ? "Updated just now"
         : `Updated at ${generatedAt.toLocaleTimeString("en-GB", {
@@ -232,9 +231,14 @@ function renderStatus(payload) {
             second: "2-digit",
         })}`;
 
-    serviceGrid.replaceChildren(
-        ...payload.services.map(createServiceCard),
-    );
+    const services = JSON.stringify(payload.services);
+
+    if (services !== shownServices) {
+        shownServices = services;
+        serviceGrid.replaceChildren(
+            ...payload.services.map(createServiceCard),
+        );
+    }
 }
 
 async function loadSystemStatus() {
@@ -321,50 +325,6 @@ function formatDuration(secondsValue) {
     }
 
     return `${Math.round(seconds)}s`;
-}
-
-function formatFrequency(hertz) {
-    const value = Number(hertz);
-
-    if (!Number.isFinite(value) || value <= 0) {
-        return "Frequency unavailable";
-    }
-
-    return value >= 1_000_000_000
-        ? `${(value / 1_000_000_000).toFixed(2)} GHz`
-        : `${(value / 1_000_000).toFixed(0)} MHz`;
-}
-
-function formatGpuDetail(gpu) {
-    const current = formatFrequency(gpu.current_frequency_hz);
-    const maximum = formatFrequency(gpu.maximum_frequency_hz);
-    const hasCurrent = current !== "Frequency unavailable";
-    const hasMaximum = maximum !== "Frequency unavailable";
-
-    if (hasCurrent && hasMaximum) {
-        return `${current} / max ${maximum}${gpu.source === "root" ? " · root" : ""}`;
-    }
-
-    if (hasCurrent) {
-        return `${current}${gpu.source === "root" ? " · root" : ""}`;
-    }
-
-    return gpu.note || "Frequency unavailable";
-}
-
-function createResourceCard(label, value, detail, state = "normal") {
-    const card = document.createElement("article");
-    card.className = `resource-card is-${state}`;
-    const labelElement = document.createElement("span");
-    const valueElement = document.createElement("strong");
-    const detailElement = document.createElement("small");
-
-    labelElement.textContent = label;
-    valueElement.textContent = value;
-    detailElement.textContent = detail;
-    card.append(labelElement, valueElement, detailElement);
-
-    return card;
 }
 
 function createBatteryMetric(label, value, detail = "") {
@@ -627,6 +587,20 @@ function renderHistory(metrics) {
     );
 }
 
+async function loadHistory() {
+    try {
+        const response = await fetch(
+            `/api/system/history?hours=${encodeURIComponent(historyHours.value)}`,
+            { headers: { Accept: "application/json" }, cache: "no-store" },
+        );
+        const history = await readJsonResponse(response);
+        renderHistory(Array.isArray(history.metrics) ? history.metrics : []);
+    } catch (error) {
+        powerError.textContent = error.message;
+        powerError.hidden = false;
+    }
+}
+
 async function loadPowerCenter() {
     if (powerRefreshInProgress) {
         return;
@@ -638,14 +612,11 @@ async function loadPowerCenter() {
     powerError.hidden = true;
 
     try {
-        const [powerResponse, historyResponse] = await Promise.all([
+        const [response] = await Promise.all([
             fetch("/api/system/power", { headers: { Accept: "application/json" }, cache: "no-store" }),
-            fetch(`/api/system/history?hours=${encodeURIComponent(historyHours.value)}`, { headers: { Accept: "application/json" }, cache: "no-store" }),
+            loadHistory(),
         ]);
-        const power = await readJsonResponse(powerResponse);
-        const history = await readJsonResponse(historyResponse);
-        renderPower(power);
-        renderHistory(Array.isArray(history.metrics) ? history.metrics : []);
+        renderPower(await readJsonResponse(response));
     } catch (error) {
         powerError.textContent = error.message;
         powerError.hidden = false;
@@ -710,102 +681,6 @@ async function applyChargeLimit() {
     } finally {
         applyChargeLimitButton.disabled = chargeLimitSelect.disabled;
     }
-}
-
-function usageState(percent, warningAt = 75, criticalAt = 90) {
-    if (!Number.isFinite(percent)) {
-        return "unknown";
-    }
-
-    if (percent >= criticalAt) {
-        return "critical";
-    }
-
-    if (percent >= warningAt) {
-        return "warning";
-    }
-
-    return "normal";
-}
-
-function renderResourceSummary(payload) {
-    const cpu = payload.cpu || {};
-    const memory = payload.memory || {};
-    const storage = payload.storage || {};
-    const network = payload.network || {};
-    const gpu = payload.gpu || {};
-    const temperature = payload.temperature || {};
-    const cpuPercent = Number(cpu.usage_percent);
-    const memoryPercent = Number(memory.used_percent);
-    const storagePercent = Number(storage.used_percent);
-    const gpuHasUsage = (
-        gpu.usage_percent !== null &&
-        gpu.usage_percent !== undefined &&
-        Number.isFinite(Number(gpu.usage_percent))
-    );
-    const gpuPercent = gpuHasUsage ? Number(gpu.usage_percent) : null;
-    const temperatureCelsius = Number(temperature.celsius);
-    const networkDown = Number(network.received_bytes_per_second) || 0;
-    const networkUp = Number(network.sent_bytes_per_second) || 0;
-    const cpuIsEstimate = cpu.source === "termux_estimate";
-    const cards = [
-        createResourceCard(
-            cpuIsEstimate ? "Estimated Termux CPU" : "Total CPU",
-            cpu.available ? `${cpuPercent.toFixed(1)}%` : "Unavailable",
-            cpu.available
-                ? `${cpu.logical_cores || "?"} cores · ${cpu.note || ""}`
-                : (cpu.note || "Android did not expose the usage"),
-            usageState(cpuPercent),
-        ),
-        createResourceCard(
-            "RAM",
-            memory.available ? `${memoryPercent.toFixed(1)}%` : "Unavailable",
-            memory.available
-                ? `${formatBytes(memory.used_bytes)} of ` +
-                  `${formatBytes(memory.total_bytes)}`
-                : "Android did not expose the memory",
-            usageState(memoryPercent),
-        ),
-        createResourceCard(
-            "Storage",
-            storage.available
-                ? `${storagePercent.toFixed(1)}%`
-                : "Unavailable",
-            storage.available
-                ? `${formatBytes(storage.free_bytes)} free`
-                : "The storage could not be read",
-            usageState(storagePercent, 85, 95),
-        ),
-        createResourceCard(
-            "Network now",
-            `↓ ${formatBytes(networkDown)}/s`,
-            `↑ ${formatBytes(networkUp)}/s · LAN + internet`,
-        ),
-        createResourceCard(
-            "GPU",
-            gpuHasUsage
-                ? `${gpuPercent.toFixed(1)}%`
-                : "Usage unavailable",
-            gpu.available
-                ? formatGpuDetail(gpu)
-                : (gpu.note || "Restricted by Android"),
-            gpuHasUsage ? usageState(gpuPercent) : "unknown",
-        ),
-        createResourceCard(
-            "Temperature",
-            temperature.available && Number.isFinite(temperatureCelsius)
-                ? `${temperatureCelsius.toFixed(1)} °C`
-                : "Unavailable",
-            temperature.health || "Battery temperature",
-            temperatureCelsius >= 45
-                ? "critical"
-                : temperatureCelsius >= 40
-                    ? "warning"
-                    : "normal",
-        ),
-    ];
-
-    resourceSummary.replaceChildren(...cards);
 }
 
 function sortedProcesses() {
@@ -957,7 +832,6 @@ function renderManagedServices(services) {
 }
 
 function renderResources(payload) {
-    renderResourceSummary(payload);
     renderAndroidProcesses(payload.android_cpu || {});
     latestProcesses = Array.isArray(payload.processes)
         ? payload.processes
@@ -1450,7 +1324,12 @@ function renderAlerts(payload) {
         : [];
     const history = Array.isArray(payload.alerts) ? payload.alerts : [];
 
-    renderAlertSettings(payload.settings || {});
+    // An alert that arrives by itself must not undo a change in progress.
+    if (!alertSettingsForm.contains(document.activeElement)) {
+        renderAlertSettings(payload.settings || {});
+    }
+    alertsTabCount.textContent = String(activeAlerts.length);
+    alertsTabCount.hidden = activeAlerts.length === 0;
     activeAlertList.replaceChildren(
         ...activeAlerts.map((alert) => createAlertRow(alert, true)),
     );
@@ -1660,34 +1539,100 @@ refreshPowerButton.addEventListener("click", loadPowerCenter);
 processSort.addEventListener("change", renderProcesses);
 thermalPolicyForm.addEventListener("submit", saveThermalPolicy);
 applyChargeLimitButton.addEventListener("click", applyChargeLimit);
-historyHours.addEventListener("change", loadPowerCenter);
+historyHours.addEventListener("change", loadHistory);
 alertSettingsForm.addEventListener("submit", saveAlertSettings);
 checkAlertsButton.addEventListener("click", runAlertCheck);
 testAlertButton.addEventListener("click", sendTestAlert);
 
-refreshTimer = window.setInterval(() => {
-    if (document.visibilityState === "visible") {
+// Each section is read when it is first opened: some of them need root or many files.
+const loaders = {
+    overview: () => {},
+    processes: loadResources,
+    power: loadPowerCenter,
+    alerts: loadAlerts,
+    security: () => {
+        loadHoneypot();
+        loadEarthquakes();
+    },
+    backups: () => {
+        loadBackups();
+        loadMigrations();
+    },
+};
+const opened = new Set();
+let currentTab = "overview";
+
+function showTab(name) {
+    currentTab = Object.hasOwn(loaders, name) ? name : "overview";
+
+    for (const section of sections) {
+        section.classList.toggle("is-other-tab", section.dataset.tab !== currentTab);
+    }
+
+    for (const button of tabButtons) {
+        const selected = button.dataset.show === currentTab;
+        button.setAttribute("aria-selected", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+
+        if (selected) {
+            // Not scrollIntoView: it would also move the page.
+            const bar = button.parentElement;
+            bar.scrollLeft = button.offsetLeft - (bar.clientWidth - button.offsetWidth) / 2;
+        }
+    }
+
+    if (!opened.has(currentTab)) {
+        opened.add(currentTab);
+        loaders[currentTab]();
+    }
+}
+
+for (const button of tabButtons) {
+    button.addEventListener("click", () => {
+        history.replaceState(null, "", `#${button.dataset.show}`);
+        showTab(button.dataset.show);
+    });
+    button.addEventListener("keydown", (event) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+
+        if (step) {
+            const list = [...tabButtons];
+            const next = list[(list.indexOf(button) + step + list.length) % list.length];
+            next.focus();
+            next.click();
+        }
+    });
+}
+
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+window.addEventListener("cloud-live-status", (event) => renderStatus(event.detail));
+window.addEventListener("cloud-live-alert", loadAlerts);
+window.addEventListener("cloud-live-state", (event) => {
+    lastUpdated.hidden = event.detail === "live";
+});
+
+// Only while the live stream is not available.
+window.setInterval(() => {
+    if (document.visibilityState === "visible" && window.cloudLive?.state !== "live") {
         loadSystemStatus();
     }
 }, refreshIntervalMilliseconds);
 
 window.setInterval(() => {
-    if (document.visibilityState === "visible") {
-        loadHoneypot();
-        loadEarthquakes();
+    if (document.visibilityState !== "visible") {
+        return;
+    }
+
+    if (currentTab === "security") {
+        loaders.security();
+    } else if (currentTab === "power") {
+        loadHistory();
     }
 }, 60_000);
 
-window.addEventListener("pagehide", () => {
-    window.clearInterval(refreshTimer);
-    window.clearInterval(resourceRefreshTimer);
-});
-
+showTab(location.hash.slice(1));
 loadSystemStatus();
-loadBackups();
-loadMigrations();
-loadResources();
-loadPowerCenter();
-loadAlerts();
-loadHoneypot();
-loadEarthquakes();
+
+if (!opened.has("alerts")) {
+    loadAlerts();
+}
