@@ -281,7 +281,8 @@ public final class ServerWatchService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         return new Notification.Builder(this, SERVICE_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_mark)
+            .setColor(getColor(R.color.cyan))
             .setContentTitle(Say.in("CloudInBuzunar · server alerts", "CloudInBuzunar · alerte server"))
             .setContentText(text)
             .setContentIntent(openApplicationIntent())

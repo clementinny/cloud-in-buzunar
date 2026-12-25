@@ -1512,7 +1512,8 @@ public final class MonitorService extends Service {
         );
 
         return new Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setSmallIcon(R.drawable.ic_mark)
+            .setColor(getColor(R.color.cyan))
             .setContentTitle("CloudInBuzunar Monitor")
             .setContentText(text)
             .setContentIntent(openIntent)

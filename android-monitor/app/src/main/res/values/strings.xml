@@ -1,30 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="intro">The app stays connected to the server while the screen is off. Camera and microphone start only when the administrator asks.</string>
-    <string name="server_alerts">Server alerts</string>
     <string name="server_alerts_off">Server alerts are off</string>
     <string name="server_address">Server address</string>
-    <string name="open_server">Open the server in the browser</string>
+    <string name="open_server">Open the server</string>
     <string name="check_interval">Check every</string>
     <string name="report_after">Report an outage after</string>
-    <string name="save_alerts">Save and start alerts</string>
+    <string name="save_alerts">Save and start</string>
     <string name="stop_alerts">Stop server alerts</string>
     <string name="pairing">Secure pairing</string>
     <string name="pairing_help">Create the code on the server\'s Monitor page and enter it here.</string>
     <string name="pair">Pair the app</string>
-    <string name="source">Source control</string>
+    <string name="source">Camera source</string>
     <string name="paired">The app is paired.</string>
     <string name="camera_used">Camera to use</string>
     <string name="report_movement">Tell me if the phone is moved</string>
     <string name="movement_help">The accelerometer is read only while the source is armed. Repeated alerts are limited.</string>
     <string name="arm">Arm</string>
-    <string name="disarm">Disarm and stop the service</string>
+    <string name="disarm">Disarm</string>
     <string name="photos">Photos on the server</string>
     <string name="photos_off">Off · nothing is uploaded</string>
     <string name="photos_help">Copies the photos you take from now on to the server, by itself. They appear on the Media page. Older photos, screenshots and videos are not uploaded. Nothing is deleted from the phone.</string>
     <string name="wifi_only">Wi-Fi only, no mobile data</string>
     <string name="photos_start">Start uploading photos</string>
     <string name="upload_now">Upload now</string>
-    <string name="see_photos">See the photos on the server</string>
+    <string name="see_photos">See the photos</string>
     <string name="notice">Android keeps a notification visible while the source is armed, and restarts the service if it is closed. While recording, the notification and the privacy indicators stay visible. After a forced stop or a restart of the phone, arm it again.</string>
+    <string name="connection">Connection settings</string>
+    <string name="locked_help">To change these, stop the alerts first.</string>
+    <string name="stat_alerts">Alerts</string>
+    <string name="stat_photos">Photos</string>
+    <string name="stat_source">Source</string>
 </resources>

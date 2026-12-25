@@ -212,18 +212,19 @@ under `~/cloud-in-buzunar-data` and are never committed.
     <td align="center"><sub>Health of every service</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/10-android-source.png" alt="Android companion source controls"></td>
-    <td width="50%"><img src="docs/screenshots/12-android-alerts.png" alt="Android server alerts"></td>
+    <td width="50%"><img src="docs/screenshots/10-android-source.png" alt="Android app: the server is online"></td>
+    <td width="50%"><img src="docs/screenshots/12-android-alerts.png" alt="Android app: connection settings and camera source"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Android companion: camera source</sub></td>
-    <td align="center"><sub>Android companion: server alerts</sub></td>
+    <td align="center"><sub>Android app: state of the server, photo backup</sub></td>
+    <td align="center"><sub>Android app: settings and camera source</sub></td>
   </tr>
 </table>
 
 > Web screenshots were taken on the phone with a demo account: files, downloads, chat, recordings
 > and honeypot visitors are sample data, while the sensor readings and charts are real. The web
-> interface is in English; the Android app follows the phone, in English or Romanian.
+> interface is in English; the Android app follows the phone, in English or Romanian, and its
+> screens here show sample data too.
 
 ## Tech stack
 

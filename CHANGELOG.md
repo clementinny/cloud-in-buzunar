@@ -2,11 +2,17 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
-## [1.0.18] - 2026-12-25
+## [1.0.19] - 2026-12-25
 
 ### Added
 
+- A new look for the Android app, in the style of the web interface: the state of the server on
+  an animated dial, panels that fold, an icon of its own, and messages that stay in view
 - The Android app speaks English, and Romanian on a phone set to Romanian
+
+### Fixed
+
+- On Android 15 the top of the app no longer lies under the status bar
 
 ### Changed
 
@@ -79,6 +85,6 @@ First public stable milestone of the complete phone-server stack.
 - Administrative services should remain behind HTTPS and a trusted LAN or
   private VPN.
 
-[1.0.18]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.18
+[1.0.19]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.19
 [1.0.17]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.17
 [1.0.11]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.11

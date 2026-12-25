@@ -1,6 +1,7 @@
 package ro.cloudinbuzunar.monitor;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -9,17 +10,20 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
+import android.transition.TransitionManager;
 import android.view.View;
-import android.widget.ArrayAdapter;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
@@ -48,17 +52,24 @@ public final class MainActivity extends Activity {
     private Button serverWatchStartButton;
     private Button serverWatchStopButton;
     private Button openServerButton;
-    private Spinner cameraFacingSpinner;
-    private CheckBox motionAlertEnabled;
-    private Spinner serverPollIntervalSpinner;
-    private Spinner serverFailureThresholdSpinner;
+    private Segments cameraFacingSpinner;
+    private CompoundButton motionAlertEnabled;
+    private Segments serverPollIntervalSpinner;
+    private Segments serverFailureThresholdSpinner;
+    private ViewGroup panels;
+    private StatusOrb statusOrb;
+    private TextView statAlerts;
+    private TextView statPhotos;
+    private TextView statSource;
+    private View lockedHelp;
+    private View photoHelp;
     private EditText serverUrlInput;
     private TextView statusText;
     private TextView messageText;
     private TextView serverWatchStatus;
     private LinearLayout photoPanel;
     private TextView photoStatus;
-    private CheckBox photoWifiOnly;
+    private CompoundButton photoWifiOnly;
     private Button photoToggleButton;
     private Button photoNowButton;
     private Button photoOpenButton;
@@ -104,6 +115,15 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        fillTheScreen();
+
+        panels = findViewById(R.id.panels);
+        statusOrb = findViewById(R.id.statusOrb);
+        statAlerts = findViewById(R.id.statAlerts);
+        statPhotos = findViewById(R.id.statPhotos);
+        statSource = findViewById(R.id.statSource);
+        lockedHelp = findViewById(R.id.lockedHelp);
+        photoHelp = findViewById(R.id.photoHelp);
 
         pairingPanel = findViewById(R.id.pairingPanel);
         controlPanel = findViewById(R.id.controlPanel);
@@ -146,12 +166,10 @@ public final class MainActivity extends Activity {
             );
         }
 
-        ArrayAdapter<String> cameraAdapter = new ArrayAdapter<>(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            new String[]{Say.in("Main camera", "Camera principală"), Say.in("Front camera", "Camera frontală")}
+        ((TextView) findViewById(R.id.versionText)).setText("// ANDROID LINK · v" + version());
+        cameraFacingSpinner.setOptions(
+            Say.in("Main", "Principală"), Say.in("Front", "Frontală")
         );
-        cameraFacingSpinner.setAdapter(cameraAdapter);
         cameraFacingSpinner.setSelection(
             "user".equals(MonitorStateStore.cameraFacing(this)) ? 1 : 0
         );
@@ -181,7 +199,79 @@ public final class MainActivity extends Activity {
         );
         photoOpenButton.setOnClickListener(view -> openServerInBrowser("/media"));
 
+        boolean paired = TokenStore.read(this) != null;
+        // Adresa e cerută la asociere; după aceea setările stau strânse.
+        foldable(R.id.connectionHeading, R.id.connectionBody, !paired);
+        foldable(R.id.sourceHeading, R.id.sourceBody, false);
         showPairingState();
+        enter();
+    }
+
+    /** Fundalul ajunge sub barele sistemului, iar textele și tastatura nu se acoperă. */
+    private void fillTheScreen() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return;
+        }
+
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        findViewById(R.id.screen).setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets free = insets.getInsets(
+                WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.ime()
+            );
+            findViewById(R.id.content).setPadding(free.left, free.top, free.right, free.bottom);
+            return WindowInsets.CONSUMED;
+        });
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException error) {
+            return "?";
+        }
+    }
+
+    private void foldable(int headingId, int bodyId, boolean open) {
+        View heading = findViewById(headingId);
+        View body = findViewById(bodyId);
+        heading.setOnClickListener(view -> {
+            TransitionManager.beginDelayedTransition(panels);
+            fold(heading, body, body.getVisibility() != View.VISIBLE);
+        });
+        fold(heading, body, open);
+    }
+
+    private void fold(View heading, View body, boolean open) {
+        heading.setActivated(open);
+        body.setVisibility(open ? View.VISIBLE : View.GONE);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            heading.setStateDescription(
+                open ? Say.in("open", "deschis") : Say.in("closed", "închis")
+            );
+        }
+    }
+
+    /** Panourile urcă la locul lor, unul după altul, la deschiderea aplicației. */
+    private void enter() {
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            return;
+        }
+
+        float distance = 26 * getResources().getDisplayMetrics().density;
+
+        for (int index = 0; index < panels.getChildCount(); index++) {
+            View panel = panels.getChildAt(index);
+            panel.setAlpha(0);
+            panel.setTranslationY(distance);
+            panel.animate().alpha(1).translationY(0)
+                .setStartDelay(60L * index).setDuration(420)
+                .setInterpolator(new DecelerateInterpolator(2));
+        }
     }
 
     @Override
@@ -270,6 +360,11 @@ public final class MainActivity extends Activity {
             enabled ? Say.in("Stop uploading photos", "Oprește urcarea pozelor") : Say.in("Start uploading photos", "Pornește urcarea pozelor")
         );
         photoNowButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        photoHelp.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        statPhotos.setText(
+            enabled ? String.valueOf(PhotoUploadStore.count(this)) : Say.in("OFF", "OPRIT")
+        );
+        statPhotos.setTextColor(getColor(enabled ? R.color.green : R.color.text_secondary));
 
         if (!enabled) {
             photoStatus.setText(Say.in("Off · nothing is uploaded", "Oprit · nu se urcă nimic"));
@@ -512,24 +607,14 @@ public final class MainActivity extends Activity {
         serverUrlInput.setText(
             ServerMonitorSettingsStore.serverUrl(this)
         );
-        ArrayAdapter<String> intervalAdapter = new ArrayAdapter<>(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            new String[]{Say.in("30 seconds", "30 secunde"), Say.in("60 seconds", "60 secunde"), Say.in("2 minutes", "2 minute")}
-        );
-        serverPollIntervalSpinner.setAdapter(intervalAdapter);
+        serverPollIntervalSpinner.setOptions("30 s", "60 s", "2 min");
         int interval =
             ServerMonitorSettingsStore.pollIntervalSeconds(this);
         serverPollIntervalSpinner.setSelection(
             interval == 30 ? 0 : interval == 120 ? 2 : 1
         );
 
-        ArrayAdapter<String> thresholdAdapter = new ArrayAdapter<>(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            new String[]{Say.in("2 checks", "2 verificări"), Say.in("3 checks", "3 verificări"), Say.in("5 checks", "5 verificări")}
-        );
-        serverFailureThresholdSpinner.setAdapter(thresholdAdapter);
+        serverFailureThresholdSpinner.setOptions("2", "3", "5");
         int threshold =
             ServerMonitorSettingsStore.failureThreshold(this);
         serverFailureThresholdSpinner.setSelection(
@@ -616,30 +701,47 @@ public final class MainActivity extends Activity {
     private void updateServerWatchState(String state, String message) {
         boolean enabled =
             ServerMonitorSettingsStore.monitoringEnabled(this);
-        serverWatchStartButton.setEnabled(!enabled);
-        serverWatchStopButton.setEnabled(enabled);
+        serverWatchStartButton.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        serverWatchStopButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        lockedHelp.setVisibility(enabled ? View.VISIBLE : View.GONE);
         serverUrlInput.setEnabled(!enabled);
         serverPollIntervalSpinner.setEnabled(!enabled);
         serverFailureThresholdSpinner.setEnabled(!enabled);
         openServerButton.setEnabled(true);
 
         String label;
+        String word;
+        int tone;
 
         if ("online".equals(state)) {
+            word = "ONLINE";
+            tone = R.color.green;
             label = Say.in("Server online · alerts are on", "Server online · alertele sunt active");
         } else if ("offline".equals(state)) {
+            word = "OFFLINE";
+            tone = R.color.danger;
             label = Say.in("SERVER UNAVAILABLE · still checking", "SERVER INDISPONIBIL · verificările continuă");
         } else if ("paused".equals(state)) {
-            label = PushRegistration.active(this)
+            boolean push = PushRegistration.active(this);
+            word = push ? Say.in("GUARDED", "PĂZIT") : Say.in("PAUSED", "ÎN PAUZĂ");
+            tone = push ? R.color.cyan : R.color.yellow;
+            label = push
                 ? Say.in("Alerts come over the internet, also without Tailscale", "Alertele vin prin internet, și fără Tailscale")
                 : Say.in("Paused · turn on Tailscale for alerts", "În pauză · pornește Tailscale pentru alerte");
         } else if ("checking".equals(state) || enabled) {
+            word = Say.in("SCAN", "VERIFIC");
+            tone = R.color.cyan;
             label = Say.in("Checking the server...", "Se verifică serverul...");
         } else {
+            word = Say.in("OFF", "OPRIT");
+            tone = R.color.text_secondary;
             label = Say.in("Server alerts are off", "Alertele pentru server sunt oprite");
         }
 
         serverWatchStatus.setText(label);
+        statusOrb.show("SERVER", word, getColor(tone), enabled);
+        statAlerts.setText(enabled ? Say.in("ON", "PORNIT") : Say.in("OFF", "OPRIT"));
+        statAlerts.setTextColor(getColor(enabled ? R.color.green : R.color.text_secondary));
 
         if (message != null && !message.isEmpty()) {
             messageText.setText(message);
@@ -655,24 +757,34 @@ public final class MainActivity extends Activity {
 
     private void updateServiceState(String state, String message) {
         boolean running = !"stopped".equals(state);
-        armButton.setEnabled(!running);
-        disarmButton.setEnabled(running);
+        armButton.setVisibility(running ? View.GONE : View.VISIBLE);
+        disarmButton.setVisibility(running ? View.VISIBLE : View.GONE);
         cameraFacingSpinner.setEnabled(!running);
         motionAlertEnabled.setEnabled(!running);
 
         String label;
+        String word = Say.in("OFF", "OPRIT");
+        int tone = R.color.text_secondary;
 
         switch (state) {
             case "armed":
+                word = Say.in("ARMED", "ARMAT");
+                tone = R.color.cyan;
                 label = Say.in("ARMED · camera and microphone are off", "ARMAT · camera și microfonul sunt oprite");
                 break;
             case "starting":
+                word = "...";
+                tone = R.color.yellow;
                 label = Say.in("Camera and microphone are starting...", "Camera și microfonul pornesc...");
                 break;
             case "live":
+                word = "LIVE";
+                tone = R.color.pink;
                 label = Say.in("LIVE · camera and microphone are on", "LIVE · camera și microfonul sunt active");
                 break;
             case "error":
+                word = Say.in("ERROR", "EROARE");
+                tone = R.color.danger;
                 label = Say.in("Monitoring error", "Eroare de monitorizare");
                 break;
             default:
@@ -681,6 +793,8 @@ public final class MainActivity extends Activity {
         }
 
         statusText.setText(label);
+        statSource.setText(word);
+        statSource.setTextColor(getColor(tone));
 
         if (message != null && !message.isEmpty()) {
             messageText.setText(message);

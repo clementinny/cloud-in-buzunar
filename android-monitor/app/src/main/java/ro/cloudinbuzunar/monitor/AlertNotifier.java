@@ -80,7 +80,8 @@ final class AlertNotifier {
             context,
             CHANNEL_ID
         )
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_mark)
+            .setColor(context.getColor(R.color.pink))
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(new Notification.BigTextStyle().bigText(message))
