@@ -78,8 +78,31 @@ proxy_responds() {
 }
 
 
+# Android nu lasă o aplicație să asculte pe 443. Cu --short-port, root trimite 443 către Caddy,
+# ca adresa să meargă și fără „:8443”. Fără root, adresa cu port merge în continuare.
+short_port() {
+    [ "${HTTPS_SHORT_PORT:-false}" = true ] && [ "$HTTPS_PORT" != 443 ] || return 0
+    local action="$1"
+    local interface
+    local rule
+    local script=''
+    for interface in "${HTTPS_LAN_INTERFACE:-wlan0}" "${HTTPS_VPN_INTERFACE:-tun+}"; do
+        rule="PREROUTING -i $interface -p tcp --dport 443 -j REDIRECT --to-ports $HTTPS_PORT"
+        if [ "$action" = add ]; then
+            script+="iptables -t nat -C $rule 2>/dev/null || iptables -t nat -I $rule || exit 1; "
+        else
+            script+="while iptables -t nat -D $rule 2>/dev/null; do :; done; "
+        fi
+    done
+    if ! command -v su >/dev/null 2>&1 || ! su -c "$script" </dev/null >/dev/null 2>&1; then
+        printf 'Avertisment: portul 443 nu a putut fi legat; folosește portul %s.\n' "$HTTPS_PORT" >&2
+    fi
+}
+
+
 start_proxy() {
     load_proxy_config
+    short_port add
     command -v caddy >/dev/null 2>&1 \
         || die "Caddy nu este instalat. Rulează: pkg install caddy"
     [ -r "$CADDYFILE" ] || die "lipsește configurația Caddy."
@@ -95,6 +118,7 @@ start_proxy() {
         printf 'Caddy rulează (PID %s), dar HTTPS nu răspunde; se repornește.\n' \
             "$process_id"
         stop_proxy
+        short_port add
     fi
 
     mkdir -p "$DATA_DIR/runtime" "$DATA_DIR/logs" "$CADDY_DIR/data" "$CADDY_DIR/config"
@@ -136,6 +160,10 @@ start_proxy() {
 
 stop_proxy() {
     local process_id
+    if [ -r "$PROXY_CONFIG" ]; then
+        load_proxy_config
+        short_port remove
+    fi
     if ! process_id="$(running_pid)"; then
         rm -f "$PID_FILE"
         printf 'Proxy-ul HTTPS este deja oprit.\n'

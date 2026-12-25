@@ -20,6 +20,8 @@ ADGUARD_ADMIN_PORT=3000
 ADGUARD_DNS_PORT=1053
 ADGUARD_LAN_INTERFACE="wlan0"
 ADGUARD_VPN_INTERFACE="${ADGUARD_VPN_INTERFACE:-tun+}"
+# Adresele din care vin dispozitivele Tailscale.
+ADGUARD_VPN_CLIENTS="${ADGUARD_VPN_CLIENTS:-100.64.0.0/10}"
 
 
 die() {
@@ -353,6 +355,55 @@ status_service() {
 }
 
 
+# Un singur nume pentru server: în casă duce la adresa din rețea, prin VPN la adresa VPN.
+set_name() {
+    load_config
+    local name="$1"
+    local lan="$2"
+    local vpn="${3:-}"
+    local address
+    case "$name" in
+        *[!a-z0-9.-]*|.*|*.|*..*|-*|*-|'') die "Numele este invalid: $name" ;;
+        *.*) ;;
+        *) die "Numele are nevoie de un punct, de exemplu cloud.home" ;;
+    esac
+    for address in "$lan" ${vpn:+"$vpn"}; do
+        [[ "$address" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Adresa IPv4 este invalidă: $address"
+    done
+    [ -s "$CONFIG_FILE" ] || die "AdGuard Home nu este configurat încă."
+    grep -q '^user_rules:' "$CONFIG_FILE" || die "Configurația nu are secțiunea user_rules."
+
+    local rules
+    if [ -n "$vpn" ]; then
+        rules="  - '|$name^\$dnsrewrite=NOERROR;A;$vpn,client=$ADGUARD_VPN_CLIENTS'
+  - '|$name^\$dnsrewrite=NOERROR;A;$lan,client=~$ADGUARD_VPN_CLIENTS'"
+    else
+        rules="  - '|$name^\$dnsrewrite=NOERROR;A;$lan'"
+    fi
+
+    # AdGuard își rescrie fișierul la oprire: se modifică numai cât timp este oprit.
+    stop_process
+    cp -p "$CONFIG_FILE" "$CONFIG_FILE.before-name"
+    RULES="$rules" OLD="|$name^\$dnsrewrite=" awk '
+        /^user_rules:/ { print "user_rules:"; print ENVIRON["RULES"]; next }
+        index($0, ENVIRON["OLD"]) { next }
+        { print }
+    ' "$CONFIG_FILE.before-name" > "$CONFIG_FILE.new"
+    chmod 600 "$CONFIG_FILE.new"
+    mv "$CONFIG_FILE.new" "$CONFIG_FILE"
+
+    if ! (start_service); then
+        printf 'Configurația nouă nu a pornit; revin la cea veche.\n' >&2
+        cp -p "$CONFIG_FILE.before-name" "$CONFIG_FILE"
+        start_service
+        return 1
+    fi
+    printf 'Numele %s duce la %s' "$name" "$lan"
+    [ -z "$vpn" ] || printf ', iar prin VPN la %s' "$vpn"
+    printf '.\n'
+}
+
+
 firewall_status() {
     load_config
     local root_script
@@ -407,8 +458,12 @@ case "${1:-}" in
         remove_dns_redirect
         ;;
     firewall-status) firewall_status ;;
+    name)
+        [ "$#" -ge 3 ] || die "Utilizare: $0 name NUME ADRESA_LAN [ADRESA_VPN]"
+        set_name "$2" "$3" "${4:-}"
+        ;;
     *)
-        printf 'Utilizare: %s {start|stop|restart|finalize|status|firewall-enable|firewall-disable|firewall-status}\n' "$0" >&2
+        printf 'Utilizare: %s {start|stop|restart|finalize|status|firewall-enable|firewall-disable|firewall-status|name}\n' "$0" >&2
         exit 1
         ;;
 esac

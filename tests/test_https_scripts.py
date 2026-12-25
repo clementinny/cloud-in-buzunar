@@ -74,6 +74,15 @@ class HttpsScriptTest(unittest.TestCase):
         )
         self.assertIn("HTTPS_ADDITIONAL_HOSTS=100.79.176.74", proxy_config)
 
+    def test_short_port_is_kept_until_it_is_turned_off(self):
+        proxy = self.root / "data" / "caddy" / "proxy.conf"
+        arguments = ("--host", "cloud.home", "--no-autostart")
+        for extra, expected in (
+            ((), "false"), (("--short-port",), "true"), ((), "true"), (("--no-short-port",), "false"),
+        ):
+            self.assertEqual(self.run_configure(*arguments, *extra).returncode, 0)
+            self.assertIn(f"HTTPS_SHORT_PORT={expected}", proxy.read_text(encoding="utf-8"))
+
     def test_invalid_host_is_rejected_before_writing_configuration(self):
         result = self.run_configure("--host", "../../outside")
 
