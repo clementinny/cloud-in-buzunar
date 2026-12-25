@@ -35,6 +35,7 @@
         android:name=".MonitorApplication"
         android:allowBackup="false"
         android:label="CloudInBuzunar Monitor"
+        android:localeConfig="@xml/locales"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.CloudInBuzunarMonitor"
         android:usesCleartextTraffic="true">

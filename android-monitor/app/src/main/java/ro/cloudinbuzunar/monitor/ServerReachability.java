@@ -60,11 +60,11 @@ final class ServerReachability {
     /** Mesajul de pauză, sau `null` dacă serverul poate fi verificat. */
     static String pauseReason(Kind kind, boolean vpn, boolean wifi) {
         if (kind == Kind.TAILSCALE && !vpn) {
-            return "Tailscale este oprit · verificările sunt în pauză";
+            return Say.in("Tailscale is off · checks are paused", "Tailscale este oprit · verificările sunt în pauză");
         }
 
         if (kind == Kind.PRIVATE && !vpn && !wifi) {
-            return "Nu ești în rețeaua de acasă · verificările sunt în pauză";
+            return Say.in("You are not on the home network · checks are paused", "Nu ești în rețeaua de acasă · verificările sunt în pauză");
         }
 
         return null;

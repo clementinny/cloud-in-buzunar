@@ -32,7 +32,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Aplicația menține legătura cu serverul când ecranul este stins. Camera și microfonul pornesc numai la comanda administratorului."
+            android:text="@string/intro"
             android:textColor="@color/text_secondary"
             android:textSize="16sp" />
 
@@ -48,7 +48,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Alerte server"
+                android:text="@string/server_alerts"
                 android:textColor="@color/text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -58,7 +58,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Alertele pentru server sunt oprite"
+                android:text="@string/server_alerts_off"
                 android:textColor="@color/cyan"
                 android:textSize="16sp" />
 
@@ -66,7 +66,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:text="Adresa serverului"
+                android:text="@string/server_address"
                 android:textColor="@color/text_secondary" />
 
             <EditText
@@ -87,7 +87,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/button_secondary"
-                android:text="Deschide serverul în browser"
+                android:text="@string/open_server"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold" />
@@ -96,7 +96,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Interval de verificare"
+                android:text="@string/check_interval"
                 android:textColor="@color/text_secondary" />
 
             <Spinner
@@ -111,7 +111,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Anunță căderea după"
+                android:text="@string/report_after"
                 android:textColor="@color/text_secondary" />
 
             <Spinner
@@ -128,7 +128,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
                 android:background="@drawable/button_primary"
-                android:text="Salvează și pornește alertele"
+                android:text="@string/save_alerts"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold" />
@@ -140,7 +140,7 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/button_secondary"
                 android:enabled="false"
-                android:text="Oprește alertele serverului"
+                android:text="@string/stop_alerts"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
         </LinearLayout>
@@ -157,7 +157,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Asociere sigură"
+                android:text="@string/pairing"
                 android:textColor="@color/text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -166,7 +166,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Generează codul din pagina Monitor de pe PC și introdu-l aici."
+                android:text="@string/pairing_help"
                 android:textColor="@color/text_secondary" />
 
             <EditText
@@ -188,7 +188,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:background="@drawable/button_primary"
-                android:text="Asociază aplicația"
+                android:text="@string/pair"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold" />
@@ -207,7 +207,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Control sursă"
+                android:text="@string/source"
                 android:textColor="@color/text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -217,7 +217,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Aplicația este asociată."
+                android:text="@string/paired"
                 android:textColor="@color/cyan"
                 android:textSize="16sp" />
 
@@ -225,7 +225,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="Camera folosită"
+                android:text="@string/camera_used"
                 android:textColor="@color/text_secondary" />
 
             <Spinner
@@ -242,14 +242,14 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
                 android:buttonTint="@color/accent"
-                android:text="Anunță dacă telefonul este mutat"
+                android:text="@string/report_movement"
                 android:textColor="@color/text_primary" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Accelerometrul este urmărit numai cât timp sursa este armată. Alertele repetate sunt limitate."
+                android:text="@string/movement_help"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -259,7 +259,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
                 android:background="@drawable/button_primary"
-                android:text="Armează"
+                android:text="@string/arm"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold" />
@@ -271,7 +271,7 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/button_secondary"
                 android:enabled="false"
-                android:text="Dezarmează și oprește serviciul"
+                android:text="@string/disarm"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
         </LinearLayout>
@@ -289,7 +289,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Poze pe server"
+                android:text="@string/photos"
                 android:textColor="@color/text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -299,7 +299,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Oprit · nu se urcă nimic"
+                android:text="@string/photos_off"
                 android:textColor="@color/cyan"
                 android:textSize="16sp" />
 
@@ -307,7 +307,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="Copiază singur pe server, în pagina Media, pozele făcute cu camera de acum înainte. Pozele vechi, capturile de ecran și clipurile nu se urcă. De pe telefon nu se șterge nimic."
+                android:text="@string/photos_help"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -317,7 +317,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:buttonTint="@color/accent"
-                android:text="Doar pe Wi-Fi, fără date mobile"
+                android:text="@string/wifi_only"
                 android:textColor="@color/text_primary" />
 
             <Button
@@ -326,7 +326,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:background="@drawable/button_primary"
-                android:text="Pornește urcarea pozelor"
+                android:text="@string/photos_start"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold" />
@@ -337,7 +337,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/button_secondary"
-                android:text="Urcă acum"
+                android:text="@string/upload_now"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:visibility="gone" />
@@ -348,7 +348,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/button_secondary"
-                android:text="Vezi pozele pe server"
+                android:text="@string/see_photos"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
         </LinearLayout>
@@ -365,7 +365,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
-            android:text="Android păstrează o notificare vizibilă cât timp sursa este armată și reface serviciul dacă procesul este eliberat. Când înregistrarea este activă, notificarea și indicatorii de confidențialitate rămân vizibili. Oprirea forțată sau repornirea telefonului necesită o nouă armare."
+            android:text="@string/notice"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
     </LinearLayout>

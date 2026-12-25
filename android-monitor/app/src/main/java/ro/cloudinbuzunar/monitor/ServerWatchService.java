@@ -75,7 +75,7 @@ public final class ServerWatchService extends Service {
         schedulePolling();
         publishStatus(
             "checking",
-            "Monitorizarea serverului este pornită."
+            Say.in("Server monitoring is on.", "Monitorizarea serverului este pornită.")
         );
         return START_STICKY;
     }
@@ -93,7 +93,7 @@ public final class ServerWatchService extends Service {
 
         executor.shutdownNow();
         currentState = "stopped";
-        currentMessage = "Monitorizarea serverului este oprită.";
+        currentMessage = Say.in("Server monitoring is off.", "Monitorizarea serverului este oprită.");
         broadcastStatus(currentState, currentMessage);
         super.onDestroy();
     }
@@ -135,7 +135,7 @@ public final class ServerWatchService extends Service {
                 publishStatus(
                     "paused",
                     PushRegistration.active(this)
-                        ? "Alertele vin prin internet · pentru acces la server pornește Tailscale"
+                        ? Say.in("Alerts come over the internet · turn on Tailscale to reach the server", "Alertele vin prin internet · pentru acces la server pornește Tailscale")
                         : pause
                 );
                 return;
@@ -147,7 +147,7 @@ public final class ServerWatchService extends Service {
 
             if (!"online".equalsIgnoreCase(health.optString("status"))) {
                 throw new IllegalStateException(
-                    "Răspunsul de sănătate nu confirmă starea online."
+                    Say.in("The health answer does not confirm that the server is online.", "Răspunsul de sănătate nu confirmă starea online.")
                 );
             }
 
@@ -162,7 +162,7 @@ public final class ServerWatchService extends Service {
             lastError = null;
             publishStatus(
                 "online",
-                "Server online · verificare reușită."
+                Say.in("Server online · check passed.", "Server online · verificare reușită.")
             );
 
             if (token != null) {
@@ -185,7 +185,7 @@ public final class ServerWatchService extends Service {
             String state = healthTracker.offline() ? "offline" : "checking";
             publishStatus(
                 state,
-                "Verificare eșuată "
+                Say.in("Check failed ", "Verificare eșuată ")
                     + failures
                     + "/"
                     + threshold
@@ -249,8 +249,8 @@ public final class ServerWatchService extends Service {
         AlertNotifier.show(
             this,
             SERVER_DOWN_NOTIFICATION_ID,
-            "Server CloudInBuzunar indisponibil",
-            "Au eșuat verificările consecutive. Ultima eroare: " + detail
+            Say.in("CloudInBuzunar server unavailable", "Server CloudInBuzunar indisponibil"),
+            Say.in("Several checks in a row failed. Last error: ", "Au eșuat verificările consecutive. Ultima eroare: ") + detail
         );
     }
 
@@ -261,19 +261,19 @@ public final class ServerWatchService extends Service {
         AlertNotifier.show(
             this,
             SERVER_RECOVERED_NOTIFICATION_ID,
-            "Server CloudInBuzunar din nou online",
-            serverUrl + " răspunde din nou."
+            Say.in("CloudInBuzunar server online again", "Server CloudInBuzunar din nou online"),
+            serverUrl + Say.in(" answers again.", " răspunde din nou.")
         );
     }
 
     private Notification buildServiceNotification() {
         String text = "paused".equals(currentState)
             ? PushRegistration.active(this)
-                ? "Alertele vin prin internet"
-                : "În pauză · serverul nu poate fi atins din rețeaua curentă"
+                ? Say.in("Alerts come over the internet", "Alertele vin prin internet")
+                : Say.in("Paused · the server cannot be reached from this network", "În pauză · serverul nu poate fi atins din rețeaua curentă")
             : healthTracker != null && healthTracker.offline()
-            ? "Server indisponibil · verificările continuă"
-            : "Verific serverul periodic";
+            ? Say.in("Server unavailable · still checking", "Server indisponibil · verificările continuă")
+            : Say.in("Checking the server regularly", "Verific serverul periodic");
         PendingIntent stopIntent = PendingIntent.getService(
             this,
             1,
@@ -282,14 +282,14 @@ public final class ServerWatchService extends Service {
         );
         return new Notification.Builder(this, SERVICE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("CloudInBuzunar · alerte server")
+            .setContentTitle(Say.in("CloudInBuzunar · server alerts", "CloudInBuzunar · alerte server"))
             .setContentText(text)
             .setContentIntent(openApplicationIntent())
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "Oprește alertele",
+                Say.in("Stop alerts", "Oprește alertele"),
                 stopIntent
             )
             .build();
@@ -328,7 +328,7 @@ public final class ServerWatchService extends Service {
         stopSelf();
         publishStatus(
             "stopped",
-            "Monitorizarea serverului este oprită."
+            Say.in("Server monitoring is off.", "Monitorizarea serverului este oprită.")
         );
     }
 
@@ -380,11 +380,11 @@ public final class ServerWatchService extends Service {
 
         NotificationChannel serviceChannel = new NotificationChannel(
             SERVICE_CHANNEL_ID,
-            "Monitorizare server",
+            Say.in("Server monitoring", "Monitorizare server"),
             NotificationManager.IMPORTANCE_LOW
         );
         serviceChannel.setDescription(
-            "Notificare permanentă pentru verificările serverului."
+            Say.in("Permanent notification while the server is checked.", "Notificare permanentă pentru verificările serverului.")
         );
 
         NotificationManager manager =

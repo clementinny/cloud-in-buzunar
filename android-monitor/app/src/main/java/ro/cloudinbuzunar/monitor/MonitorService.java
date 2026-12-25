@@ -212,7 +212,7 @@ public final class MonitorService extends Service {
                 recordingCameraFacing =
                     MonitorStateStore.recordingCameraFacing(this);
                 startAsForeground(
-                    "Se reface legătura · camera și microfonul sunt oprite"
+                    Say.in("Reconnecting · camera and microphone are off", "Se reface legătura · camera și microfonul sunt oprite")
                 );
                 executor.execute(this::armOnServer);
             }
@@ -237,8 +237,8 @@ public final class MonitorService extends Service {
         );
         startAsForeground(
             motionAlertEnabled
-                ? "Armat · detectarea mișcării este activă"
-                : "Armat · camera și microfonul sunt oprite"
+                ? Say.in("Armed · motion detection is on", "Armat · detectarea mișcării este activă")
+                : Say.in("Armed · camera and microphone are off", "Armat · camera și microfonul sunt oprite")
         );
         executor.execute(this::armOnServer);
         return START_STICKY;
@@ -262,7 +262,7 @@ public final class MonitorService extends Service {
         if ("error".equals(state)) {
             broadcastState("error", errorMessage);
         } else {
-            broadcastState("stopped", "Serviciul a fost oprit.");
+            broadcastState("stopped", Say.in("The service was stopped.", "Serviciul a fost oprit."));
         }
 
         super.onDestroy();
@@ -272,7 +272,7 @@ public final class MonitorService extends Service {
         String token = TokenStore.read(this);
 
         if (token == null) {
-            failAndStop("Aplicația nu mai este asociată cu serverul.");
+            failAndStop(Say.in("The app is no longer paired with the server.", "Aplicația nu mai este asociată cu serverul."));
             return;
         }
 
@@ -294,8 +294,8 @@ public final class MonitorService extends Service {
             publishState(
                 "armed",
                 motionAlertEnabled
-                    ? "Armat · telefonul va anunța dacă este mutat."
-                    : "Așteaptă comanda din dashboard. Ecranul poate fi stins."
+                    ? Say.in("Armed · the phone will tell you if it is moved.", "Armat · telefonul va anunța dacă este mutat.")
+                    : Say.in("Waiting for the dashboard. The screen can be off.", "Așteaptă comanda din dashboard. Ecranul poate fi stins.")
             );
             executor.scheduleWithFixedDelay(
                 this::pollSafely,
@@ -304,7 +304,7 @@ public final class MonitorService extends Service {
                 TimeUnit.SECONDS
             );
         } catch (Exception error) {
-            failAndStop("Armarea a eșuat: " + error.getMessage());
+            failAndStop(Say.in("Arming failed: ", "Armarea a eșuat: ") + error.getMessage());
         }
     }
 
@@ -385,7 +385,7 @@ public final class MonitorService extends Service {
         } catch (ApiClient.ApiException error) {
             if (error.status == 401 || error.status == 404) {
                 failAndStop(
-                    "Asocierea sau armarea a expirat. Deschide aplicația din nou."
+                    Say.in("Pairing or arming expired. Open the app again.", "Asocierea sau armarea a expirat. Deschide aplicația din nou.")
                 );
             } else {
                 publishTransientError(error.getMessage());
@@ -409,8 +409,8 @@ public final class MonitorService extends Service {
         errorMessage = null;
         publishState(
             "starting",
-            speakerOnly ? "Se pregătește difuzorul." :
-                "Comandă primită · pornesc camera și microfonul."
+            speakerOnly ? Say.in("Preparing the speaker.", "Se pregătește difuzorul.") :
+                Say.in("Command received · starting camera and microphone.", "Comandă primită · pornesc camera și microfonul.")
         );
 
         try {
@@ -446,7 +446,7 @@ public final class MonitorService extends Service {
                 peerConnection.getLocalDescription();
 
             if (localDescription == null) {
-                throw new IllegalStateException("Oferta WebRTC lipsește");
+                throw new IllegalStateException(Say.in("The WebRTC offer is missing", "Oferta WebRTC lipsește"));
             }
 
             monitorSessionId = UUID.randomUUID().toString();
@@ -460,8 +460,8 @@ public final class MonitorService extends Service {
             state = "live";
             publishState(
                 "live",
-                speakerOnly ? "Difuzor activ · se așteaptă browserul." :
-                    "Camera și microfonul sunt active. Se așteaptă PC-ul."
+                speakerOnly ? Say.in("Speaker on · waiting for the browser.", "Difuzor activ · se așteaptă browserul.") :
+                    Say.in("Camera and microphone are on. Waiting for the computer.", "Camera și microfonul sunt active. Se așteaptă PC-ul.")
             );
         } catch (Throwable error) {
             if (error instanceof VirtualMachineError) {
@@ -478,7 +478,7 @@ public final class MonitorService extends Service {
 
             state = "error";
             errorMessage = safeMessage(error);
-            publishState("error", "Pornirea a eșuat: " + errorMessage);
+            publishState("error", Say.in("Starting failed: ", "Pornirea a eșuat: ") + errorMessage);
         } finally {
             captureStarting = false;
         }
@@ -531,8 +531,8 @@ public final class MonitorService extends Service {
         answerApplied = true;
         publishState(
             "live",
-            speakerOnly ? "Difuzor activ · browserul este conectat." :
-                "PC-ul s-a conectat la transmisie."
+            speakerOnly ? Say.in("Speaker on · the browser is connected.", "Difuzor activ · browserul este conectat.") :
+                Say.in("The computer joined the stream.", "PC-ul s-a conectat la transmisie.")
         );
     }
 
@@ -544,7 +544,7 @@ public final class MonitorService extends Service {
         errorMessage = null;
         publishState(
             "armed",
-            "Camera și microfonul sunt oprite. Sursa rămâne armată."
+            Say.in("Camera and microphone are off. The source stays armed.", "Camera și microfonul sunt oprite. Sursa rămâne armată.")
         );
 
         if (notifyServer && sessionId != null && api != null) {
@@ -612,8 +612,8 @@ public final class MonitorService extends Service {
             publishState(
                 "armed",
                 "audio".equals(mode)
-                    ? "REC · se înregistrează numai sunetul"
-                    : "REC · se înregistrează video și sunet la 480p"
+                    ? Say.in("REC · recording sound only", "REC · se înregistrează numai sunetul")
+                    : Say.in("REC · recording video and sound at 480p", "REC · se înregistrează video și sunet la 480p")
             );
         } catch (Exception error) {
             Log.e(LOG_TAG, "Local recording could not start", error);
@@ -628,7 +628,7 @@ public final class MonitorService extends Service {
             actualRecordingMode = "off";
             MonitorStateStore.updateRecordingMode(this, "off");
             publishTransientError(
-                "Înregistrarea nu a pornit: " + safeMessage(error)
+                Say.in("Recording did not start: ", "Înregistrarea nu a pornit: ") + safeMessage(error)
             );
         }
     }
@@ -699,7 +699,7 @@ public final class MonitorService extends Service {
         }
 
         if (Camera.getNumberOfCameras() == 0) {
-            throw new IllegalStateException("Telefonul nu are cameră disponibilă");
+            throw new IllegalStateException(Say.in("This phone has no available camera", "Telefonul nu are cameră disponibilă"));
         }
 
         return 0;
@@ -786,7 +786,7 @@ public final class MonitorService extends Service {
         if (armed && "armed".equals(state)) {
             publishState(
                 "armed",
-                "Camera și microfonul sunt oprite. Sursa rămâne armată."
+                Say.in("Camera and microphone are off. The source stays armed.", "Camera și microfonul sunt oprite. Sursa rămâne armată.")
             );
         }
     }
@@ -829,7 +829,7 @@ public final class MonitorService extends Service {
 
         if (!directory.isDirectory() && !directory.mkdirs()) {
             throw new IllegalStateException(
-                "Spațiul temporar pentru înregistrări nu poate fi creat"
+                Say.in("The temporary space for recordings cannot be created", "Spațiul temporar pentru înregistrări nu poate fi creat")
             );
         }
 
@@ -922,7 +922,7 @@ public final class MonitorService extends Service {
         }
 
         releaseLocks();
-        publishState("stopped", "Sursa a fost dezarmată.");
+        publishState("stopped", Say.in("The source was disarmed.", "Sursa a fost dezarmată."));
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
@@ -972,13 +972,13 @@ public final class MonitorService extends Service {
         String selectedDevice = selectCamera(enumerator, cameraFacing);
 
         if (selectedDevice == null) {
-            throw new IllegalStateException("Nu a fost găsită camera solicitată");
+            throw new IllegalStateException(Say.in("The requested camera was not found", "Nu a fost găsită camera solicitată"));
         }
 
         cameraCapturer = enumerator.createCapturer(selectedDevice, null);
 
         if (cameraCapturer == null) {
-            throw new IllegalStateException("Camera nu poate fi deschisă");
+            throw new IllegalStateException(Say.in("The camera cannot be opened", "Camera nu poate fi deschisă"));
         }
 
         surfaceTextureHelper = SurfaceTextureHelper.create(
@@ -1085,7 +1085,7 @@ public final class MonitorService extends Service {
         );
 
         if (peerConnection == null) {
-            throw new IllegalStateException("Conexiunea WebRTC nu poate fi creată");
+            throw new IllegalStateException(Say.in("The WebRTC connection cannot be created", "Conexiunea WebRTC nu poate fi creată"));
         }
     }
 
@@ -1109,11 +1109,11 @@ public final class MonitorService extends Service {
             },
             new MediaConstraints()
         );
-        await(latch, "Crearea ofertei WebRTC a expirat");
+        await(latch, Say.in("Creating the WebRTC offer took too long", "Crearea ofertei WebRTC a expirat"));
 
         if (result.get() == null) {
             throw new IllegalStateException(
-                failure.get() == null ? "Oferta WebRTC a eșuat" : failure.get()
+                failure.get() == null ? Say.in("The WebRTC offer failed", "Oferta WebRTC a eșuat") : failure.get()
             );
         }
 
@@ -1128,7 +1128,7 @@ public final class MonitorService extends Service {
             new SetSdpObserver(latch, failure),
             description
         );
-        await(latch, "Setarea ofertei WebRTC a expirat");
+        await(latch, Say.in("Setting the WebRTC offer took too long", "Setarea ofertei WebRTC a expirat"));
 
         if (failure.get() != null) {
             throw new IllegalStateException(failure.get());
@@ -1143,7 +1143,7 @@ public final class MonitorService extends Service {
             new SetSdpObserver(latch, failure),
             description
         );
-        await(latch, "Aplicarea răspunsului WebRTC a expirat");
+        await(latch, Say.in("Applying the WebRTC answer took too long", "Aplicarea răspunsului WebRTC a expirat"));
 
         if (failure.get() != null) {
             throw new IllegalStateException(failure.get());
@@ -1327,7 +1327,7 @@ public final class MonitorService extends Service {
             return;
         }
 
-        publishState(state, "Mișcare detectată · alerta a fost trimisă.");
+        publishState(state, Say.in("Movement detected · the alert was sent.", "Mișcare detectată · alerta a fost trimisă."));
         ApiClient currentApi = api;
         CompletableFuture<byte[]> frame = frameFromRecording();
         executor.execute(() -> {
@@ -1440,7 +1440,7 @@ public final class MonitorService extends Service {
     }
 
     private void publishTransientError(String detail) {
-        currentMessage = "Server indisponibil temporar: " + detail;
+        currentMessage = Say.in("Server unavailable for now: ", "Server indisponibil temporar: ") + detail;
         broadcastState(state, currentMessage);
     }
 
@@ -1487,11 +1487,11 @@ public final class MonitorService extends Service {
 
         NotificationChannel channel = new NotificationChannel(
             CHANNEL_ID,
-            "Monitor cameră și microfon",
+            Say.in("Camera and microphone monitor", "Monitor cameră și microfon"),
             NotificationManager.IMPORTANCE_LOW
         );
         channel.setDescription(
-            "Arată când monitorul este armat sau transmite live."
+            Say.in("Shows when the monitor is armed or live.", "Arată când monitorul este armat sau transmite live.")
         );
         getSystemService(NotificationManager.class)
             .createNotificationChannel(channel);
@@ -1520,7 +1520,7 @@ public final class MonitorService extends Service {
             .setCategory(Notification.CATEGORY_SERVICE)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "Dezarmează",
+                Say.in("Disarm", "Dezarmează"),
                 stopIntent
             )
             .build();
@@ -1547,7 +1547,7 @@ public final class MonitorService extends Service {
         }
 
         String text = "live".equals(newState) && !speakerOnly
-            ? "LIVE · camera și microfonul sunt active"
+            ? Say.in("LIVE · camera and microphone are on", "LIVE · camera și microfonul sunt active")
             : message;
         getSystemService(NotificationManager.class).notify(
             NOTIFICATION_ID,

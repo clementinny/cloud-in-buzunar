@@ -41,18 +41,18 @@
 | **Why it matters** | Keeps private data at home instead of on third-party clouds, gives an old device a useful second life and costs nothing to run beyond electricity |
 | **What I built** | The whole stack: the Rust server, the web interface, a native Android companion app, Linux service management, HTTPS, VPN access, DNS filtering, backups and monitoring |
 | **The hard part** | Replacing the backend *while it was in use*: same logins, same encrypted messages, same files, byte-for-byte compatible responses, no downtime |
-| **Results** | ~9x less CPU spent on background work, ~7x less memory and 2–5x faster responses, measured on the phone itself |
+| **Results** | ~9x less CPU spent on background work, ~3x less memory and 2–5x faster responses, measured on the phone itself |
 | **Skills shown** | Rust, async I/O, systems programming, Linux and Android internals, networking, security, testing strategy, CI/CD, technical writing |
 
 ## Key numbers
 
 | | |
 |---|---|
-| **20,000+** lines of Rust | **659** Rust-vs-Python scenarios, all identical |
+| **30,000+** lines of Rust | **659** Rust-vs-Python scenarios, all identical |
 | **4,025 / 4,025** HTML parsing cases identical to Python | **~9x** less background CPU (9 s → 1 s per minute) |
-| **~7 MB** server RAM, down from ~50 MB | **126** commits and 9 migration stages, each shipped on its own |
+| **~18 MB** RAM for the whole server, down from ~50 MB | **160+** commits and 9 migration stages, each shipped on its own |
 | **3** clients: web, Android companion, command line | **0** forced logouts or data migrations for users |
-| **0** Python processes in production after the switch | **~10 MB** RAM for the whole Rust server |
+| **0** Python processes in production after the switch | **1 minute** to compile the server for the phone, on GitHub |
 
 ## What it does
 
@@ -91,7 +91,7 @@ guarantees for the code that handles passwords, file paths and backups.
 | Metric | Python / Flask | Rust | Change |
 |---|---|---|---|
 | CPU used by periodic background work | ~9 s per minute | ~1 s per minute | **~9x less** |
-| Resident memory of the web server | ~50 MB | ~7 MB | **~7x less** |
+| Resident memory of the web server | ~50 MB | ~18 MB, with everything added since | **~3x less** |
 | `GET /status` (authenticated) | 23 ms | 4 ms | **~5x faster** |
 | `GET /api/ai/status` | 81 ms | 16 ms | **~5x faster** |
 | `GET /api/system/status` | ~130 ms | ~70 ms | ~2x faster |
@@ -223,7 +223,7 @@ under `~/cloud-in-buzunar-data` and are never committed.
 
 > Web screenshots were taken on the phone with a demo account: files, downloads, chat, recordings
 > and honeypot visitors are sample data, while the sensor readings and charts are real. The web
-> interface is in English; the Android companion app is still in Romanian.
+> interface is in English; the Android app follows the phone, in English or Romanian.
 
 ## Tech stack
 

@@ -4,7 +4,7 @@
 Samsung Galaxy A70 (Android + Termux).
 **Scope:** replace a 15,000-line Flask backend with a Rust server (Axum + Tokio) without
 downtime, without forcing anyone to log in again and without migrating any data.
-**Outcome:** about 9x less background CPU, about 7x less memory and 2–5x faster responses.
+**Outcome:** about 9x less background CPU, about 3x less memory and 2–5x faster responses.
 Every stage was verified against the original implementation in 659 side-by-side scenarios.
 
 ---
@@ -144,7 +144,7 @@ Comparing two implementations line by line surfaces things that neither shows on
 |---|---|---|
 | CPU of periodic background work | ~9 s / minute | ~1 s / minute |
 | Root-command CPU | ~5 s / minute | 0.19 s / minute |
-| Web server resident memory | ~50 MB | ~7 MB |
+| Web server resident memory | ~50 MB | ~7 MB at the switch, ~18 MB with everything added since |
 | `GET /status` | 23 ms | 4 ms |
 | `GET /api/ai/status` | 81 ms | 16 ms |
 | Password verification (scrypt) | 175 ms | 135 ms |

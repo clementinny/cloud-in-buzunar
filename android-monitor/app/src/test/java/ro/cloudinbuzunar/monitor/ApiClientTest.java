@@ -14,7 +14,7 @@ public final class ApiClientTest {
         );
 
         assertEquals(
-            "Portul 8443 folosește HTTPS. Scrie https:// la începutul adresei.",
+            Say.in("Port 8443 uses HTTPS. Write https:// at the start of the address.", "Portul 8443 folosește HTTPS. Scrie https:// la începutul adresei."),
             error.getMessage()
         );
     }

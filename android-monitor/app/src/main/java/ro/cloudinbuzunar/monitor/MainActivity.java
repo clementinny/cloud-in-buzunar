@@ -142,14 +142,14 @@ public final class MainActivity extends Activity {
 
         if (previousCrash != null) {
             messageText.setText(
-                "Aplicația s-a oprit anterior: " + previousCrash
+                Say.in("The app stopped before: ", "Aplicația s-a oprit anterior: ") + previousCrash
             );
         }
 
         ArrayAdapter<String> cameraAdapter = new ArrayAdapter<>(
             this,
             android.R.layout.simple_spinner_dropdown_item,
-            new String[]{"Camera principală", "Camera frontală"}
+            new String[]{Say.in("Main camera", "Camera principală"), Say.in("Front camera", "Camera frontală")}
         );
         cameraFacingSpinner.setAdapter(cameraAdapter);
         cameraFacingSpinner.setSelection(
@@ -252,7 +252,7 @@ public final class MainActivity extends Activity {
         controlPanel.setVisibility(paired ? View.VISIBLE : View.GONE);
 
         if (paired) {
-            statusText.setText("Aplicație asociată · sursa este dezarmată");
+            statusText.setText(Say.in("App paired · source disarmed", "Aplicație asociată · sursa este dezarmată"));
         }
 
         showPhotoState();
@@ -267,24 +267,24 @@ public final class MainActivity extends Activity {
         boolean enabled = PhotoUploadStore.enabled(this);
         photoPanel.setVisibility(available ? View.VISIBLE : View.GONE);
         photoToggleButton.setText(
-            enabled ? "Oprește urcarea pozelor" : "Pornește urcarea pozelor"
+            enabled ? Say.in("Stop uploading photos", "Oprește urcarea pozelor") : Say.in("Start uploading photos", "Pornește urcarea pozelor")
         );
         photoNowButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
 
         if (!enabled) {
-            photoStatus.setText("Oprit · nu se urcă nimic");
+            photoStatus.setText(Say.in("Off · nothing is uploaded", "Oprit · nu se urcă nimic"));
             return;
         }
 
         int count = PhotoUploadStore.count(this);
-        StringBuilder text = new StringBuilder("Pornit · ").append(
+        StringBuilder text = new StringBuilder(Say.in("On · ", "Pornit · ")).append(
             count == 0
-                ? "aștept prima poză"
-                : count == 1 ? "o poză urcată" : count + " poze urcate"
+                ? Say.in("waiting for the first photo", "aștept prima poză")
+                : count == 1 ? Say.in("one photo uploaded", "o poză urcată") : count + Say.in(" photos uploaded", " poze urcate")
         );
 
         if (count > 0) {
-            text.append(" · ultima la ").append(
+            text.append(Say.in(" · the last on ", " · ultima la ")).append(
                 new SimpleDateFormat("dd.MM, HH:mm", Locale.ROOT).format(
                     new Date(PhotoUploadStore.lastAt(this))
                 )
@@ -334,19 +334,19 @@ public final class MainActivity extends Activity {
         PhotoUploadStore.enable(this);
         PhotoUploadService.schedule(this);
         PhotoUploadService.runNow(this);
-        messageText.setText("De acum, pozele noi se urcă singure pe server.");
+        messageText.setText(Say.in("From now on, new photos go to the server by themselves.", "De acum, pozele noi se urcă singure pe server."));
     }
 
     private void pairDevice() {
         String code = pairingCodeInput.getText().toString().trim();
 
         if (code.isEmpty()) {
-            messageText.setText("Introdu codul generat în dashboard.");
+            messageText.setText(Say.in("Enter the code made in the dashboard.", "Introdu codul generat în dashboard."));
             return;
         }
 
         pairButton.setEnabled(false);
-        messageText.setText("Se asociază aplicația...");
+        messageText.setText(Say.in("Pairing the app...", "Se asociază aplicația..."));
         String deviceName = Build.MANUFACTURER + " " + Build.MODEL;
         final String serverUrl;
 
@@ -374,7 +374,7 @@ public final class MainActivity extends Activity {
                     pairingCodeInput.setText("");
                     pairButton.setEnabled(true);
                     messageText.setText(
-                        "Asociere reușită. Acum poți arma monitorul."
+                        Say.in("Paired. You can arm the monitor now.", "Asociere reușită. Acum poți arma monitorul.")
                     );
                     showPairingState();
                 });
@@ -382,7 +382,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     pairButton.setEnabled(true);
                     messageText.setText(
-                        "Asocierea a eșuat: " + error.getMessage()
+                        Say.in("Pairing failed: ", "Asocierea a eșuat: ") + error.getMessage()
                     );
                 });
             }
@@ -455,7 +455,7 @@ public final class MainActivity extends Activity {
                 enablePhotos();
             } else {
                 messageText.setText(
-                    "Pentru urcarea automată alege „Permite tot” la poze. Dacă întrebarea nu mai apare: Setări, Aplicații, CloudInBuzunar Monitor, Permisiuni."
+                    Say.in("For automatic upload choose “Allow all” for photos. If the question no longer appears: Settings, Apps, CloudInBuzunar Monitor, Permissions.", "Pentru urcarea automată alege „Permite tot” la poze. Dacă întrebarea nu mai apare: Setări, Aplicații, CloudInBuzunar Monitor, Permisiuni.")
                 );
             }
             return;
@@ -468,7 +468,7 @@ public final class MainActivity extends Activity {
         for (int result : grantResults) {
             if (result != PackageManager.PERMISSION_GRANTED) {
                 messageText.setText(
-                    "Camera, microfonul și notificările trebuie permise."
+                    Say.in("Camera, microphone and notifications have to be allowed.", "Camera, microfonul și notificările trebuie permise.")
                 );
                 pendingPermissionAction = PERMISSION_ACTION_NONE;
                 return;
@@ -505,7 +505,7 @@ public final class MainActivity extends Activity {
             );
         startForegroundService(serviceIntent);
         startServerWatch();
-        updateServiceState("starting", "Se pornește serviciul...");
+        updateServiceState("starting", Say.in("Starting the service...", "Se pornește serviciul..."));
     }
 
     private void configureServerWatchControls() {
@@ -515,7 +515,7 @@ public final class MainActivity extends Activity {
         ArrayAdapter<String> intervalAdapter = new ArrayAdapter<>(
             this,
             android.R.layout.simple_spinner_dropdown_item,
-            new String[]{"30 secunde", "60 secunde", "2 minute"}
+            new String[]{Say.in("30 seconds", "30 secunde"), Say.in("60 seconds", "60 secunde"), Say.in("2 minutes", "2 minute")}
         );
         serverPollIntervalSpinner.setAdapter(intervalAdapter);
         int interval =
@@ -527,7 +527,7 @@ public final class MainActivity extends Activity {
         ArrayAdapter<String> thresholdAdapter = new ArrayAdapter<>(
             this,
             android.R.layout.simple_spinner_dropdown_item,
-            new String[]{"2 verificări", "3 verificări", "5 verificări"}
+            new String[]{Say.in("2 checks", "2 verificări"), Say.in("3 checks", "3 verificări"), Say.in("5 checks", "5 verificări")}
         );
         serverFailureThresholdSpinner.setAdapter(thresholdAdapter);
         int threshold =
@@ -569,7 +569,7 @@ public final class MainActivity extends Activity {
         );
         updateServerWatchState(
             "checking",
-            "Se verifică serverul " + serverUrl
+            Say.in("Checking the server ", "Se verifică serverul ") + serverUrl
         );
     }
 
@@ -581,7 +581,7 @@ public final class MainActivity extends Activity {
         );
         updateServerWatchState(
             "stopped",
-            "Monitorizarea serverului este oprită."
+            Say.in("Server monitoring is off.", "Monitorizarea serverului este oprită.")
         );
     }
 
@@ -608,7 +608,7 @@ public final class MainActivity extends Activity {
             startActivity(browserIntent);
         } catch (ActivityNotFoundException error) {
             messageText.setText(
-                "Nu există un browser disponibil pe acest telefon."
+                Say.in("There is no browser on this phone.", "Nu există un browser disponibil pe acest telefon.")
             );
         }
     }
@@ -626,17 +626,17 @@ public final class MainActivity extends Activity {
         String label;
 
         if ("online".equals(state)) {
-            label = "Server online · alertele sunt active";
+            label = Say.in("Server online · alerts are on", "Server online · alertele sunt active");
         } else if ("offline".equals(state)) {
-            label = "SERVER INDISPONIBIL · verificările continuă";
+            label = Say.in("SERVER UNAVAILABLE · still checking", "SERVER INDISPONIBIL · verificările continuă");
         } else if ("paused".equals(state)) {
             label = PushRegistration.active(this)
-                ? "Alertele vin prin internet, și fără Tailscale"
-                : "În pauză · pornește Tailscale pentru alerte";
+                ? Say.in("Alerts come over the internet, also without Tailscale", "Alertele vin prin internet, și fără Tailscale")
+                : Say.in("Paused · turn on Tailscale for alerts", "În pauză · pornește Tailscale pentru alerte");
         } else if ("checking".equals(state) || enabled) {
-            label = "Se verifică serverul...";
+            label = Say.in("Checking the server...", "Se verifică serverul...");
         } else {
-            label = "Alertele pentru server sunt oprite";
+            label = Say.in("Server alerts are off", "Alertele pentru server sunt oprite");
         }
 
         serverWatchStatus.setText(label);
@@ -650,7 +650,7 @@ public final class MainActivity extends Activity {
         Intent serviceIntent = new Intent(this, MonitorService.class)
             .setAction(MonitorService.ACTION_DISARM);
         startService(serviceIntent);
-        updateServiceState("stopped", "Sursa a fost dezarmată.");
+        updateServiceState("stopped", Say.in("The source was disarmed.", "Sursa a fost dezarmată."));
     }
 
     private void updateServiceState(String state, String message) {
@@ -664,19 +664,19 @@ public final class MainActivity extends Activity {
 
         switch (state) {
             case "armed":
-                label = "ARMAT · camera și microfonul sunt oprite";
+                label = Say.in("ARMED · camera and microphone are off", "ARMAT · camera și microfonul sunt oprite");
                 break;
             case "starting":
-                label = "Camera și microfonul pornesc...";
+                label = Say.in("Camera and microphone are starting...", "Camera și microfonul pornesc...");
                 break;
             case "live":
-                label = "LIVE · camera și microfonul sunt active";
+                label = Say.in("LIVE · camera and microphone are on", "LIVE · camera și microfonul sunt active");
                 break;
             case "error":
-                label = "Eroare de monitorizare";
+                label = Say.in("Monitoring error", "Eroare de monitorizare");
                 break;
             default:
-                label = "Aplicație asociată · sursa este dezarmată";
+                label = Say.in("App paired · source disarmed", "Aplicație asociată · sursa este dezarmată");
                 break;
         }
 

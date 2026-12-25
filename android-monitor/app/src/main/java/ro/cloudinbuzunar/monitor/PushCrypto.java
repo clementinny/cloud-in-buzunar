@@ -22,7 +22,7 @@ final class PushCrypto {
         byte[] sealed = Base64.getUrlDecoder().decode(packet);
 
         if (secret.length != 32 || sealed.length < NONCE_BYTES + 16) {
-            throw new GeneralSecurityException("Mesaj push invalid");
+            throw new GeneralSecurityException(Say.in("Invalid push message", "Mesaj push invalid"));
         }
 
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");

@@ -1,5 +1,18 @@
 # Changelog
-+All notable changes to CloudInBuzunar are documented here.
+
+All notable changes to CloudInBuzunar are documented here.
+
+## [1.0.18] - 2026-12-25
+
+### Added
+
+- The Android app speaks English, and Romanian on a phone set to Romanian
+
+### Changed
+
+- The server is compiled for Android on GitHub instead of on the phone
+- Transcription uses one core, or two when it falls behind, and has enough time for long
+  recordings
 
 ## [1.0.17] - 2026-12-24
 
@@ -66,5 +79,6 @@ First public stable milestone of the complete phone-server stack.
 - Administrative services should remain behind HTTPS and a trusted LAN or
   private VPN.
 
+[1.0.18]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.18
 [1.0.17]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.17
 [1.0.11]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.11
