@@ -40,6 +40,11 @@ const WARM: f64 = 37.0;
 /// Agentul oprește descărcările la 80 °C pe procesor; textul așteaptă mult mai devreme.
 const HOT_CPU: f64 = 72.0;
 const CONFIDENT: f64 = 0.5;
+/// Cu mai multe înregistrări la rând se folosesc două nuclee, altfel unul: telefonul rămâne rece,
+/// iar textul tot ajunge din urmă după o seară cu multă vorbă.
+const BEHIND: i64 = 3;
+/// Pe un singur nucleu mic, o replică de 14 secunde ia un minut și jumătate; loc și pentru mai rău.
+const SECONDS_PER_CLIP: u64 = 300;
 
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS monitor_transcripts (
     recording_id INTEGER PRIMARY KEY REFERENCES monitor_recordings(id) ON DELETE CASCADE,
@@ -351,16 +356,16 @@ fn text_is_foreign(text: &str) -> bool {
     text.chars().any(|c| c.is_alphabetic() && u32::from(c) > 0x24f)
 }
 
-async fn write_text(data: &Path, clips: &[PathBuf], context: u32, language: &str) -> Option<Vec<Option<(String, f64)>>> {
+async fn write_text(data: &Path, clips: &[PathBuf], context: u32, language: &str, threads: &str) -> Option<Vec<Option<(String, f64)>>> {
     let tools = folder(data);
     let mut command = quiet(&tools.join("whisper-cli"));
     command.arg("-m").arg(tools.join("small.bin"));
-    command.args(["-t", "3", "-np", "-nf", "-bs", "2", "-bo", "1", "-sns", "-ojf", "-l", language, "-ac", &context.to_string()]);
+    command.args(["-t", threads, "-np", "-nf", "-bs", "2", "-bo", "1", "-sns", "-ojf", "-l", language, "-ac", &context.to_string()]);
     for clip in clips {
         let _ = std::fs::remove_file(format!("{}.json", clip.display()));
         command.arg("-f").arg(clip);
     }
-    let limit = Duration::from_secs(120 + 120 * clips.len() as u64);
+    let limit = Duration::from_secs(120 + SECONDS_PER_CLIP * clips.len() as u64);
     let status = tokio::time::timeout(limit, command.stdout(Stdio::null()).status()).await.ok()?.ok()?;
     if !status.success() {
         return None;
@@ -396,7 +401,7 @@ async fn wait_until_free() {
     }
 }
 
-async fn transcribe(data: &Path, recording: &Path, voices: &[(f64, f64)]) -> Option<Vec<Value>> {
+async fn transcribe(data: &Path, recording: &Path, voices: &[(f64, f64)], threads: &str) -> Option<Vec<Value>> {
     let work = TempDir::new(&data.join("runtime"), "speech-").ok()?;
     let wav = work.0.join("sound.wav");
     sound(recording, &wav).await?;
@@ -428,7 +433,7 @@ async fn transcribe(data: &Path, recording: &Path, voices: &[(f64, f64)]) -> Opt
         let context = context(longest + 2.0 * MARGIN);
         wait_until_free().await;
         let files: Vec<PathBuf> = batch.iter().map(|i| path(*i)).collect();
-        for (i, text) in batch.iter().zip(write_text(data, &files, context, "ro").await?) {
+        for (i, text) in batch.iter().zip(write_text(data, &files, context, "ro", threads).await?) {
             texts.extend(text.map(|t| (*i, t)));
         }
         // Ce nu are sens în română mai este încercat o dată în engleză.
@@ -437,7 +442,7 @@ async fn transcribe(data: &Path, recording: &Path, voices: &[(f64, f64)]) -> Opt
         if !doubtful.is_empty() {
             wait_until_free().await;
             let files: Vec<PathBuf> = doubtful.iter().map(|i| path(*i)).collect();
-            for (i, text) in doubtful.iter().zip(write_text(data, &files, context, "en").await?) {
+            for (i, text) in doubtful.iter().zip(write_text(data, &files, context, "en", threads).await?) {
                 if let Some(text) = text.filter(|(_, sure)| *sure >= CONFIDENT) {
                     texts.insert(*i, text);
                 }
@@ -519,6 +524,14 @@ fn clean_up(data: &Path, db: &Path) {
     }
 }
 
+fn waiting(db: &Path) -> Option<i64> {
+    open(db, false).ok()?.query_row("SELECT count(*) FROM monitor_transcripts WHERE status = 'pending'", [], |r| r.get(0)).ok()
+}
+
+fn threads(waiting: i64) -> &'static str {
+    if waiting >= BEHIND { "2" } else { "1" }
+}
+
 /// Pornește scrierea textului; fără whisper.cpp instalat verifică doar din când în când.
 pub(crate) fn start(data: &Path) {
     let (data, db) = (data.to_owned(), data.join("cloud-in-buzunar.sqlite3"));
@@ -535,7 +548,9 @@ pub(crate) fn start(data: &Path) {
                 tokio::time::sleep(Duration::from_secs(10)).await;
                 continue;
             };
-            let texts = transcribe(&data, &data.join("monitor-recordings").join(&file_name), &voices).await;
+            let path = db.clone();
+            let waiting = blocking(move || waiting(&path)).await.unwrap_or(0);
+            let texts = transcribe(&data, &data.join("monitor-recordings").join(&file_name), &voices, threads(waiting)).await;
             if texts.is_none() {
                 eprintln!("{} speech: recording {recording} could not be transcribed", Utc::now());
             }
@@ -583,6 +598,11 @@ mod tests {
         assert!(small_cores(&[(0, 3_000_000), (1, 3_000_000)]).is_empty(), "all the same: no limit");
         assert!(small_cores(&[(0, 1), (1, 2), (2, 2)]).is_empty(), "one small core is not enough");
         assert!(small_cores(&[]).is_empty());
+    }
+
+    #[test]
+    fn one_core_unless_it_falls_behind() {
+        assert_eq!([0, BEHIND - 1, BEHIND, 25].map(threads), ["1", "1", "2", "2"]);
     }
 
     #[test]
