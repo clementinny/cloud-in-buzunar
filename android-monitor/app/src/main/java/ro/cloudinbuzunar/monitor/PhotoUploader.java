@@ -47,7 +47,7 @@ final class PhotoUploader {
         if (!permitted(context)) {
             PhotoUploadStore.setNote(
                 context,
-                "Aplicația nu mai are acces la toate pozele."
+                Say.in("The app no longer has access to all photos.", "Aplicația nu mai are acces la toate pozele.")
             );
             return;
         }
@@ -55,7 +55,7 @@ final class PhotoUploader {
         String token = TokenStore.read(context);
 
         if (token == null) {
-            PhotoUploadStore.setNote(context, "Aplicația nu este asociată.");
+            PhotoUploadStore.setNote(context, Say.in("The app is not paired.", "Aplicația nu este asociată."));
             return;
         }
 
@@ -87,7 +87,7 @@ final class PhotoUploader {
             if (api == null) {
                 PhotoUploadStore.setNote(
                     context,
-                    "Sunt poze noi care așteaptă Wi-Fi-ul de acasă sau Tailscale."
+                    Say.in("New photos are waiting for the home Wi-Fi or Tailscale.", "Sunt poze noi care așteaptă Wi-Fi-ul de acasă sau Tailscale.")
                 );
                 return;
             }
@@ -98,7 +98,7 @@ final class PhotoUploader {
                 && PhotoUploadStore.enabled(context)
             ) {
                 PhotoCursor before = PhotoUploadStore.cursor(context);
-                PhotoUploadStore.setNote(context, "Se urcă " + photo.name + "...");
+                PhotoUploadStore.setNote(context, Say.in("Uploading ", "Se urcă ") + photo.name + "...");
                 boolean uploaded = send(context, api, photo);
 
                 // Oprită și repornită între timp: începutul nou, pus de utilizator, rămâne.
@@ -121,34 +121,34 @@ final class PhotoUploader {
 
             PhotoUploadStore.setNote(
                 context,
-                photo == null ? "" : "Mai sunt poze de urcat."
+                photo == null ? "" : Say.in("There are more photos to upload.", "Mai sunt poze de urcat.")
             );
         } catch (ApiClient.ApiException error) {
             Log.w(LOG_TAG, "The server refused the photo", error);
             PhotoUploadStore.setNote(
                 context,
                 error.status == 401
-                    ? "Serverul nu mai recunoaște telefonul. Asociază din nou aplicația."
+                    ? Say.in("The server no longer knows this phone. Pair the app again.", "Serverul nu mai recunoaște telefonul. Asociază din nou aplicația.")
                     : error.status == 507
-                    ? "Serverul nu mai are spațiu liber."
-                    : "Serverul a refuzat poza: " + error.getMessage()
+                    ? Say.in("The server has no free space.", "Serverul nu mai are spațiu liber.")
+                    : Say.in("The server refused the photo: ", "Serverul a refuzat poza: ") + error.getMessage()
             );
         } catch (Exception error) {
             Log.w(LOG_TAG, "Photo upload interrupted", error);
             PhotoUploadStore.setNote(
                 context,
-                "Urcarea s-a întrerupt. Se reia singură."
+                Say.in("The upload was interrupted. It will resume by itself.", "Urcarea s-a întrerupt. Se reia singură.")
             );
         }
     }
 
     static String nothingNew(String now, String since, boolean reachable) {
-        return "Verificat la " + now + ": nicio poză nouă făcută cu camera după "
+        return Say.in("Checked at ", "Verificat la ") + now + Say.in(": no new camera photo since ", ": nicio poză nouă făcută cu camera după ")
             + since + ".\n"
             + (
                 reachable
-                    ? "Serverul răspunde. Fă o poză și apasă din nou."
-                    : "Serverul nu răspunde: pornește Tailscale sau conectează-te la Wi-Fi-ul de acasă."
+                    ? Say.in("The server answers. Take a photo and press again.", "Serverul răspunde. Fă o poză și apasă din nou.")
+                    : Say.in("The server does not answer: turn on Tailscale or join the home Wi-Fi.", "Serverul nu răspunde: pornește Tailscale sau conectează-te la Wi-Fi-ul de acasă.")
             );
     }
 

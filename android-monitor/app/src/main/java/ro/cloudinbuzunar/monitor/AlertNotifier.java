@@ -49,8 +49,8 @@ final class AlertNotifier {
         show(
             context,
             5000 + Math.floorMod(id.hashCode(), 1_000_000),
-            alert.optString("title", "Alertă CloudInBuzunar"),
-            alert.optString("message", "Serverul a raportat o problemă.")
+            alert.optString("title", Say.in("CloudInBuzunar alert", "Alertă CloudInBuzunar")),
+            alert.optString("message", Say.in("The server reported a problem.", "Serverul a raportat o problemă."))
         );
     }
 
@@ -80,7 +80,8 @@ final class AlertNotifier {
             context,
             CHANNEL_ID
         )
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_mark)
+            .setColor(context.getColor(R.color.pink))
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(new Notification.BigTextStyle().bigText(message))
@@ -103,11 +104,11 @@ final class AlertNotifier {
     static void createChannel(Context context) {
         NotificationChannel channel = new NotificationChannel(
             CHANNEL_ID,
-            "Alerte server",
+            Say.in("Server alerts", "Alerte server"),
             NotificationManager.IMPORTANCE_HIGH
         );
         channel.setDescription(
-            "Avertizează când serverul cade, revine sau raportează probleme."
+            Say.in("Tells you when the server goes down, comes back or reports a problem.", "Avertizează când serverul cade, revine sau raportează probleme.")
         );
         channel.enableVibration(true);
         context.getSystemService(NotificationManager.class)

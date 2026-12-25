@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intro">Aplicația menține legătura cu serverul când ecranul este stins. Camera și microfonul pornesc numai la comanda administratorului.</string>
+    <string name="server_alerts_off">Alertele pentru server sunt oprite</string>
+    <string name="server_address">Adresa serverului</string>
+    <string name="open_server">Deschide serverul</string>
+    <string name="check_interval">Interval de verificare</string>
+    <string name="report_after">Anunță căderea după</string>
+    <string name="save_alerts">Salvează și pornește</string>
+    <string name="stop_alerts">Oprește alertele serverului</string>
+    <string name="pairing">Asociere sigură</string>
+    <string name="pairing_help">Generează codul din pagina Monitor de pe PC și introdu-l aici.</string>
+    <string name="pair">Asociază aplicația</string>
+    <string name="source">Sursă cameră</string>
+    <string name="paired">Aplicația este asociată.</string>
+    <string name="camera_used">Camera folosită</string>
+    <string name="report_movement">Anunță dacă telefonul este mutat</string>
+    <string name="movement_help">Accelerometrul este urmărit numai cât timp sursa este armată. Alertele repetate sunt limitate.</string>
+    <string name="arm">Armează</string>
+    <string name="disarm">Dezarmează</string>
+    <string name="photos">Poze pe server</string>
+    <string name="photos_off">Oprit · nu se urcă nimic</string>
+    <string name="photos_help">Copiază singur pe server, în pagina Media, pozele făcute cu camera de acum înainte. Pozele vechi, capturile de ecran și clipurile nu se urcă. De pe telefon nu se șterge nimic.</string>
+    <string name="wifi_only">Doar pe Wi-Fi, fără date mobile</string>
+    <string name="photos_start">Pornește urcarea pozelor</string>
+    <string name="upload_now">Urcă acum</string>
+    <string name="see_photos">Vezi pozele</string>
+    <string name="notice">Android păstrează o notificare vizibilă cât timp sursa este armată și reface serviciul dacă procesul este eliberat. Când înregistrarea este activă, notificarea și indicatorii de confidențialitate rămân vizibili. Oprirea forțată sau repornirea telefonului necesită o nouă armare.</string>
+    <string name="connection">Setările conexiunii</string>
+    <string name="locked_help">Ca să le schimbi, oprește întâi alertele.</string>
+    <string name="stat_alerts">Alerte</string>
+    <string name="stat_photos">Poze</string>
+    <string name="stat_source">Sursă</string>
+</resources>

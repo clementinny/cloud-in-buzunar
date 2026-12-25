@@ -10,7 +10,7 @@ service so Android shows an ongoing notification.
 2. Enter the complete server URL, for example HTTPS on port 8443.
 3. Choose a check interval and the number of consecutive failed checks required
    before an outage is announced.
-4. Tap **Salvează și pornește alertele** and allow notifications.
+4. Tap **Save and start** and allow notifications.
 
 The default is one check every 60 seconds and an outage alert after three
 consecutive failures. A single successful check resets the failure counter.

@@ -141,7 +141,7 @@ final class PreviewReader {
             Thread.sleep(10);
         }
 
-        throw new IllegalStateException("Previzualizarea nu a trimis un cadru nou");
+        throw new IllegalStateException(Say.in("The preview sent no new frame", "Previzualizarea nu a trimis un cadru nou"));
     }
 
     /** Camerele numără timpul fie de la pornirea telefonului, fie fără perioadele de somn. */
@@ -234,7 +234,7 @@ final class PreviewReader {
 
     private static void check(boolean done, String step) {
         if (!done) {
-            throw new IllegalStateException("Cadrul nu a putut fi citit: " + step);
+            throw new IllegalStateException(Say.in("The frame could not be read: ", "Cadrul nu a putut fi citit: ") + step);
         }
     }
 }

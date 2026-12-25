@@ -95,12 +95,12 @@ public final class PhotoUploadService extends JobService {
         if (PhotoUploadStore.wifiOnly(application) && !unmetered(application)) {
             PhotoUploadStore.setChecked(
                 application,
-                "Telefonul nu este pe Wi-Fi. Conectează-l sau debifează „Doar pe Wi-Fi”."
+                Say.in("The phone is not on Wi-Fi. Connect it or untick “Wi-Fi only”.", "Telefonul nu este pe Wi-Fi. Conectează-l sau debifează „Doar pe Wi-Fi”.")
             );
             return;
         }
 
-        PhotoUploadStore.setChecked(application, "Se caută poze noi...");
+        PhotoUploadStore.setChecked(application, Say.in("Looking for new photos...", "Se caută poze noi..."));
         JobScheduler scheduler =
             application.getSystemService(JobScheduler.class);
 

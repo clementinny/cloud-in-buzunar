@@ -144,7 +144,7 @@ final class CameraFrame {
         int cameraId
     ) {
         if (format != ImageFormat.NV21) {
-            throw new IllegalStateException("Format de cameră neașteptat");
+            throw new IllegalStateException(Say.in("Unexpected camera format", "Format de cameră neașteptat"));
         }
 
         ByteArrayOutputStream raw = new ByteArrayOutputStream();

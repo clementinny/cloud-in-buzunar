@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="NeonPanel">
+        <attr name="tone" format="color" />
+    </declare-styleable>
+    <declare-styleable name="NeonButton">
+        <attr name="kind">
+            <enum name="primary" value="0" />
+            <enum name="plain" value="1" />
+            <enum name="danger" value="2" />
+        </attr>
+    </declare-styleable>
+</resources>

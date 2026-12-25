@@ -447,10 +447,10 @@ final class ApiClient {
             String message = responseText.contains(
                 "Client sent an HTTP request to an HTTPS server"
             )
-                ? "Adresa folosește http:// pe portul HTTPS. Schimbă adresa în https://."
-                : "Serverul a răspuns într-un format neașteptat (HTTP "
+                ? Say.in("The address uses http:// on the HTTPS port. Change it to https://.", "Adresa folosește http:// pe portul HTTPS. Schimbă adresa în https://.")
+                : Say.in("The server answered in an unexpected way (HTTP ", "Serverul a răspuns într-un format neașteptat (HTTP ")
                     + status
-                    + "). Verifică adresa serverului.";
+                    + Say.in("). Check the server address.", "). Verifică adresa serverului.");
             throw new ApiException(status, message);
         }
 
@@ -479,13 +479,13 @@ final class ApiClient {
             && !normalized.startsWith("http://")
         ) {
             throw new IllegalArgumentException(
-                "Adresa serverului trebuie să înceapă cu https:// sau http://"
+                Say.in("The server address must start with https:// or http://", "Adresa serverului trebuie să înceapă cu https:// sau http://")
             );
         }
 
         if (normalized.matches("(?i)^http://[^/]+:8443$")) {
             throw new IllegalArgumentException(
-                "Portul 8443 folosește HTTPS. Scrie https:// la începutul adresei."
+                Say.in("Port 8443 uses HTTPS. Write https:// at the start of the address.", "Portul 8443 folosește HTTPS. Scrie https:// la începutul adresei.")
             );
         }
 

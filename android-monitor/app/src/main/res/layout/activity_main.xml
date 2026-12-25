@@ -1,372 +1,364 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/screen"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/background"
-    android:fillViewport="true">
+    android:layout_height="match_parent">
+
+    <ro.cloudinbuzunar.monitor.Backdrop
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
 
     <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/panels"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="20dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="28dp">
+
+            <TextView
+                android:id="@+id/versionText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.1"
+                android:textColor="@color/pink"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ro.cloudinbuzunar.monitor.GlitchTitle
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:contentDescription="CLOUDINBUZUNAR" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ro.cloudinbuzunar.monitor.StatusOrb
+                    android:id="@+id/statusOrb"
+                    android:layout_width="248dp"
+                    android:layout_height="248dp"
+                    android:layout_marginTop="10dp"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/serverWatchStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:gravity="center"
+                    android:text="@string/server_alerts_off"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp" />
+
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/openServerButton"
+                    android:text="@string/open_server"
+                    app:kind="primary" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <ro.cloudinbuzunar.monitor.NeonPanel
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="12dp"
+                    app:tone="@color/violet">
+
+                    <TextView
+                        style="@style/StatName"
+                        android:text="@string/stat_alerts" />
+
+                    <TextView
+                        android:id="@+id/statAlerts"
+                        style="@style/StatValue" />
+                </ro.cloudinbuzunar.monitor.NeonPanel>
+
+                <ro.cloudinbuzunar.monitor.NeonPanel
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="12dp"
+                    app:tone="@color/violet">
+
+                    <TextView
+                        style="@style/StatName"
+                        android:text="@string/stat_photos" />
+
+                    <TextView
+                        android:id="@+id/statPhotos"
+                        style="@style/StatValue" />
+                </ro.cloudinbuzunar.monitor.NeonPanel>
+
+                <ro.cloudinbuzunar.monitor.NeonPanel
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:gravity="center"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="12dp"
+                    app:tone="@color/violet">
+
+                    <TextView
+                        style="@style/StatName"
+                        android:text="@string/stat_source" />
+
+                    <TextView
+                        android:id="@+id/statSource"
+                        style="@style/StatValue" />
+                </ro.cloudinbuzunar.monitor.NeonPanel>
+
+            </LinearLayout>
+
+            <ro.cloudinbuzunar.monitor.NeonPanel
+                android:id="@+id/pairingPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:padding="18dp"
+                app:tone="@color/pink">
+
+                <TextView
+                    style="@style/Heading"
+                    android:text="@string/pairing" />
+                <TextView
+                    style="@style/Help"
+                    android:text="@string/pairing_help" />
+                <EditText
+                    style="@style/Field"
+                    android:id="@+id/pairingCodeInput"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:hint="ABCD-2345"
+                    android:inputType="textCapCharacters"
+                    android:letterSpacing="0.2"
+                    android:maxLength="9"
+                    android:textSize="22sp" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/pairButton"
+                    android:text="@string/pair"
+                    app:kind="primary" />
+            </ro.cloudinbuzunar.monitor.NeonPanel>
+
+            <ro.cloudinbuzunar.monitor.NeonPanel
+                android:id="@+id/photoPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:padding="18dp"
+                android:visibility="gone"
+                app:tone="@color/pink">
+
+                <TextView
+                    style="@style/Heading"
+                    android:text="@string/photos" />
+                <TextView
+                    android:id="@+id/photoStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:lineSpacingMultiplier="1.15"
+                    android:text="@string/photos_off"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
+                <TextView
+                    style="@style/Help"
+                    android:id="@+id/photoHelp"
+                    android:text="@string/photos_help" />
+                <Switch
+                    style="@style/Toggle"
+                    android:id="@+id/photoWifiOnly"
+                    android:text="@string/wifi_only" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/photoNowButton"
+                    android:text="@string/upload_now"
+                    android:visibility="gone"
+                    app:kind="plain" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/photoOpenButton"
+                    android:text="@string/see_photos"
+                    app:kind="plain" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/photoToggleButton"
+                    android:text="@string/photos_start"
+                    app:kind="plain" />
+            </ro.cloudinbuzunar.monitor.NeonPanel>
+
+            <ro.cloudinbuzunar.monitor.NeonPanel
+                android:id="@+id/serverWatchPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:padding="18dp"
+                app:tone="@color/cyan">
+
+                <TextView
+                    style="@style/Heading.Fold"
+                    android:id="@+id/connectionHeading"
+                    android:text="@string/connection" />
+
+                <LinearLayout
+                    android:id="@+id/connectionBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/server_address" />
+                <EditText
+                    style="@style/Field"
+                    android:id="@+id/serverUrlInput"
+                    android:hint="https://192.168.1.225:8443"
+                    android:inputType="textUri" />
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/check_interval" />
+                <ro.cloudinbuzunar.monitor.Segments
+                    android:id="@+id/serverPollIntervalSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/report_after" />
+                <ro.cloudinbuzunar.monitor.Segments
+                    android:id="@+id/serverFailureThresholdSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+                <TextView
+                    style="@style/Help"
+                    android:id="@+id/lockedHelp"
+                    android:text="@string/locked_help" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/serverWatchStartButton"
+                    android:text="@string/save_alerts"
+                    app:kind="primary" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/serverWatchStopButton"
+                    android:text="@string/stop_alerts"
+                    app:kind="danger" />
+                </LinearLayout>
+            </ro.cloudinbuzunar.monitor.NeonPanel>
+
+            <ro.cloudinbuzunar.monitor.NeonPanel
+                android:id="@+id/controlPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:padding="18dp"
+                android:visibility="gone"
+                app:tone="@color/violet">
+
+                <TextView
+                    style="@style/Heading.Fold"
+                    android:id="@+id/sourceHeading"
+                    android:text="@string/source" />
+                <TextView
+                    android:id="@+id/deviceStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/paired"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="14sp" />
+
+                <LinearLayout
+                    android:id="@+id/sourceBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                <TextView
+                    style="@style/Help"
+                    android:text="@string/intro" />
+                <TextView
+                    style="@style/Label"
+                    android:text="@string/camera_used" />
+                <ro.cloudinbuzunar.monitor.Segments
+                    android:id="@+id/cameraFacingSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+                <Switch
+                    style="@style/Toggle"
+                    android:id="@+id/motionAlertEnabled"
+                    android:text="@string/report_movement" />
+                <TextView
+                    style="@style/Help"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/movement_help" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/armButton"
+                    android:text="@string/arm"
+                    app:kind="primary" />
+                <ro.cloudinbuzunar.monitor.NeonButton
+                    style="@style/Action"
+                    android:id="@+id/disarmButton"
+                    android:text="@string/disarm"
+                    app:kind="danger" />
+                <TextView
+                    style="@style/Help"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/notice" />
+                </LinearLayout>
+            </ro.cloudinbuzunar.monitor.NeonPanel>
+
+        </LinearLayout>
+    </ScrollView>
+
+    <ro.cloudinbuzunar.monitor.ConsoleText
+        android:id="@+id/messageText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="24dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="CLOUDINBUZUNAR · ANDROID"
-            android:textColor="@color/accent"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Monitor"
-            android:textColor="@color/text_primary"
-            android:textSize="42sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Aplicația menține legătura cu serverul când ecranul este stins. Camera și microfonul pornesc numai la comanda administratorului."
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp" />
-
-        <LinearLayout
-            android:id="@+id/serverWatchPanel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:background="@color/surface"
-            android:orientation="vertical"
-            android:padding="20dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Alerte server"
-                android:textColor="@color/text_primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/serverWatchStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Alertele pentru server sunt oprite"
-                android:textColor="@color/cyan"
-                android:textSize="16sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="Adresa serverului"
-                android:textColor="@color/text_secondary" />
-
-            <EditText
-                android:id="@+id/serverUrlInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/field_background"
-                android:hint="https://192.168.1.225:8443"
-                android:inputType="textUri"
-                android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary" />
-
-            <Button
-                android:id="@+id/openServerButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/button_secondary"
-                android:text="Deschide serverul în browser"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="Interval de verificare"
-                android:textColor="@color/text_secondary" />
-
-            <Spinner
-                android:id="@+id/serverPollIntervalSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/field_background"
-                android:popupBackground="@color/surface_light" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="Anunță căderea după"
-                android:textColor="@color/text_secondary" />
-
-            <Spinner
-                android:id="@+id/serverFailureThresholdSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/field_background"
-                android:popupBackground="@color/surface_light" />
-
-            <Button
-                android:id="@+id/serverWatchStartButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:background="@drawable/button_primary"
-                android:text="Salvează și pornește alertele"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/serverWatchStopButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/button_secondary"
-                android:enabled="false"
-                android:text="Oprește alertele serverului"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/pairingPanel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:background="@color/surface"
-            android:orientation="vertical"
-            android:padding="20dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Asociere sigură"
-                android:textColor="@color/text_primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Generează codul din pagina Monitor de pe PC și introdu-l aici."
-                android:textColor="@color/text_secondary" />
-
-            <EditText
-                android:id="@+id/pairingCodeInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:background="@drawable/field_background"
-                android:hint="ABCD-2345"
-                android:inputType="textCapCharacters"
-                android:maxLength="9"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary"
-                android:textSize="20sp" />
-
-            <Button
-                android:id="@+id/pairButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/button_primary"
-                android:text="Asociază aplicația"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/controlPanel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:background="@color/surface"
-            android:orientation="vertical"
-            android:padding="20dp"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Control sursă"
-                android:textColor="@color/text_primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/deviceStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Aplicația este asociată."
-                android:textColor="@color/cyan"
-                android:textSize="16sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:text="Camera folosită"
-                android:textColor="@color/text_secondary" />
-
-            <Spinner
-                android:id="@+id/cameraFacingSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/field_background"
-                android:popupBackground="@color/surface_light" />
-
-            <CheckBox
-                android:id="@+id/motionAlertEnabled"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:buttonTint="@color/accent"
-                android:text="Anunță dacă telefonul este mutat"
-                android:textColor="@color/text_primary" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Accelerometrul este urmărit numai cât timp sursa este armată. Alertele repetate sunt limitate."
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/armButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:background="@drawable/button_primary"
-                android:text="Armează"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/disarmButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/button_secondary"
-                android:enabled="false"
-                android:text="Dezarmează și oprește serviciul"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/photoPanel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:background="@color/surface"
-            android:orientation="vertical"
-            android:padding="20dp"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Poze pe server"
-                android:textColor="@color/text_primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/photoStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Oprit · nu se urcă nimic"
-                android:textColor="@color/cyan"
-                android:textSize="16sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Copiază singur pe server, în pagina Media, pozele făcute cu camera de acum înainte. Pozele vechi, capturile de ecran și clipurile nu se urcă. De pe telefon nu se șterge nimic."
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-
-            <CheckBox
-                android:id="@+id/photoWifiOnly"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:buttonTint="@color/accent"
-                android:text="Doar pe Wi-Fi, fără date mobile"
-                android:textColor="@color/text_primary" />
-
-            <Button
-                android:id="@+id/photoToggleButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/button_primary"
-                android:text="Pornește urcarea pozelor"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/photoNowButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/button_secondary"
-                android:text="Urcă acum"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/photoOpenButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/button_secondary"
-                android:text="Vezi pozele pe server"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/messageText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="15sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="Android păstrează o notificare vizibilă cât timp sursa este armată și reface serviciul dacă procesul este eliberat. Când înregistrarea este activă, notificarea și indicatorii de confidențialitate rămân vizibili. Oprirea forțată sau repornirea telefonului necesită o nouă armare."
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+        android:accessibilityLiveRegion="polite"
+        android:background="#F205010D"
+        android:fontFamily="monospace"
+        android:paddingStart="36dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="12dp"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
     </LinearLayout>
-</ScrollView>
+</FrameLayout>

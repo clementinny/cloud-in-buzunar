@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#070B14</color>
-    <color name="surface">#0F172A</color>
-    <color name="surface_light">#172033</color>
-    <color name="text_primary">#F8FAFC</color>
-    <color name="text_secondary">#94A3B8</color>
-    <color name="accent">#8B5CF6</color>
-    <color name="accent_dark">#6D28D9</color>
-    <color name="cyan">#22D3EE</color>
-    <color name="danger">#EF4444</color>
+    <!-- The same colours as the web interface (app/static/css/cyber.css). -->
+    <color name="background">#05010D</color>
+    <color name="surface">#EB0A0618</color>
+    <color name="surface_light">#EB150A2C</color>
+    <color name="text_primary">#E8FBFF</color>
+    <color name="text_secondary">#8FA8C8</color>
+    <color name="cyan">#00F0FF</color>
+    <color name="pink">#FF2BD6</color>
+    <color name="violet">#9D4DFF</color>
+    <color name="green">#39FF88</color>
+    <color name="yellow">#FCEE0A</color>
+    <color name="danger">#FF5C7A</color>
 </resources>

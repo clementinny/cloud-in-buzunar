@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#090F1E" />
-    <stroke
-        android:width="1dp"
-        android:color="#334155" />
-    <corners android:radius="12dp" />
-    <padding
-        android:left="14dp"
-        android:top="12dp"
-        android:right="14dp"
-        android:bottom="12dp" />
-</shape>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="#B3000000" />
+            <stroke android:width="1.5dp" android:color="@color/cyan" />
+            <corners android:radius="3dp" />
+            <padding android:left="14dp" android:top="13dp" android:right="14dp" android:bottom="13dp" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="#80000000" />
+            <stroke android:width="1dp" android:color="#4D8FA8C8" />
+            <corners android:radius="3dp" />
+            <padding android:left="14dp" android:top="13dp" android:right="14dp" android:bottom="13dp" />
+        </shape>
+    </item>
+</selector>
