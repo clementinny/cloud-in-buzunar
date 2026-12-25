@@ -1,0 +1,67 @@
+name: Build the server for Android
+
+# Compiling on the phone takes 20 minutes and heats it. The same source is compiled here
+# instead, for the same target, and the program is kept as an artifact of the run.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "server/**"
+      - ".github/workflows/android-server.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: cloud-server (aarch64 Android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: android
+
+      - name: Compile
+        working-directory: server
+        run: |
+          tools="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # Android 8, the oldest version the companion app supports.
+          export CC_aarch64_linux_android="$tools/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$tools/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          # The phone compiles with less optimization, to finish sooner.
+          export CARGO_PROFILE_RELEASE_OPT_LEVEL=3
+          cargo build --release --locked --target aarch64-linux-android
+          cd target/aarch64-linux-android/release
+          file cloud-server
+          "$tools/llvm-readelf" -d cloud-server | grep NEEDED
+          sha256sum cloud-server | tee cloud-server.sha256
+
+      - name: Keep the program
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-server-aarch64-android
+          path: |
+            server/target/aarch64-linux-android/release/cloud-server
+            server/target/aarch64-linux-android/release/cloud-server.sha256
+          if-no-files-found: error
+          retention-days: 14
