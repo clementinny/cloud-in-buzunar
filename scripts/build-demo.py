@@ -49,6 +49,9 @@ def build(target):
     texts += [(path, target / "static" / path.relative_to(ROOT / "app/static")) for path in sorted((ROOT / "app/static").rglob("*.*")) if path.name not in LEFT_OUT]
     for source, copy in texts:
         copy.parent.mkdir(parents=True, exist_ok=True)
+        if source.suffix == ".png":
+            shutil.copyfile(source, copy)
+            continue
         copy.write_text(source.read_text(encoding="utf-8").replace("\r\n", "\n"), encoding="utf-8", newline="\n")
     shutil.copytree(ROOT / "demo/media", target / "media", dirs_exist_ok=True)
 

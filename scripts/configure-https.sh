@@ -25,6 +25,10 @@ fi
 TLS_MODE="internal"
 CERT_FILE=""
 KEY_FILE=""
+SHORT_PORT=false
+if grep -qs '^HTTPS_SHORT_PORT=true$' "$PROXY_CONFIG"; then
+    SHORT_PORT=true
+fi
 START_AFTER=false
 ENABLE_AUTOSTART=true
 
@@ -40,6 +44,8 @@ Opțiuni:
   --host NUME             Nume DNS sau adresă IP folosită în browser (obligatoriu)
   --additional-host NUME  Adresă HTTPS suplimentară; opțiunea poate fi repetată
   --port PORT             Port HTTPS local (implicit: 8443)
+  --short-port            Trimite și portul 443 aici, ca adresa să meargă fără port (root)
+  --no-short-port         Renunță la portul 443
   --upstream HOST:PORT    Serverul web intern (implicit: 127.0.0.1:8080)
   --rust                  Rust pe 127.0.0.1:8082, cu API-ul Python de rezervă
   --rust-only             Doar serverul Rust, fără API-ul Python de rezervă
@@ -96,6 +102,8 @@ while [ "$#" -gt 0 ]; do
             HTTPS_PORT="$2"
             shift 2
             ;;
+        --short-port) SHORT_PORT=true; shift ;;
+        --no-short-port) SHORT_PORT=false; shift ;;
         --upstream)
             [ "$#" -ge 2 ] || die "--upstream necesită o valoare."
             UPSTREAM="$2"
@@ -265,6 +273,7 @@ chmod 600 "$CADDYFILE"
     printf 'HTTPS_UPSTREAM=%q\n' "$UPSTREAM"
     printf 'RUST_SERVER=%q\n' "$RUST_SERVER"
     printf 'RUST_ONLY=%q\n' "$RUST_ONLY"
+    printf 'HTTPS_SHORT_PORT=%q\n' "$SHORT_PORT"
 } > "$PROXY_CONFIG"
 chmod 600 "$PROXY_CONFIG"
 

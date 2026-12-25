@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/icon.svg" width="112" alt="">
+
 # CloudInBuzunar
 
 ### A personal cloud that runs 24/7 on an old Android phone, with its backend rewritten in Rust while it stayed online
@@ -8,7 +10,7 @@
 [![Differential tests](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/differential.yml/badge.svg)](https://github.com/clementinny/cloud-in-buzunar/actions/workflows/differential.yml)
 ![Backend](https://img.shields.io/badge/backend-Rust%20%C2%B7%20Axum%20%C2%B7%20Tokio-orange)
 ![Platform](https://img.shields.io/badge/runs%20on-Android%20%C2%B7%20Termux-3ddc84)
-![Rust](https://img.shields.io/badge/Rust-20k%2B%20lines-b7410e)
+![Rust](https://img.shields.io/badge/Rust-30k%2B%20lines-b7410e)
 ![Differential tests](https://img.shields.io/badge/Rust%20vs%20Python-659%20scenarios%20identical-brightgreen)
 ![Python in production](https://img.shields.io/badge/Python%20in%20production-0%20processes-blueviolet)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
