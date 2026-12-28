@@ -5,6 +5,8 @@
  */
 #include "air.h"
 #include "battery.h"
+#include "console.h"
+#include "crash.h"
 #include "light.h"
 #include "link.h"
 #include "window.h"
@@ -16,7 +18,6 @@
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/sys/reboot.h>
 
 LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
 
@@ -25,6 +26,9 @@ LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
 /* The gas sensor has a heater: measuring rarely keeps the temperature honest. */
 #define AIR_EVERY_MS  60000
 #define FROZEN_MS     30000
+/* USB needs a moment before anything that could fail, or its log would never be seen. */
+#define LOOK_FIRST_MS 6000
+#define CALM_AFTER_MS 120000
 
 static const struct gpio_dt_spec button = GPIO_DT_SPEC_GET(DT_ALIAS(sw0), gpios);
 static const struct gpio_dt_spec blue = GPIO_DT_SPEC_GET(DT_ALIAS(led2), gpios);
@@ -67,19 +71,24 @@ int main(void)
 	struct window window = {0};
 	int64_t next_air = 0;
 	int64_t next_send = 0;
-	int dog = watchdog_start();
+	bool careful, calm = false;
+	int dog;
 
 	LOG_INF("CloudInBuzunar node %s", APP_VERSION_STRING);
+	careful = crash_report();
+	k_msleep(LOOK_FIRST_MS);
+	dog = watchdog_start();
 	if (dog < 0) {
 		LOG_ERR("The watchdog did not start (%d)", dog);
 	}
 	(void)gpio_pin_configure_dt(&button, GPIO_INPUT);
 	(void)gpio_pin_configure_dt(&blue, GPIO_OUTPUT_INACTIVE);
-	(void)air_init();
-	if (link_start() != 0) {
-		/* Without the radio the node is useless; the log needs a moment to leave. */
-		k_sleep(K_SECONDS(10));
-		sys_reboot(SYS_REBOOT_COLD);
+	if (!careful) {
+		LOG_INF("Starting the air sensor");
+		(void)air_init();
+		LOG_INF("Starting Bluetooth");
+		(void)link_start();
+		LOG_INF("Started");
 	}
 
 	while (true) {
@@ -93,14 +102,23 @@ int main(void)
 			window_close(&window);
 		}
 		open = window_is_open(&window, now);
+		console_poll();
 		link_allow_pairing(open);
 		show_pairing(open);
 
-		if (now >= next_air) {
+		if (!calm && !careful && now >= CALM_AFTER_MS) {
+			calm = true;
+			crash_forget();
+		}
+		if (!careful && now >= next_air) {
 			next_air = now + AIR_EVERY_MS;
 			(void)air_read(&reading);
 		}
-		if (now >= next_send) {
+		if (careful && now >= next_send) {
+			next_send = now + SEND_EVERY_MS;
+			LOG_ERR("Careful mode, up for %u s", (uint32_t)(now / 1000));
+			crash_describe();
+		} else if (now >= next_send) {
 			next_send = now + SEND_EVERY_MS;
 			(void)light_read(&reading);
 			(void)battery_read(&reading);

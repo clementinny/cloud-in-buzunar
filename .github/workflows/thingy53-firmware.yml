@@ -40,7 +40,7 @@ jobs:
           cc="$(command -v gcc || command -v cc || true)"
           if [ -z "$cc" ]; then apt-get update -qq && apt-get install -y -qq gcc libc6-dev; cc=gcc; fi
           "$cc" -std=c11 -Wall -Wextra -Werror -fsanitize=undefined,address -I../src \
-            test_logic.c ../src/reading.c ../src/window.c -o /tmp/test_logic
+            test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c -o /tmp/test_logic
           /tmp/test_logic
 
       - name: Get the SDK
@@ -78,5 +78,10 @@ jobs:
             firmware/build/dfu_application.zip
             firmware/build/dfu_application.zip.sha256
             firmware/build/partitions.yml
+            firmware/build/thingy53/zephyr/zephyr.map
+            firmware/build/thingy53/zephyr/.config
+            firmware/build/ipc_radio/zephyr/.config
+            firmware/build/thingy53/zephyr/zephyr.lst
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 90

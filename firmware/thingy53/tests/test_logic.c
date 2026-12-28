@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* Runs on the computer: cc -I../src test_logic.c ../src/reading.c ../src/window.c */
+/* Runs on the computer: cc -I../src test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c */
 #undef NDEBUG
+#include "crash.h"
 #include "reading.h"
 #include "window.h"
 
@@ -61,10 +62,31 @@ static void test_window(void)
 	assert(!window_is_open(&w, 303501));
 }
 
+static void test_crash_note(void)
+{
+	struct crash_note n;
+
+	/* Memory after power-on is random: it is never read as a crash. */
+	memset(&n, 0x5a, sizeof(n));
+	assert(!crash_note_valid(&n));
+	crash_note_start(&n);
+	assert(n.restarts == 1 && n.reason == CRASH_NONE);
+	crash_note_fatal(&n, 2, 0x1234, 0x5678);
+	crash_note_start(&n);
+	assert(n.restarts == 2 && n.reason == 2 && n.pc == 0x1234 && n.lr == 0x5678);
+	n.pc++;
+	assert(!crash_note_valid(&n));
+	n.pc--;
+	crash_note_calm(&n);
+	crash_note_start(&n);
+	assert(n.restarts == 1 && n.reason == CRASH_NONE);
+}
+
 int main(void)
 {
 	test_reading();
 	test_window();
+	test_crash_note();
 	puts("ok");
 	return 0;
 }

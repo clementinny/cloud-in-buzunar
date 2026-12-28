@@ -9,6 +9,9 @@ target_sources(app PRIVATE
   src/main.c
   src/air.c
   src/battery.c
+  src/console.c
+  src/crash.c
+  src/crash_note.c
   src/light.c
   src/link.c
   src/reading.c
