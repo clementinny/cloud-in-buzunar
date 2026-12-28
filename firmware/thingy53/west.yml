@@ -1,0 +1,43 @@
+# The firmware is built with the nRF Connect SDK, but only with the modules it needs.
+manifest:
+  version: "1.0"
+
+  remotes:
+    - name: ncs
+      url-base: https://github.com/nrfconnect
+    - name: boschsensortec
+      url-base: https://github.com/boschsensortec
+
+  projects:
+    - name: sdk-nrf
+      remote: ncs
+      path: nrf
+      # Keep in step with the image in .github/workflows/thingy53-firmware.yml.
+      revision: v3.4.3
+      import:
+        name-allowlist:
+          - cmsis
+          - cmsis_6
+          - hal_nordic
+          - libmetal
+          - mbedtls
+          - mcuboot
+          - nrfxlib
+          - oberon-psa-crypto
+          - open-amp
+          - picolibc
+          - segger
+          - tf-psa-crypto
+          - trusted-firmware-m
+          - zcbor
+          - zephyr
+
+    # Zephyr's BME680 driver reads the gas registers of the older BME680; Bosch's own code
+    # (BSD-3-Clause) also knows the BME688 on this board.
+    - name: BME68x_SensorAPI
+      remote: boschsensortec
+      revision: 80ea120a8b8ac987d7d79eb68a9ed796736be845
+      path: modules/lib/bme68x-sensor-api
+
+  self:
+    path: thingy53
