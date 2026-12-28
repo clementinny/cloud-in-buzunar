@@ -925,7 +925,10 @@ public final class MonitorService extends Service {
         }
 
         for (File file : files) {
-            file.delete();
+            // O a doua armare nu are voie să șteargă segmentul în care tocmai se filmează.
+            if (segmentRecorder == null || !file.equals(segmentFile)) {
+                file.delete();
+            }
         }
     }
 
