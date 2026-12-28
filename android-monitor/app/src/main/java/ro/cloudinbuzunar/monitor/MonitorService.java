@@ -25,6 +25,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -78,6 +79,8 @@ public final class MonitorService extends Service {
     private static final int NOTIFICATION_ID = 4102;
     private static final long RECORDING_SEGMENT_MILLIS = 10 * 60 * 1000L;
     private static final int RECORDING_VIDEO_BITRATE = 900_000;
+    private static final long RECORDER_LIMIT_MILLIS = 12_000;
+    private static final long RESTORE_RETRY_SECONDS = 30;
     private static final long SCREEN_PHOTO_DELAY_MILLIS = 1200;
     private static final long SCREEN_POWER_GRACE_MILLIS = 6000;
     private static final long SCREEN_REPORT_INTERVAL_MILLIS = 30_000;
@@ -124,6 +127,10 @@ public final class MonitorService extends Service {
     private Camera segmentCamera;
     private volatile SurfaceTexture segmentPreviewTexture;
     private File segmentFile;
+    private ScheduledFuture<?> poller;
+    private long lastContactAt;
+    // Repornit de Android, nu de om: atunci un server absent nu dezarmează sursa.
+    private volatile boolean restoring;
     private long segmentStartedAt;
     private String desiredRecordingMode = "off";
     private String actualRecordingMode = "off";
@@ -206,6 +213,7 @@ public final class MonitorService extends Service {
             }
 
             if (!armed) {
+                restoring = true;
                 cameraFacing = MonitorStateStore.cameraFacing(this);
                 motionAlertEnabled =
                     MonitorStateStore.motionAlertEnabled(this);
@@ -220,6 +228,7 @@ public final class MonitorService extends Service {
             return START_STICKY;
         }
 
+        restoring = false;
         cameraFacing = intent.getStringExtra(EXTRA_CAMERA_FACING);
 
         if (!"user".equals(cameraFacing)) {
@@ -284,6 +293,7 @@ public final class MonitorService extends Service {
 
         try {
             api.arm(sourceId, cameraFacing);
+            lastContactAt = SystemClock.elapsedRealtime();
             armed = true;
             state = "armed";
             errorMessage = null;
@@ -297,13 +307,31 @@ public final class MonitorService extends Service {
                     ? Say.in("Armed · the phone will tell you if it is moved.", "Armat · telefonul va anunța dacă este mutat.")
                     : Say.in("Waiting for the dashboard. The screen can be off.", "Așteaptă comanda din dashboard. Ecranul poate fi stins.")
             );
-            executor.scheduleWithFixedDelay(
+
+            if (poller != null) {
+                poller.cancel(false);
+            }
+
+            poller = executor.scheduleWithFixedDelay(
                 this::pollSafely,
                 0,
                 1,
                 TimeUnit.SECONDS
             );
         } catch (Exception error) {
+            boolean refused = error instanceof ApiClient.ApiException
+                && ((ApiClient.ApiException) error).status == 401;
+
+            if (restoring && !refused && MonitorStateStore.isArmed(this)) {
+                publishTransientError(safeMessage(error));
+                executor.schedule(
+                    this::armOnServer,
+                    RESTORE_RETRY_SECONDS,
+                    TimeUnit.SECONDS
+                );
+                return;
+            }
+
             failAndStop(Say.in("Arming failed: ", "Armarea a eșuat: ") + error.getMessage());
         }
     }
@@ -320,6 +348,7 @@ public final class MonitorService extends Service {
                 errorMessage,
                 actualRecordingMode
             );
+            lastContactAt = SystemClock.elapsedRealtime();
             String desiredState = response.getString("desired_state");
             boolean requestedSpeaker = response.optBoolean("speaker_only");
             desiredRecordingMode = response.optString(
@@ -383,7 +412,14 @@ public final class MonitorService extends Service {
                 reconcileLocalRecording(desiredRecordingMode);
             }
         } catch (ApiClient.ApiException error) {
-            if (error.status == 401 || error.status == 404) {
+            if (
+                error.status == 404
+                && SourceLink.mayRejoin(
+                    SystemClock.elapsedRealtime() - lastContactAt
+                )
+            ) {
+                rejoin();
+            } else if (error.status == 401 || error.status == 404) {
                 failAndStop(
                     Say.in("Pairing or arming expired. Open the app again.", "Asocierea sau armarea a expirat. Deschide aplicația din nou.")
                 );
@@ -393,6 +429,26 @@ public final class MonitorService extends Service {
         } catch (Exception error) {
             publishTransientError(error.getMessage());
         }
+    }
+
+    /** După o pauză mai lungă serverul a uitat sursa: se înscrie din nou, fără să se dezarmeze. */
+    private void rejoin() {
+        try {
+            sourceId = UUID.randomUUID().toString();
+            api.arm(sourceId, cameraFacing);
+            lastContactAt = SystemClock.elapsedRealtime();
+        } catch (Exception error) {
+            publishTransientError(safeMessage(error));
+        }
+    }
+
+    /**
+     * Camera sau recorderul din Android nu mai răspund, iar un apel blocat nu poate fi întrerupt.
+     * Procesul se închide; sursa rămâne armată și Android o pornește din nou.
+     */
+    private void restartAfterHang() {
+        Log.e(LOG_TAG, "The camera or the recorder stopped responding");
+        Process.killProcess(Process.myPid());
     }
 
     private void startCapture(boolean useSpeakerOnly) {
@@ -595,17 +651,25 @@ public final class MonitorService extends Service {
                 "current-" + mode + ".part"
             );
             segmentFile.delete();
-            segmentRecorder = createMediaRecorder();
+            boolean started = TimeLimit.run(RECORDER_LIMIT_MILLIS, () -> {
+                segmentRecorder = createMediaRecorder();
 
-            if ("video".equals(mode)) {
-                configureVideoRecorder(segmentRecorder);
-            } else {
-                configureAudioRecorder(segmentRecorder);
+                if ("video".equals(mode)) {
+                    configureVideoRecorder(segmentRecorder);
+                } else {
+                    configureAudioRecorder(segmentRecorder);
+                }
+
+                segmentRecorder.setOutputFile(segmentFile.getAbsolutePath());
+                segmentRecorder.prepare();
+                segmentRecorder.start();
+            });
+
+            if (!started) {
+                restartAfterHang();
+                return;
             }
 
-            segmentRecorder.setOutputFile(segmentFile.getAbsolutePath());
-            segmentRecorder.prepare();
-            segmentRecorder.start();
             actualRecordingMode = mode;
             MonitorStateStore.updateRecordingMode(this, mode);
             scheduleRecordingRotation();
@@ -740,17 +804,32 @@ public final class MonitorService extends Service {
         long endedAt = System.currentTimeMillis();
         boolean completed = false;
 
-        if (segmentRecorder != null) {
-            try {
-                segmentRecorder.stop();
-                completed = true;
-            } catch (RuntimeException error) {
-                Log.w(LOG_TAG, "Recording segment was too short", error);
+        try {
+            boolean[] saved = {false};
+            boolean stopped = TimeLimit.run(RECORDER_LIMIT_MILLIS, () -> {
+                if (segmentRecorder != null) {
+                    try {
+                        segmentRecorder.stop();
+                        saved[0] = true;
+                    } catch (RuntimeException error) {
+                        Log.w(LOG_TAG, "Recording segment was too short", error);
+                    }
+                }
+
+                releaseSegmentRecorder();
+                releaseSegmentCamera();
+            });
+
+            if (!stopped) {
+                restartAfterHang();
+                return;
             }
+
+            completed = saved[0];
+        } catch (Exception error) {
+            Log.w(LOG_TAG, "The recorder could not be released", error);
         }
 
-        releaseSegmentRecorder();
-        releaseSegmentCamera();
         actualRecordingMode = "off";
         MonitorStateStore.updateRecordingMode(this, "off");
 
@@ -846,7 +925,10 @@ public final class MonitorService extends Service {
         }
 
         for (File file : files) {
-            file.delete();
+            // O a doua armare nu are voie să șteargă segmentul în care tocmai se filmează.
+            if (segmentRecorder == null || !file.equals(segmentFile)) {
+                file.delete();
+            }
         }
     }
 

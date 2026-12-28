@@ -2,13 +2,20 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
-## Unreleased
+## [1.0.20] - 2026-12-28
 
 ### Added
 
 - The server has an icon, in the browser tab and on the home screen of a phone, where it opens
   like an app
 - One name for the server, at home and through Tailscale, without a port number
+- The server notices within minutes that a wanted recording has stopped, restarts the source on
+  the phone and sends an alert
+
+### Fixed
+
+- The Android app no longer waits forever for a camera that stopped responding, and it signs in
+  again after the server was away instead of disarming itself
 
 ## [1.0.19] - 2026-12-25
 
@@ -93,6 +100,7 @@ First public stable milestone of the complete phone-server stack.
 - Administrative services should remain behind HTTPS and a trusted LAN or
   private VPN.
 
+[1.0.20]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.20
 [1.0.19]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.19
 [1.0.17]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.17
 [1.0.11]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.11
