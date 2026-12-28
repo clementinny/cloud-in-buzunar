@@ -11,6 +11,7 @@
 #include "link.h"
 #include "window.h"
 
+#include <errno.h>
 #include <stdlib.h>
 
 #include <app_version.h>
@@ -29,6 +30,7 @@ LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
 /* USB needs a moment before anything that could fail, or its log would never be seen. */
 #define LOOK_FIRST_MS 6000
 #define CALM_AFTER_MS 120000
+#define WATCH_AFTER_MS 30000
 
 static const struct gpio_dt_spec button = GPIO_DT_SPEC_GET(DT_ALIAS(sw0), gpios);
 static const struct gpio_dt_spec blue = GPIO_DT_SPEC_GET(DT_ALIAS(led2), gpios);
@@ -72,15 +74,11 @@ int main(void)
 	int64_t next_air = 0;
 	int64_t next_send = 0;
 	bool careful, calm = false;
-	int dog;
+	int dog = -EAGAIN;
 
 	LOG_INF("CloudInBuzunar node %s", APP_VERSION_STRING);
 	careful = crash_report();
 	k_msleep(LOOK_FIRST_MS);
-	dog = watchdog_start();
-	if (dog < 0) {
-		LOG_ERR("The watchdog did not start (%d)", dog);
-	}
 	(void)gpio_pin_configure_dt(&button, GPIO_INPUT);
 	(void)gpio_pin_configure_dt(&blue, GPIO_OUTPUT_INACTIVE);
 	if (!careful) {
@@ -126,6 +124,10 @@ int main(void)
 			reading.uptime_s = (uint32_t)(now / 1000);
 			link_publish(&reading);
 			report(&reading);
+		}
+		if (dog == -EAGAIN && now >= WATCH_AFTER_MS) {
+			dog = watchdog_start();
+			LOG_INF("Watchdog %s (%d)", dog < 0 ? "did not start" : "started", dog);
 		}
 		if (dog >= 0) {
 			(void)wdt_feed(watchdog, dog);

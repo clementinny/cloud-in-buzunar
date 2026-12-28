@@ -47,7 +47,11 @@ placed according to the factory memory map.
 The Thingy:53 has no debug chip, so the bootloader from the factory is never replaced.
 
 1. Turn the Thingy off, connect USB, hold **SW2** and move the power switch **SW1** to ON.
-2. Write the package with Nordic's nRF Util or the Programmer app, over USB.
+2. Write the package with Nordic's nRF Util, over USB: `nrfutil mcu-manager serial image-upload`.
+3. **Wait 45 seconds, then restart it.** The bootloader of the first boards copies the radio image
+   in the background after it has already answered "done". A restart in the first seconds leaves the
+   radio processor without a program: the log then says `Endpoint binding failed`. Writing the
+   package once more repairs it. `nrfutil device program` restarts at once, so it is not suitable.
 
 To return to the original firmware, repeat the same steps with the *Precompiled application
 firmware* from [Nordic's download page](https://www.nordicsemi.com/Products/Development-hardware/Nordic-Thingy-53/Downloads).
