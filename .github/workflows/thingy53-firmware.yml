@@ -60,6 +60,8 @@ jobs:
       - name: Check the package
         working-directory: firmware
         run: |
+          python3 -m zipfile -l build/dfu_application.zip
+          unzip -p build/dfu_application.zip manifest.json || true
           python3 thingy53/scripts/check_package.py build/dfu_application.zip build/partitions.yml
           mkdir images && python3 -m zipfile -e build/dfu_application.zip images
           for image in images/*.bin; do

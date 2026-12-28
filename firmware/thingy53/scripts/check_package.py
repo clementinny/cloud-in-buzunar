@@ -25,7 +25,7 @@ MAP = {
     "app": (0x10200, 0xDFE00),
     "settings_storage": (0xF0000, 0x10000),
 }
-NETWORK_SLOT = 0x40000
+NETWORK_FLASH = (0x01000000, 0x40000)
 
 
 class Problem(Exception):
@@ -71,14 +71,17 @@ def package(path):
         need(len(files) == 2, f"{len(files)} images, expected 2")
         by_index = {int(entry["image_index"]): entry for entry in files}
         need(set(by_index) == {0, 1}, "the images must be 0 (application) and 1 (radio)")
-        need("cpuapp" in by_index[0]["board"] and "cpunet" in by_index[1]["board"], "images are swapped")
-        need(all("thingy53" in entry["board"] for entry in files), "made for another board")
+        boards = [entry.get("board", "") for entry in files]
+        need(all("thingy53" in board for board in boards), f"made for another board: {boards}")
         main, radio = (image(archive.read(by_index[i]["file"]), by_index[i]["file"]) for i in (0, 1))
 
     start, length = MAP["app"]
     need(start <= main["reset"] < start + length, f"the application starts at {main['reset']:#x}")
+    # Each processor has its own flash; this also catches images that were swapped.
+    start, length = NETWORK_FLASH
+    need(start <= radio["reset"] < start + length, f"the radio image starts at {radio['reset']:#x}")
     need(main["size"] <= MAP["mcuboot_primary"][1], "the application does not fit")
-    need(radio["size"] <= NETWORK_SLOT, "the radio image does not fit")
+    need(radio["size"] <= NETWORK_FLASH[1], "the radio image does not fit")
     return main, radio
 
 
@@ -99,5 +102,5 @@ if __name__ == "__main__":
     except (Problem, KeyError, IndexError, struct.error, zipfile.BadZipFile) as problem:
         sys.exit(f"NOT SAFE TO WRITE: {problem}")
     print(f"application {main_image['version']}, {main_image['size']} bytes, starts at {main_image['reset']:#x}")
-    print(f"radio {radio_image['version']}, {radio_image['size']} bytes")
+    print(f"radio {radio_image['version']}, {radio_image['size']} bytes, starts at {radio_image['reset']:#x}")
     print("OK: two signed application images, no bootloader" + (", factory memory map" if len(sys.argv) > 2 else ""))
