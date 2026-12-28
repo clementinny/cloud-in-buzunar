@@ -11,7 +11,6 @@
 #include "link.h"
 #include "window.h"
 
-#include <errno.h>
 #include <stdlib.h>
 
 #include <app_version.h>
@@ -19,6 +18,7 @@
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/reboot.h>
 
 LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
 
@@ -30,7 +30,9 @@ LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
 /* USB needs a moment before anything that could fail, or its log would never be seen. */
 #define LOOK_FIRST_MS 6000
 #define CALM_AFTER_MS 120000
-#define WATCH_AFTER_MS 30000
+/* After too many crashes, everything is tried again from time to time. */
+#define RETRY_AFTER_MS (10 * 60 * 1000)
+#define AIR_RETRY_MS  5000
 
 static const struct gpio_dt_spec button = GPIO_DT_SPEC_GET(DT_ALIAS(sw0), gpios);
 static const struct gpio_dt_spec blue = GPIO_DT_SPEC_GET(DT_ALIAS(led2), gpios);
@@ -74,9 +76,14 @@ int main(void)
 	int64_t next_air = 0;
 	int64_t next_send = 0;
 	bool careful, calm = false;
-	int dog = -EAGAIN;
+	int dog;
 
 	LOG_INF("CloudInBuzunar node %s", APP_VERSION_STRING);
+	/* First of all: after a restart the old watchdog may still be running, waiting to be fed. */
+	dog = watchdog_start();
+	if (dog < 0) {
+		LOG_ERR("The watchdog did not start (%d)", dog);
+	}
 	careful = crash_report();
 	k_msleep(LOOK_FIRST_MS);
 	(void)gpio_pin_configure_dt(&button, GPIO_INPUT);
@@ -109,13 +116,18 @@ int main(void)
 			crash_forget();
 		}
 		if (!careful && now >= next_air) {
-			next_air = now + AIR_EVERY_MS;
 			(void)air_read(&reading);
+			/* The first time, the heater of the gas sensor is still cold. */
+			next_air = now + (reading.flags & READING_GAS ? AIR_EVERY_MS : AIR_RETRY_MS);
 		}
 		if (careful && now >= next_send) {
 			next_send = now + SEND_EVERY_MS;
 			LOG_ERR("Careful mode, up for %u s", (uint32_t)(now / 1000));
 			crash_describe();
+			if (now >= RETRY_AFTER_MS) {
+				crash_forget();
+				sys_reboot(SYS_REBOOT_COLD);
+			}
 		} else if (now >= next_send) {
 			next_send = now + SEND_EVERY_MS;
 			(void)light_read(&reading);
@@ -124,10 +136,6 @@ int main(void)
 			reading.uptime_s = (uint32_t)(now / 1000);
 			link_publish(&reading);
 			report(&reading);
-		}
-		if (dog == -EAGAIN && now >= WATCH_AFTER_MS) {
-			dog = watchdog_start();
-			LOG_INF("Watchdog %s (%d)", dog < 0 ? "did not start" : "started", dog);
 		}
 		if (dog >= 0) {
 			(void)wdt_feed(watchdog, dog);

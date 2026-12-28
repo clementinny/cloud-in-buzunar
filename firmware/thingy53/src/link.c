@@ -227,6 +227,43 @@ static int storage_start(void)
 	return err ? err : settings_subsys_init();
 }
 
+static bool ours;
+
+static int own_setting(const char *key, size_t length, settings_read_cb read, void *context)
+{
+	uint8_t value;
+
+	if (settings_name_steq(key, "owner", NULL) && length == sizeof(value) &&
+	    read(context, &value, sizeof(value)) == sizeof(value)) {
+		ours = value == 1;
+	}
+	return 0;
+}
+
+SETTINGS_STATIC_HANDLER_DEFINE(node, "node", NULL, own_setting, NULL, NULL);
+
+/* Whatever a Bluetooth Mesh firmware stored here before is neither used nor deleted. */
+static int skip_setting(const char *key, size_t length, settings_read_cb read, void *context)
+{
+	return 0;
+}
+
+SETTINGS_STATIC_HANDLER_DEFINE(old_mesh, "bt/mesh", NULL, skip_setting, NULL, NULL);
+
+/* A phone that was paired with the previous firmware must not be let in by this one. */
+static int forget_strangers(void)
+{
+	const uint8_t yes = 1;
+	int err;
+
+	if (ours) {
+		return 0;
+	}
+	LOG_WRN("First start: forgetting the devices paired with the previous firmware");
+	err = bt_unpair(BT_ID_DEFAULT, NULL);
+	return err ? err : settings_save_one("node/owner", &yes, sizeof(yes));
+}
+
 int link_start(void)
 {
 	int err = storage_start();
@@ -235,6 +272,7 @@ int link_start(void)
 	err = err ? err : bt_conn_auth_info_cb_register(&pairing_result);
 	err = err ? err : bt_enable(NULL);
 	err = err ? err : settings_load();
+	err = err ? err : forget_strangers();
 	if (err) {
 		LOG_ERR("Bluetooth did not start (%d)", err);
 		return err;
