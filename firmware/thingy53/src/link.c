@@ -13,6 +13,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
+#include <zephyr/storage/flash_map.h>
 
 LOG_MODULE_REGISTER(link, LOG_LEVEL_INF);
 
@@ -208,10 +209,29 @@ static struct bt_conn_auth_info_cb pairing_result = {
 	.pairing_failed = pairing_failed,
 };
 
+/* The firmware that was here before may have left something else in the storage for settings. */
+static int storage_start(void)
+{
+	const struct flash_area *area;
+	int err = settings_subsys_init();
+
+	if (err == 0) {
+		return 0;
+	}
+	LOG_WRN("Settings are unreadable (%d), starting with empty ones", err);
+	err = flash_area_open(FIXED_PARTITION_ID(settings_storage), &area);
+	if (err == 0) {
+		err = flash_area_flatten(area, 0, area->fa_size);
+		flash_area_close(area);
+	}
+	return err ? err : settings_subsys_init();
+}
+
 int link_start(void)
 {
-	int err = bt_conn_auth_cb_register(&authentication);
+	int err = storage_start();
 
+	err = err ? err : bt_conn_auth_cb_register(&authentication);
 	err = err ? err : bt_conn_auth_info_cb_register(&pairing_result);
 	err = err ? err : bt_enable(NULL);
 	err = err ? err : settings_load();

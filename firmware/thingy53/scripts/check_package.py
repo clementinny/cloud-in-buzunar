@@ -26,6 +26,9 @@ MAP = {
     "settings_storage": (0xF0000, 0x10000),
 }
 NETWORK_FLASH = (0x01000000, 0x40000)
+# The radio processor's own bootloader compares this address with the one it was built for.
+NETWORK_APP = 0x01008800
+FIRMWARE_INFO = struct.pack("<II", 0x281EE6DE, 0x8FCEBB4C)
 
 
 class Problem(Exception):
@@ -58,7 +61,9 @@ def image(data, name):
     need(found.get(SHA256) == 32, f"{name}: no checksum")
     need(found.get(RSA2048) == 256 and KEY_HASH in found, f"{name}: not signed with RSA-2048")
     stack, reset = struct.unpack_from("<II", data, header)
-    return {"version": version, "size": len(data), "stack": stack, "reset": reset}
+    info = data.find(FIRMWARE_INFO, header)
+    address = struct.unpack_from("<I", data, info + 24)[0] if info >= 0 else None
+    return {"version": version, "address": address, "size": len(data), "stack": stack, "reset": reset}
 
 
 def package(path):
@@ -80,6 +85,7 @@ def package(path):
     # Each processor has its own flash; this also catches images that were swapped.
     start, length = NETWORK_FLASH
     need(start <= radio["reset"] < start + length, f"the radio image starts at {radio['reset']:#x}")
+    need(radio["address"] == NETWORK_APP, f"the radio image was built for {radio['address'] or 0:#x}")
     need(main["size"] <= MAP["mcuboot_primary"][1], "the application does not fit")
     need(radio["size"] <= NETWORK_FLASH[1], "the radio image does not fit")
     return main, radio
