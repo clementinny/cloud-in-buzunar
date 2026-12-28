@@ -2,7 +2,7 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
-## Unreleased
+## [1.0.20] - 2026-12-28
 
 ### Added
 
@@ -100,6 +100,7 @@ First public stable milestone of the complete phone-server stack.
 - Administrative services should remain behind HTTPS and a trusted LAN or
   private VPN.
 
+[1.0.20]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.20
 [1.0.19]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.19
 [1.0.17]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.17
 [1.0.11]: https://github.com/clementinny/cloud-in-buzunar/releases/tag/v1.0.11
