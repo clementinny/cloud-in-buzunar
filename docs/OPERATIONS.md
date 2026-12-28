@@ -403,6 +403,23 @@ port. Do not expose Gunicorn's port 8080 to the internet. A supplied PEM
 certificate and key can instead be selected with `--mode certificate --cert
 FILE --key FILE`.
 
+### A name instead of an address
+
+With AdGuard Home on the phone, the server can have a name that works both at home and
+through Tailscale. AdGuard answers with the home address to devices in the house, and with
+the Tailscale address to those that come through it:
+
+```bash
+scripts/cloud-adguardhome.sh name cloud.home PHONE_LAN_IP PHONE_TAILSCALE_IP
+scripts/configure-https.sh --host PHONE_LAN_IP --additional-host PHONE_TAILSCALE_IP \
+  --additional-host cloud.home --rust-only --short-port --start
+```
+
+`--short-port` asks root to send port 443 to Caddy, so `https://cloud.home` works without
+`:8443`; the address with the port keeps working. A device must ask this AdGuard: at home it
+does if the router gives only the phone as DNS server. Through Tailscale, add the phone's
+Tailscale address under DNS, Nameservers, Custom, restricted to the domain `home`.
+
 Inspect or stop the proxy with:
 
 ```bash

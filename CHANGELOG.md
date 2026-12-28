@@ -2,6 +2,14 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
+## Unreleased
+
+### Added
+
+- The server has an icon, in the browser tab and on the home screen of a phone, where it opens
+  like an app
+- One name for the server, at home and through Tailscale, without a port number
+
 ## [1.0.19] - 2026-12-25
 
 ### Added

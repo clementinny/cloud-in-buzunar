@@ -3,8 +3,11 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#0f172a">
+    <meta name="theme-color" content="#05010d">
     <title>Photos · CloudInBuzunar</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='icons/manifest.json') }}" crossorigin="use-credentials">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=26">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=6">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/photo-viewer.css') }}?v=1">
