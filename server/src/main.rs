@@ -34,6 +34,7 @@ mod monitor;
 mod photos;
 mod push;
 mod quake;
+mod recording_guard;
 mod recordings;
 mod schema_sql;
 mod sensors;

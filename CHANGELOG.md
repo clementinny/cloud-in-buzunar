@@ -9,6 +9,13 @@ All notable changes to CloudInBuzunar are documented here.
 - The server has an icon, in the browser tab and on the home screen of a phone, where it opens
   like an app
 - One name for the server, at home and through Tailscale, without a port number
+- The server notices within minutes that a wanted recording has stopped, restarts the source on
+  the phone and sends an alert
+
+### Fixed
+
+- The Android app no longer waits forever for a camera that stopped responding, and it signs in
+  again after the server was away instead of disarming itself
 
 ## [1.0.19] - 2026-12-25
 

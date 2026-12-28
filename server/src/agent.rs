@@ -10,6 +10,7 @@
 use chrono::{DateTime, Duration as Span, SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde_json::{Value, json};
+use crate::recording_guard;
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
@@ -1183,6 +1184,18 @@ fn android_battery(text: &str) -> Option<BatteryReading> {
     })
 }
 
+fn recording_condition(settings: &Settings) -> Option<Condition> {
+    (settings.enabled && settings.alert_services).then(|| {
+        condition(
+            recording_guard::ALERT_KEY,
+            "service",
+            "critical",
+            recording_guard::ALERT_TITLE,
+            recording_guard::ALERT_MESSAGE,
+        )
+    })
+}
+
 struct Snapshot {
     root_ok: bool,
     cpu: Option<f64>,
@@ -1204,6 +1217,7 @@ struct Agent {
     cycles: u64,
     advertised_dns: Option<Vec<String>>,
     watchdog_misses: u32,
+    recording: recording_guard::Guard,
 }
 
 impl Agent {
@@ -1221,6 +1235,7 @@ impl Agent {
             cycles: 0,
             advertised_dns: None,
             watchdog_misses: 0,
+            recording: recording_guard::Guard::default(),
         }
     }
 
@@ -1430,6 +1445,30 @@ impl Agent {
         Ok(())
     }
 
+    /// Înregistrarea cerută s-a oprit? O repornește și spune dacă trebuie anunțat.
+    async fn guard_recording(&mut self, database: PathBuf, now: DateTime<Utc>, actions: &mut Vec<String>) -> bool {
+        let reading = blocking(move || {
+            let db = open_database(&database).map_err(|e| e.to_string())?;
+            recording_guard::read(&db, now).map_err(|e| e.to_string())
+        })
+        .await;
+        // Fără citire nu se știe nimic: nici alertă, nici repornire.
+        let Ok(reading) = reading else {
+            return false;
+        };
+        let verdict = self.recording.observe(&reading);
+        if verdict.restart {
+            let script = recording_guard::restart_script(recording_guard::PREFERENCES);
+            let said = self.root_run(&script, ROOT_TIMEOUT).await;
+            actions.push(match said.as_deref().map(str::trim) {
+                Some("restarted") => "restarted the recording source".into(),
+                Some("elsewhere") => "the recording source is silent; it is not armed on this phone".into(),
+                _ => "the recording source is silent and could not be restarted".into(),
+            });
+        }
+        verdict.down
+    }
+
     /// Un ciclu complet: echivalentul `run_guardian_check(evaluate_alerts=True)`.
     async fn cycle(&mut self) {
         let now = Utc::now();
@@ -1543,6 +1582,7 @@ impl Agent {
             message = "Thermal data is currently unavailable; the services are not changed.";
         }
 
+        let recording_down = self.guard_recording(database.clone(), now, &mut actions).await;
         let input = AlertInput {
             services: self.services(&processes, true).await,
             battery: snapshot.battery.clone(),
@@ -1557,7 +1597,10 @@ impl Agent {
                 input.services.database_error = Some(e.to_string());
             }
             let settings = load_settings(&db).map_err(|e| e.to_string())?;
-            let conditions = build_conditions(&input, &settings);
+            let mut conditions = build_conditions(&input, &settings);
+            if recording_down {
+                conditions.extend(recording_condition(&settings));
+            }
             let events = sync_conditions(&mut db, &conditions, settings.cooldown_minutes, now, None)
                 .map_err(|e| e.to_string())?;
             db.execute(
@@ -1698,7 +1741,14 @@ pub async fn check_now(data: PathBuf, project: PathBuf) -> Option<Value> {
     blocking(move || {
         let mut db = open_database(&database).map_err(|e| e.to_string())?;
         let settings = load_settings(&db).map_err(|e| e.to_string())?;
-        let conditions = build_conditions(&input, &settings);
+        let mut conditions = build_conditions(&input, &settings);
+        // Paza înregistrării numără minutele în bucla agentului; aici alerta ei doar rămâne cum e.
+        let recording_down = db
+            .query_row("SELECT is_active FROM system_alert_states WHERE alert_key = ?1", [recording_guard::ALERT_KEY], |r| r.get::<_, i64>(0))
+            .is_ok_and(|active| active != 0);
+        if recording_down {
+            conditions.extend(recording_condition(&settings));
+        }
         let mut details = Vec::new();
         sync_conditions(&mut db, &conditions, settings.cooldown_minutes, now, Some(&mut details)).map_err(|e| e.to_string())?;
         db.execute("DELETE FROM system_alert_events WHERE created_at < ?1", [iso(Utc::now() - Span::days(30))])
