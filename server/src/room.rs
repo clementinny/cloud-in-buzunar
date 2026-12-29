@@ -1328,7 +1328,7 @@ mod tests {
         let heard = |at: i64| db.execute("UPDATE room_state SET last_at = ?1", [at * 1000]).unwrap();
         let keys = |found: Watch| found.troubles.iter().map(|t| t.key).collect::<Vec<_>>();
         let minute = |at: i64, usb: i64, humidity: i64, gas: i64, battery: i64| {
-            db.execute("INSERT OR REPLACE INTO room_minutes VALUES (?1, 6, ?2, 22, ?3, 1000, ?4, 5, ?5)", [at, usb, humidity, gas, battery]).unwrap();
+            db.execute("INSERT OR REPLACE INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery) VALUES (?1, 6, ?2, 22, ?3, 1000, ?4, 5, ?5)", [at, usb, humidity, gas, battery]).unwrap();
         };
         heard(now - 320);
         let found = watch(&db, now, 100).unwrap();
