@@ -5,6 +5,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.camera2.CameraManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
@@ -33,6 +34,22 @@ final class ShakeWatch implements SensorEventListener {
     private static final double MG = 1000 / 9.80665;
 
     private final SensorManager manager;
+    private final CameraManager cameras;
+    /**
+     * The accelerometer of this phone reads 6 mg less while the camera is off, and between two
+     * recordings it is off for a second and a half. That is not a vibration.
+     */
+    private final CameraManager.AvailabilityCallback cameraChange = new CameraManager.AvailabilityCallback() {
+        @Override
+        public void onCameraAvailable(String cameraId) {
+            detector.settle();
+        }
+
+        @Override
+        public void onCameraUnavailable(String cameraId) {
+            detector.settle();
+        }
+    };
     private final Listener listener;
     private final HandlerThread thread = new HandlerThread("node-shake");
     private final ShakeDetector detector = new ShakeDetector(FLOOR_MG);
@@ -46,6 +63,7 @@ final class ShakeWatch implements SensorEventListener {
 
     ShakeWatch(Context context, Listener listener) {
         manager = context.getSystemService(SensorManager.class);
+        cameras = context.getSystemService(CameraManager.class);
         this.listener = listener;
     }
 
@@ -58,17 +76,22 @@ final class ShakeWatch implements SensorEventListener {
         }
 
         thread.start();
-        manager.registerListener(
-            this,
-            sensor,
-            1_000_000 / ShakeDetector.HZ,
-            new Handler(thread.getLooper())
-        );
+        Handler handler = new Handler(thread.getLooper());
+        manager.registerListener(this, sensor, 1_000_000 / ShakeDetector.HZ, handler);
+
+        if (cameras != null) {
+            cameras.registerAvailabilityCallback(cameraChange, handler);
+        }
     }
 
     void stop() {
         if (thread.isAlive()) {
             manager.unregisterListener(this);
+
+            if (cameras != null) {
+                cameras.unregisterAvailabilityCallback(cameraChange);
+            }
+
             thread.quitSafely();
         }
     }

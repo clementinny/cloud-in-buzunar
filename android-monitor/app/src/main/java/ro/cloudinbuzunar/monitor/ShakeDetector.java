@@ -67,6 +67,17 @@ final class ShakeDetector {
         return Math.max(least, usual * OVER_USUAL);
     }
 
+    /** Something other than a movement changes the values now: learn them again, for two seconds. */
+    void settle() {
+        if (active) {
+            return;
+        }
+
+        settling = Math.max(settling, HZ * 2);
+        Arrays.fill(busy, false);
+        count = 0;
+    }
+
     Change sample(double x, double y, double z) {
         double[] now = {x, y, z};
 

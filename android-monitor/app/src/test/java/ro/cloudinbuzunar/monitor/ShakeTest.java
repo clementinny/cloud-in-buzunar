@@ -90,6 +90,36 @@ public final class ShakeTest {
         scenario(2, 0.4);
     }
 
+    /** The step of 6 mg of the real phone, for a second and a half, between two recordings. */
+    private int recordingEnds(boolean known) {
+        detector = new ShakeDetector(2);
+        began = 0;
+        feel(HZ * 60, 0, 1, 0.4);
+
+        for (double level : new double[] {994, 1000}) {
+            gravity[2] = level;
+
+            if (known) {
+                // The phone says it a little later than the sensor shows it.
+                feel(5, 0, 1, 0.4);
+                detector.settle();
+            }
+
+            feel(HZ * 3 / 2, 0, 1, 0.4);
+        }
+
+        feel(HZ * 10, 0, 1, 0.4);
+        return began;
+    }
+
+    @Test
+    public void theCameraIsNotAnEarthquake() {
+        assertEquals("without being told", 1, recordingEnds(false));
+        assertEquals("told when the camera changes", 0, recordingEnds(true));
+        feel(HZ * 6, 20, 2, 0.4);
+        assertEquals("it still feels", 1, began);
+    }
+
     @Test
     public void packsNumbersLikeTheNode() {
         assertArrayEquals(new byte[] {0x34, 0x12, (byte) 0xff, (byte) 0xff, 0, 0}, ShakeWatch.words(0x1234, 70_000, -5));

@@ -2,7 +2,7 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
-## [1.0.24] - Unreleased
+## [1.0.25] - Unreleased
 
 ### Added
 
