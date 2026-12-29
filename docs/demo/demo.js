@@ -4,7 +4,7 @@
 (() => {
     "use strict";
 
-    const KEY = "cloud-demo-state-4";
+    const KEY = "cloud-demo-state-5";
     const MB = 1_000_000;
     const now = Date.now();
     const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -28,7 +28,7 @@
                 ],
                 2: [folder("Homework", 500), file("Homework/physics.pdf", 1.2 * MB, 510), file("playlist.txt", 2_048, 3000)],
             },
-            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true}, drawer: {closed: true, open: true, state: "closed", lost: false, name: "Headphones"}},
+            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true, earthquake: true}, drawer: {closed: true, open: true, state: "closed", lost: false, name: "Headphones"}},
             shares: [{id: 1, owner: {id: 1, username: "demo"}, created_by: "demo", file_name: "camera-roll.zip", expires_at: ago(-1300),
                 max_downloads: 5, download_count: 2, created_at: ago(140), last_downloaded_at: ago(50), revoked: false, expired: false, exhausted: false}],
             registrations: [{id: 1, username: "maria", created_at: ago(35)}],
@@ -346,7 +346,33 @@
         const ratio = Math.round(gas / 520) / 100;
         return {now: Math.floor(seconds), step, first, points, last, rssi: -58 - Math.floor(4 * Math.random()), contact_at: last.at, online: true,
             air: {state: ratio < 0.6 ? "worse" : ratio > 1.5 ? "better" : "usual", ratio, usual: 52_000}, calibrated: {usb: true, battery: true},
-            alerts: state.room.alerts, drawer: state.room.drawer, events: roomEvents(from, Math.min(to, seconds))};
+            alerts: state.room.alerts, drawer: state.room.drawer, events: roomEvents(from, Math.min(to, seconds)), ...roomShakes()};
+    }
+
+    /** The invented earthquake is the one of the EMSC list on the Status page; a washing machine shakes only the phone. */
+    function roomShakes() {
+        const quake = now - 880 * 60_000;
+        const shake = (id, source, at_ms, seconds, horizontal, vertical, felt = null) => ({id, source, at_ms, duration_ms: seconds * 1000, horizontal, vertical, wave: true, quake: felt});
+        return {
+            quakes: [{id: 1, at_ms: quake + 41_000, state: "confirmed", emsc: {id: "demo", magnitude: 4.3, region: "Romania", at: quake / 1000}}],
+            shakes: [shake(4, "phone", now - 190 * 60_000, 60, 6.4, 9.1), shake(3, "node", quake + 58_000, 9, 21.3, 8.2, 1), shake(2, "phone", quake + 41_000, 31, 14.8, 6.9, 1), shake(1, "node", now - 2_900 * 60_000, 3, 33.5, 60.2)],
+        };
+    }
+
+    function shakeWave(id) {
+        const {shakes} = roomShakes();
+        const shake = shakes.find((one) => one.id === id);
+        if (!shake) return refuse(404, "There is no recording of this vibration.");
+        const [rate, before] = [50, 250];
+        const count = before + Math.min(40, shake.duration_ms / 1000 + 3) * rate;
+        const axis = (strongest, phase) => Array.from({length: count}, (_, index) => {
+            const t = (index - before) / rate;
+            const small = 2 * Math.sin(index * 12.9898 + phase * 78.233) * Math.cos(index * 4.1 + phase);
+            // Weak first waves, then the strong ones, fading away.
+            const swell = t < 0 ? 0 : id === 4 ? 0.8 : (t < 6 ? 0.2 : Math.exp(-(t - 6) / 8)) * Math.min(1, t * 2);
+            return Math.round(10 * strongest * swell * (0.6 * Math.sin(t * 9.4 + phase) + 0.4 * Math.sin(t * 15.1 + 2 * phase)) + small);
+        });
+        return {source: shake.source, at_ms: shake.at_ms, rate, before, tenths_mg: [axis(shake.horizontal, 0.4), axis(shake.horizontal * 0.7, 1.9), axis(shake.vertical, 3.1).map((value) => value + 10_000)]};
     }
 
     /** Every invented evening: the lamp, somebody borrowing the headphones. */
@@ -624,6 +650,7 @@
         if (is("GET", "/api/system/honeypot")) return honeypot();
         if (is("GET", "/api/system/earthquakes")) return earthquakes();
         if (is("GET", "/api/room")) return room(Number(query.get("from")), Number(query.get("to")));
+        if (is("GET", "/api/room/wave")) return shakeWave(Number(query.get("id")));
         if (is("POST", "/api/room/alerts")) {
             Object.assign(state.room.alerts, body);
             return {alerts: state.room.alerts};

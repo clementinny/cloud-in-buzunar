@@ -10,8 +10,8 @@
     <link rel="manifest" href="{{ url_for('static', filename='icons/manifest.json') }}" crossorigin="use-credentials">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=26">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=6">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/room.css') }}?v=3">
-    <script defer src="{{ url_for('static', filename='js/room.js') }}?v=3"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/room.css') }}?v=4">
+    <script defer src="{{ url_for('static', filename='js/room.js') }}?v=4"></script>
     <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
     <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=6"></script>
     <script defer src="{{ url_for('static', filename='js/search.js') }}?v=1"></script>
@@ -50,6 +50,22 @@
             <h2>Events</h2>
             <ol id="room-events"></ol>
             <p id="room-quiet" class="room-note" hidden>Nothing happened in this interval.</p>
+        </section>
+
+        <section class="room-quakes" aria-label="Earthquakes">
+            <h2>Earthquakes</h2>
+            <p class="room-note">
+                The sensor in the room and the phone in the hall each have an accelerometer. Only when both feel a
+                lasting vibration at the same time is it a possible earthquake; a few minutes later the EMSC catalogue
+                confirms it, or not. This tells what happened. It is not an early warning.
+            </p>
+            <ol id="room-quakes"></ol>
+            <p id="room-still" class="room-note" hidden>No earthquake was felt here.</p>
+            <details class="room-details" id="room-shakes-box" hidden>
+                <summary>Vibrations, also those felt by only one of the two</summary>
+                <ol id="room-shakes"></ol>
+            </details>
+            <figure id="room-wave" class="room-wave" hidden></figure>
         </section>
 
         <section class="room-more" aria-label="Settings and help">

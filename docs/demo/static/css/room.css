@@ -203,11 +203,13 @@
     color: var(--muted);
 }
 
-.room-events h2 {
+.room-events h2,
+.room-quakes h2 {
     margin-top: 0;
 }
 
-.room-events ol {
+.room-events ol,
+.room-quakes ol {
     max-height: 340px;
     margin: 0;
     padding: 0;
@@ -215,23 +217,55 @@
     list-style: none;
 }
 
-.room-events li {
+.room-events li,
+.room-quakes li {
     display: flex;
     gap: 14px;
     padding: 9px 4px;
     border-bottom: 1px solid var(--grid);
 }
 
-.room-events time {
+.room-events time,
+.room-quakes time {
     flex: none;
     width: 8.5em;
     color: var(--muted);
     font: 0.82rem/1.6 var(--mono);
 }
 
-.room-events small {
+.room-events small,
+.room-quakes small {
     display: block;
     color: var(--muted);
+}
+
+.room-quakes li > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.room-quakes li button {
+    align-self: center;
+    padding: 7px 12px;
+    font-size: 0.76rem;
+}
+
+.room-wave {
+    margin: 18px 0 0;
+}
+
+.room-wave .room-chart + .room-chart {
+    margin-top: 10px;
+}
+
+.room-wave .room-chart svg {
+    height: 92px;
+}
+
+.room-chart .room-began {
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-dasharray: 6 4;
 }
 
 .room-switches {

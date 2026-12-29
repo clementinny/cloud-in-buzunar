@@ -52,6 +52,13 @@ static struct events events;
 static struct lit lit;
 static struct field field;
 
+/* The recorded wave that goes to the phone in small parts. */
+static struct {
+	uint32_t event;
+	uint16_t samples, next;
+	bool waiting;
+} sending;
+
 /* In order, because the phone confirms all the events up to a number. */
 static void send_waiting(int64_t now)
 {
@@ -105,12 +112,6 @@ static void look_for_shakes(int64_t now)
 /* The parts of a wave: u16 start, u32 event, u16 part, u16 parts, then up to 7 samples of 3 x i16. */
 #define PART_HEAD    10
 #define PART_SAMPLES 7
-
-static struct {
-	uint32_t event;
-	uint16_t samples, next;
-	bool waiting;
-} sending;
 
 static void send_wave(void)
 {

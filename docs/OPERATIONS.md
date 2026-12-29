@@ -673,6 +673,7 @@ the magnetic field. The server decides what is an alert:
 | *Name*: no longer in place | an object with a magnet, after it was learned on the Room page | once in 10 minutes |
 | Time to air the room | the air is worse than usual, or over 70% humidity for half an hour | once in 3 hours |
 | The room sensor is silent | nothing heard for 10 minutes; ends when it is back | once |
+| Possible earthquake | both devices feel a lasting vibration | once in 10 minutes |
 | The room sensor needs charging | below 20% on battery; ends above 25% or on USB power | once |
 
 They reach the owner's phone like every other alert: only while it is away from the home Wi-Fi.
@@ -688,6 +689,24 @@ moved on the desk change the field too; 100 µT is better. When the sensor itsel
 guard is paused until the field is again as it was learned.
 
 After five minutes of silence, the server restarts the reception on the phone by itself.
+
+### Earthquakes felt at home
+
+The sensor in the room and the server phone, in another room, each watch their own accelerometer for
+a vibration that lasts: strong for more than a second out of two. Knocks, steps and a closing door
+are too short, and a machine that vibrates for a minute becomes the usual noise. What only one
+of them feels goes to the list on the Room page and raises nothing.
+
+When both feel it at the same time, the alert **Possible earthquake** is sent. It and its
+confirmation are the only room alerts shown also on the home Wi-Fi (with version 1.0.23 of the app
+on the owner's phone). The EMSC catalogue is read every minute as before: an earthquake that began
+up to four minutes before it was felt confirms it, with its magnitude and region. After half an hour
+without one, the page says that the catalogue does not have it. **This is not an early warning:** by
+the time of the alert the shaking is already here.
+
+Both devices record the wave, from five seconds before to forty after, 50 times a second. The room
+sensor switches on its better accelerometer (BMI270) for that. The strength is given as a part of
+gravity, with the words of the USGS scale; a desk or a shelf shakes more than the ground.
 
 ### History
 

@@ -30,7 +30,7 @@
     };
     const SWITCHES = {
         light: "The light is turned on", moved: "The sensor is moved", drawer: "The guarded object is gone",
-        airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low",
+        airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low", earthquake: "An earthquake is felt",
     };
 
     const find = (id) => document.querySelector(`#room-${id}`);
@@ -135,6 +135,99 @@
             return item;
         }));
         find("quiet").hidden = shown.length > 0;
+    }
+
+    /** Of gravity, in words of the USGS scale (Worden 2012); furniture shakes more than the ground. */
+    function strength(mg) {
+        const words = [[0.3, "hardly noticeable"], [2.8, "weak"], [6.2, "light"], [11.5, "moderate"], [21.5, "strong"], [40.1, "very strong"], [Infinity, "severe"]];
+        const percent = mg / 10;
+        return `${percent < 1 ? percent.toFixed(2) : one(percent)}% g, ${words.find(([limit]) => percent < limit)[1]}`;
+    }
+
+    const PLACES = {node: "Sensor in the room", phone: "Phone in the hall"};
+    let waveOf = null;
+
+    function drawQuakes() {
+        const line = (at, title, small, button) => {
+            const item = make("li");
+            const when = make("time", "", moment(at / 1000));
+            when.dateTime = new Date(at).toISOString();
+            const text = make("div", "", title);
+            text.append(...small.map((words) => make("small", "", words)));
+            item.append(when, text);
+            if (button) item.append(button);
+            return item;
+        };
+        const waves = (shake) => {
+            if (!shake.wave) return null;
+            const button = make("button", "", "Wave");
+            button.type = "button";
+            button.setAttribute("aria-label", `Show the wave of ${time(shake.at_ms / 1000, {hour: "2-digit", minute: "2-digit", second: "2-digit"})}, ${PLACES[shake.source]}`);
+            button.addEventListener("click", () => showWave(shake));
+            return button;
+        };
+        const seconds = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
+        const describe = (shake) => shake.horizontal === null ? "still being recorded" : `${strength(Math.max(shake.horizontal, shake.vertical))}, ${seconds(shake.duration_ms)}`;
+        find("quakes").replaceChildren(...data.quakes.map((quake) => {
+            const {emsc} = quake;
+            const title = quake.state === "confirmed" ? `Earthquake M ${one(emsc.magnitude)}, ${emsc.region}` : "Possible earthquake";
+            const state = quake.state === "confirmed" ? `Confirmed by EMSC, began at ${time(emsc.at, {hour: "2-digit", minute: "2-digit", second: "2-digit"})}`
+                : quake.state === "unlisted" ? "Not in the EMSC catalogue: something else shook both" : "Waiting for EMSC";
+            const felt = data.shakes.filter((shake) => shake.quake === quake.id).map((shake) => `${PLACES[shake.source]}: ${describe(shake)}`);
+            return line(quake.at_ms, title, [state, ...felt.reverse()]);
+        }));
+        find("still").hidden = data.quakes.length > 0;
+        find("shakes-box").hidden = !data.shakes.length;
+        // A redraw would take the focus away from the button that is being used.
+        const drawnShakes = JSON.stringify(data.shakes);
+        if (find("shakes").dataset.drawn !== drawnShakes) {
+            find("shakes").dataset.drawn = drawnShakes;
+            find("shakes").replaceChildren(...data.shakes.map((shake) => line(shake.at_ms, PLACES[shake.source],
+                [describe(shake), shake.quake ? "Felt by both" : "Felt only here"], waves(shake))));
+        }
+    }
+
+    async function showWave(shake) {
+        waveOf = shake.id;
+        const box = find("wave");
+        try {
+            const response = await fetch(`/api/room/wave?id=${shake.id}`, {cache: "no-store"});
+            const wave = await response.json();
+            if (!response.ok) throw new Error(wave.error);
+            if (waveOf !== shake.id) return;
+            const values = wave.tenths_mg.map((axis) => {
+                const mean = axis.reduce((sum, value) => sum + value, 0) / axis.length;
+                return axis.map((value) => (value - mean) / 10);
+            });
+            // The same scale for all three, so that they can be compared.
+            const top = Math.max(1, ...values.flat().map(Math.abs));
+            const caption = make("figcaption", "room-note", `${PLACES[shake.source]}, ${moment(shake.at_ms / 1000)}. At the dashed line it was recognised as more than a knock. Thousandths of gravity (mg), from −${whole(top)} to ${whole(top)}.`);
+            box.replaceChildren(caption);
+            box.hidden = false;
+            values.forEach((axis, index) => box.append(waveChart(axis, "XYZ"[index], top, wave)));
+            box.scrollIntoView({block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+        } catch (problem) {
+            say(words(problem));
+        }
+    }
+
+    function waveChart(axis, name, top, wave) {
+        const box = make("div", "room-chart");
+        const strongest = Math.max(...axis.map(Math.abs));
+        const head = make("figcaption", "", `Axis ${name}`);
+        head.append(make("span", "", `strongest ${one(strongest)} mg`));
+        const [width, height, left] = [600, 92, 34];
+        const svg = draw("svg", {role: "img", viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", "aria-label": `Axis ${name}, ${Math.round(axis.length / wave.rate)} seconds, strongest ${one(strongest)} mg`});
+        const x = (index) => left + index / Math.max(1, axis.length - 1) * (width - left);
+        const y = (value) => (height - 14) / 2 - value / top * (height - 22) / 2;
+        svg.append(draw("line", {class: "room-grid", x1: left, x2: width, y1: y(0), y2: y(0)}),
+            draw("path", {class: "room-path", "vector-effect": "non-scaling-stroke", style: "stroke-width:1.5", d: axis.map((value, index) => `${index ? "L" : "M"}${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join("")}));
+        if (axis.length > wave.before) {
+            svg.append(draw("line", {class: "room-began", "vector-effect": "non-scaling-stroke", x1: x(wave.before), x2: x(wave.before), y1: 2, y2: height - 14}));
+        }
+        const foot = make("small", "room-note", `0 to ${Math.round(axis.length / wave.rate)} s`);
+        box.append(head, svg, foot);
+        return box;
     }
 
     function drawSettings() {
@@ -376,6 +469,7 @@
             say();
             drawNow();
             drawEvents();
+            drawQuakes();
             drawSettings();
             if (!same) drawCharts();
         } catch (problem) {
