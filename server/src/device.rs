@@ -24,6 +24,7 @@ pub enum Action {
     Feed,
     Ack,
     Movement,
+    Node,
 }
 impl Action {
     pub fn parse(method: &Method, path: &str) -> Option<Self> {
@@ -36,6 +37,7 @@ impl Action {
             ("GET", "/api/system/alerts/feed") => Self::Feed,
             ("POST", "/api/system/alerts/feed/ack") => Self::Ack,
             ("POST", "/api/system/alerts/device-event") => Self::Movement,
+            ("POST", "/api/monitor/node") => Self::Node,
             ("DELETE", p) if p.starts_with("/api/monitor/source/") => {
                 Self::Disarm(p.trim_start_matches("/api/monitor/source/").into())
             }
@@ -306,6 +308,8 @@ fn execute(db: &Connection, hash: &str, action: Action, query: &str, p: &Value) 
             }
             json!({"acknowledged":count})
         }
+        // Packets of the sensor node in the room, passed on by the phone that hears it.
+        Action::Node => crate::room::receive(db, p)?.ok_or(Failure::Invalid("The packets of the node are invalid."))?,
         Action::Movement => {
             if p.as_object().unwrap().len() != 2
                 || p["type"] != "movement"

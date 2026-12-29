@@ -250,6 +250,7 @@ public final class MonitorService extends Service {
                 : Say.in("Armed · camera and microphone are off", "Armat · camera și microfonul sunt oprite")
         );
         executor.execute(this::armOnServer);
+        NodeService.startIfPaired(this);
         return START_STICKY;
     }
 

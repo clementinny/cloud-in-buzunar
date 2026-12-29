@@ -36,6 +36,7 @@ mod push;
 mod quake;
 mod recording_guard;
 mod recordings;
+mod room;
 mod schema_sql;
 mod sensors;
 mod screen;
@@ -322,6 +323,10 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Ok(response) => return response,
             Err(original) => req = original,
         }
+        match room::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
         match search::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
@@ -479,6 +484,7 @@ const PAGES: [(&str, &str, &str); 10] = [
     ("/mirror", "mirror", "mirror"),
     ("/photos", "photos", "photos"),
     ("/day", "day", "day"),
+    ("/room", "room", "room"),
 ];
 
 fn public_page(name: &str) -> std::io::Result<String> {
@@ -632,6 +638,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     live::start(&data);
     dav::start(&data);
     albums::start(&data);
+    room::start(&data);
     photos::clean_up(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {
