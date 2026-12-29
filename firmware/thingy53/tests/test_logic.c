@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /* Runs on the computer: cc -I../src test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c
- *     ../src/detect.c ../src/events.c */
+ *     ../src/detect.c ../src/events.c ../src/shake.c -lm */
 #undef NDEBUG
 #include "crash.h"
 #include "detect.h"
 #include "events.h"
 #include "reading.h"
+#include "shake.h"
 #include "window.h"
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -199,6 +201,69 @@ static void test_events(void)
 	assert(events_after(&e, 101)->at_ms == 3099);
 }
 
+/* The same signals, with the same results, are in ShakeTest.java. */
+static struct shake shaken;
+static uint32_t noise;
+static int began, ended;
+static struct shake at_end;
+
+static void feel(int samples, float amplitude, float hertz, float rough)
+{
+	for (int i = 0; i < samples; i++) {
+		float mg[3], wave = amplitude * sinf(6.2831853f * hertz * (float)i / SHAKE_HZ);
+
+		for (int k = 0; k < 3; k++) {
+			noise = noise * 1103515245u + 12345u;
+			mg[k] = rough * ((float)(noise >> 16 & 0x7fff) / 16384.0f - 1.0f);
+		}
+		mg[0] += wave;
+		mg[1] += wave / 2;
+		mg[2] += 1000;
+		switch (shake_sample(&shaken, mg)) {
+		case SHAKE_BEGAN:
+			began++;
+			break;
+		case SHAKE_ENDED:
+			ended++;
+			at_end = shaken;
+			break;
+		default:
+			break;
+		}
+	}
+}
+
+static void test_shake(void)
+{
+	noise = 1;
+	shake_start(&shaken, 4);
+	/* An hour with the noise of the real sensor. */
+	feel(SHAKE_HZ * 3600, 0, 1, 7);
+	assert(began == 0);
+	/* Knocks, one after another for ten seconds, each a tenth of a second long. */
+	for (int i = 0; i < 10; i++) {
+		feel(5, 600, 8, 7);
+		feel(45, 0, 1, 7);
+	}
+	assert(began == 0);
+	feel(SHAKE_HZ * 20, 0, 1, 7);
+	/* A weak earthquake, 2 % of gravity at two hertz, for eight seconds. */
+	feel(SHAKE_HZ * 8, 20, 2, 7);
+	assert(began == 1 && ended == 0);
+	feel(SHAKE_HZ * 5, 0, 1, 7);
+	assert(ended == 1);
+	assert(at_end.samples >= SHAKE_HZ * 8 && at_end.samples <= SHAKE_HZ * 11);
+	assert(at_end.horizontal > 15 && at_end.horizontal < 32);
+	assert(at_end.vertical < 8);
+	/* A machine that starts and does not stop becomes the usual noise. */
+	feel(SHAKE_HZ * 60 * 20, 30, 5, 7);
+	assert(began == 2 && ended == 2);
+	/* When it stops, the detector becomes sensitive again. */
+	feel(SHAKE_HZ * 300, 0, 1, 7);
+	feel(SHAKE_HZ * 8, 20, 2, 7);
+	assert(began == 3);
+}
+
 int main(void)
 {
 	test_reading();
@@ -208,6 +273,7 @@ int main(void)
 	test_lit();
 	test_field();
 	test_events();
+	test_shake();
 	puts("ok");
 	return 0;
 }

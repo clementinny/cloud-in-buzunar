@@ -1,0 +1,4 @@
+/* The better motion sensor is off in the board's own description; it runs only during a shake. */
+&bmi270 {
+	status = "okay";
+};

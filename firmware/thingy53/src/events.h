@@ -14,6 +14,11 @@ enum event_kind {
 	EVENT_MOVED = 1,
 	EVENT_LIGHT = 2, /* u16 before, u16 after */
 	EVENT_FIELD = 3, /* 3 x i16 before, 3 x i16 after */
+	/* A lasting vibration: u16 level that counted as strong, tenths of a mg. */
+	EVENT_SHAKE = 4,
+	/* u16 strongest horizontal, u16 vertical, tenths of a mg; u16 duration, tenths of a second;
+	 * u32 number of the event that began it; u16 samples of the wave that follows. */
+	EVENT_SHAKEN = 5,
 };
 
 struct event {

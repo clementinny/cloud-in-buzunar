@@ -18,6 +18,7 @@ target_sources(app PRIVATE
   src/link.c
   src/motion.c
   src/reading.c
+  src/shake.c
   src/window.c
   ${BME68X}/bme68x.c
 )

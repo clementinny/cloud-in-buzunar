@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * CloudInBuzunar sensor node for the Nordic Thingy:53, stage 3: air, light, battery,
- * movement and magnetic field. Sends measurements and events to one paired phone, nothing else. No sound is recorded.
+ * CloudInBuzunar sensor node for the Nordic Thingy:53, stage 4: air, light, battery,
+ * movement, magnetic field and vibrations. Sends measurements and events to one paired phone, nothing else. No sound is recorded.
  */
 #include "air.h"
 #include "battery.h"
@@ -23,6 +23,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/random/random.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/reboot.h>
 
 LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
@@ -66,10 +67,79 @@ static void send_waiting(int64_t now)
 	}
 }
 
-static void happened(uint8_t kind, const void *data, uint8_t length, int64_t now)
+static uint32_t happened(uint8_t kind, const void *data, uint8_t length, int64_t now)
 {
-	LOG_INF("Event %u, kind %u", events_add(&events, kind, data, length, now), kind);
-	send_waiting(now);
+	uint32_t number = events_add(&events, kind, data, length, now);
+
+	LOG_INF("Event %u, kind %u", number, kind);
+	send_waiting(k_uptime_get());
+	return number;
+}
+
+/* A lasting vibration is announced when it begins, and described when its wave was recorded. */
+static void look_for_shakes(int64_t now)
+{
+	static uint32_t begun;
+	struct shake_report report;
+	uint8_t data[EVENT_DATA] = {0};
+	int64_t began;
+	uint16_t level;
+
+	if (motion_took_shake(&began, &level)) {
+		sys_put_le16(level, data);
+		begun = happened(EVENT_SHAKE, data, 2, began);
+	}
+	if (motion_took_report(&report)) {
+		sys_put_le16(report.horizontal, &data[0]);
+		sys_put_le16(report.vertical, &data[2]);
+		sys_put_le16(report.duration, &data[4]);
+		sys_put_le32(begun, &data[6]);
+		sys_put_le16(report.samples, &data[10]);
+		sending.event = happened(EVENT_SHAKEN, data, 12, now);
+		sending.samples = report.samples;
+		sending.next = 0;
+		sending.waiting = true;
+	}
+}
+
+/* The parts of a wave: u16 start, u32 event, u16 part, u16 parts, then up to 7 samples of 3 x i16. */
+#define PART_HEAD    10
+#define PART_SAMPLES 7
+
+static struct {
+	uint32_t event;
+	uint16_t samples, next;
+	bool waiting;
+} sending;
+
+static void send_wave(void)
+{
+	const int16_t (*wave)[3] = motion_wave();
+	uint16_t parts = (sending.samples + PART_SAMPLES - 1) / PART_SAMPLES;
+	uint8_t packet[PART_HEAD + PART_SAMPLES * 6];
+
+	while (sending.waiting) {
+		uint16_t from = sending.next * PART_SAMPLES;
+		uint16_t count = MIN(PART_SAMPLES, sending.samples - from);
+
+		sys_put_le16(events.boot, &packet[0]);
+		sys_put_le32(sending.event, &packet[2]);
+		sys_put_le16(sending.next, &packet[6]);
+		sys_put_le16(parts, &packet[8]);
+		for (int i = 0; i < count; i++) {
+			for (int k = 0; k < 3; k++) {
+				sys_put_le16((uint16_t)wave[from + i][k], &packet[PART_HEAD + 6 * i + 2 * k]);
+			}
+		}
+		if (!link_send_wave(packet, PART_HEAD + count * 6)) {
+			return;
+		}
+		if (++sending.next == parts) {
+			LOG_INF("Wave of event %u sent, %u parts", sending.event, parts);
+			sending.waiting = false;
+			motion_wave_sent();
+		}
+	}
 }
 
 static void put_values(uint8_t *out, const int16_t *values, int count)
@@ -207,14 +277,20 @@ int main(void)
 			next_air = now + (reading.flags & READING_GAS ? AIR_EVERY_MS : AIR_RETRY_MS);
 		}
 		if (!careful) {
+			look_for_shakes(now);
 			look_around(&reading, open, now);
 			if (link_took_confirmation(confirmation)) {
 				(void)events_confirm(&events, confirmation);
 			}
-			if (link_took_listener() || now >= next_repeat) {
+			if (link_took_listener()) {
+				next_repeat = 0;
+				sending.next = 0; /* the link broke in the middle of a wave */
+			}
+			if (now >= next_repeat) {
 				next_repeat = now + REPEAT_MS;
 				send_waiting(now);
 			}
+			send_wave();
 		}
 		if (careful && now >= next_send) {
 			next_send = now + SEND_EVERY_MS;
