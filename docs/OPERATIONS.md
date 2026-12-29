@@ -661,6 +661,34 @@ Only one phone is paired at a time: a new one takes the place of the old. The ap
 only over a link encrypted with the key agreed at pairing, so a stranger who copies the name and
 address of the sensor is refused.
 
+### Room alerts
+
+The sensor also reports what it feels within a second: a jump of the light, a movement, a change of
+the magnetic field. The server decides what is an alert:
+
+| Alert | When | At most |
+|---|---|---|
+| The light was turned on | the level jumps and stays; clouds and sunrise are too slow | once in 10 minutes |
+| The room sensor was moved | lifted, turned or carried; music and knocks are too short | once in 10 minutes |
+| The drawer was opened | after it was learned on the Room page | once in 10 minutes |
+| Time to air the room | the air is worse than usual, or over 70% humidity for half an hour | once in 3 hours |
+| The room sensor is silent | nothing heard for 10 minutes; ends when it is back | once |
+| The room sensor needs charging | below 20% on battery; ends above 25% or on USB power | once |
+
+They reach the owner's phone like every other alert: only while it is away from the home Wi-Fi.
+Each one can be turned off in **Room > Alerts**. Everything stays in the list of events, for about a
+year. The sensor keeps its last 32 events until the server has confirmed them, so a short break of
+the link loses none; one that arrives more than ten minutes late is listed, without an alert.
+
+For the drawer, stick a small, strong magnet on it, close to the sensor, and teach the page how the
+field feels with the drawer closed and open. The two must differ by at least 40 µT, because things
+moved on the desk change the field too; 100 µT is better. When the sensor itself is moved, the
+drawer is paused until the field is again as it was learned.
+
+After five minutes of silence, the server restarts the reception on the phone by itself.
+
+### History
+
 One row is kept for each minute, and after 30 days one for each quarter of an hour. The sensor
 warms itself, so the page can calibrate it against a thermometer, separately for USB power and
 battery; the humidity is corrected with the temperature. The air value is compared only with the

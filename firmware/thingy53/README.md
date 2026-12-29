@@ -3,9 +3,9 @@
 Firmware in C (Zephyr, nRF Connect SDK 3.4.3) that turns a Nordic Thingy:53 into a sensor node for
 CloudInBuzunar. It measures, and sends the measurements over Bluetooth to one paired phone.
 
-**Stage 1 (this version):** temperature, humidity, pressure and gas resistance (BME688), light
-(BH1749), battery and USB power. Motion, the drawer magnet and sound level come later. The
-microphone is not used yet, and sound will never be stored or sent.
+It measures temperature, humidity, pressure and gas resistance (BME688), light (BH1749), battery and
+USB power, movement (ADXL362) and the magnetic field (BMM150). Earthquakes and the sound level come
+later. The microphone is not used yet, and sound will never be stored or sent.
 
 ## Safety of the link
 
@@ -19,12 +19,12 @@ microphone is not used yet, and sound will never be stored or sent.
 ## The reading
 
 Service `7b0c0001-5e7a-4c5b-9d3e-53a1c1b0e7d1`, characteristic `7b0c0002-…` (read, notify every
-10 s). 33 bytes, little-endian:
+10 s). 45 bytes, little-endian:
 
 | Offset | Type | Value |
 |---|---|---|
-| 0 | u8 | version, 1 |
-| 1 | u8 | flags: 1 USB power, 2 air valid, 4 gas valid, 8 light valid, 16 battery valid |
+| 0 | u8 | version, 2 |
+| 1 | u8 | flags: 1 USB power; valid: 2 air, 4 gas, 8 light, 16 battery, 32 field, 64 position |
 | 2 | u32 | number of the reading since the start |
 | 6 | u32 | seconds since the start |
 | 10 | i16 | temperature, 0.01 °C, as measured (warmer than the room, more so while charging) |
@@ -34,6 +34,24 @@ Service `7b0c0001-5e7a-4c5b-9d3e-53a1c1b0e7d1`, characteristic `7b0c0002-…` (r
 | 22 | 4 × u16 | light: red, green, blue, infrared, raw |
 | 30 | u16 | battery, mV |
 | 32 | u8 | battery, % (estimated from the voltage) |
+| 33 | 3 × i16 | magnetic field, 0.1 µT |
+| 39 | 3 × i16 | acceleration, mg: at rest, how the node lies |
+
+## Events
+
+Characteristic `7b0c0003-…` (notify) sends what happened at once. 24 bytes, little-endian:
+
+| Offset | Type | Value |
+|---|---|---|
+| 0 | u8 | version, 1 |
+| 1 | u8 | kind: 1 moved, 2 light, 3 magnetic field |
+| 2 | u16 | random number of this start |
+| 4 | u32 | number of the event since the start |
+| 8 | u32 | age of the event, tenths of a second |
+| 12 | 12 bytes | light: level before and after (u16); field: before and after (3 × i16 each) |
+
+The last 32 events are kept and sent again every 30 s until they are confirmed on
+`7b0c0004-…` (write): u16 number of the start, u32 number of the last event the server has.
 
 ## Building
 

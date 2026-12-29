@@ -56,8 +56,9 @@ const HUMID: f64 = 70.0;
 const KEEP_FIELD: i64 = 3 * 86400;
 const KEEP_EVENTS: i64 = 400 * 86400;
 const LISTED: i64 = 40;
-/// Tenths of a microtesla: open and closed must differ by this much to be told apart.
-const DRAWER_LEAST: f64 = 150.0;
+/// Tenths of a microtesla: open and closed must differ by this much to be told apart. Something
+/// moved on the desk, like headphones, was measured to change the field by 40 µT.
+const DRAWER_LEAST: f64 = 400.0;
 const DRAWER_SAME: f64 = 60.0;
 const KINDS: [&str; 6] = ["light", "moved", "drawer", "airing", "offline", "battery"];
 
