@@ -1,23 +1,28 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * CloudInBuzunar sensor node for the Nordic Thingy:53, stage 1: air, light and battery.
- * Sends measurements to one paired phone and nothing else. No sound is recorded.
+ * CloudInBuzunar sensor node for the Nordic Thingy:53, stage 3: air, light, battery,
+ * movement and magnetic field. Sends measurements and events to one paired phone, nothing else. No sound is recorded.
  */
 #include "air.h"
 #include "battery.h"
 #include "console.h"
 #include "crash.h"
+#include "detect.h"
+#include "events.h"
 #include "light.h"
 #include "link.h"
+#include "motion.h"
 #include "window.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include <app_version.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/random/random.h>
 #include <zephyr/sys/reboot.h>
 
 LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
@@ -33,10 +38,91 @@ LOG_MODULE_REGISTER(node, LOG_LEVEL_INF);
 /* After too many crashes, everything is tried again from time to time. */
 #define RETRY_AFTER_MS (10 * 60 * 1000)
 #define AIR_RETRY_MS  5000
+/* What the phone did not confirm is sent once more. */
+#define REPEAT_MS     30000
+/* The hand that moved the node also changed the light and the field around it. */
+#define AFTER_MOVE_MS 5000
 
 static const struct gpio_dt_spec button = GPIO_DT_SPEC_GET(DT_ALIAS(sw0), gpios);
 static const struct gpio_dt_spec blue = GPIO_DT_SPEC_GET(DT_ALIAS(led2), gpios);
 static const struct device *const watchdog = DEVICE_DT_GET(DT_ALIAS(watchdog0));
+
+static struct events events;
+static struct lit lit;
+static struct field field;
+
+/* Remembers the event and sends it at once, if the phone listens. */
+static void happened(uint8_t kind, const void *data, uint8_t length, int64_t now)
+{
+	uint8_t packet[EVENT_SIZE];
+	uint32_t number = events_add(&events, kind, data, length, now);
+	const struct event *event = events_after(&events, number - 1);
+
+	LOG_INF("Event %u, kind %u", number, kind);
+	if (event) {
+		event_encode(&events, event, now, packet);
+		(void)link_send_event(packet);
+	}
+}
+
+static void send_waiting(int64_t now)
+{
+	uint8_t packet[EVENT_SIZE];
+	const struct event *event = events_after(&events, 0);
+
+	while (event) {
+		event_encode(&events, event, now, packet);
+		if (!link_send_event(packet)) {
+			return;
+		}
+		event = events_after(&events, event->sequence);
+	}
+}
+
+static void put_values(uint8_t *out, const int16_t *values, int count)
+{
+	for (int i = 0; i < count; i++) {
+		out[2 * i] = (uint16_t)values[i] & 0xff;
+		out[2 * i + 1] = (uint16_t)values[i] >> 8;
+	}
+}
+
+/* Twice a second: what must be noticed at once. */
+static void look_around(struct reading *r, bool pairing, int64_t now)
+{
+	static int64_t calm_from;
+	uint8_t data[EVENT_DATA];
+	uint16_t before;
+	int16_t values[6];
+
+	if (motion_took_move()) {
+		calm_from = now + AFTER_MOVE_MS;
+		happened(EVENT_MOVED, NULL, 0, now);
+	}
+	/* The LED blinks next to the light sensor. */
+	if (pairing) {
+		lit.started = false;
+		r->flags &= ~READING_LIGHT;
+	} else if (light_read(r) == 0) {
+		if (now < calm_from) {
+			lit.started = false;
+		} else if (lit_sample(&lit, r->green, &before)) {
+			values[0] = (int16_t)before;
+			values[1] = (int16_t)r->green;
+			put_values(data, values, 2);
+			happened(EVENT_LIGHT, data, 4, now);
+		}
+	}
+	if (field_read(r) == 0) {
+		if (now < calm_from) {
+			field_forget(&field);
+		} else if (field_sample(&field, r->field, values)) {
+			memcpy(&values[3], r->field, sizeof(r->field));
+			put_values(data, values, 6);
+			happened(EVENT_FIELD, data, 12, now);
+		}
+	}
+}
 
 static int watchdog_start(void)
 {
@@ -65,6 +151,8 @@ static void report(const struct reading *r)
 	LOG_INF("#%u flags=%02x air=%d.%02uC %u.%02u%% %uPa gas=%uohm", r->sequence, r->flags,
 		r->temperature_centi / 100, (unsigned int)(abs(r->temperature_centi) % 100),
 		r->humidity_centi / 100, r->humidity_centi % 100, r->pressure_pa, r->gas_ohm);
+	LOG_INF("#%u field %d %d %d, lies %d %d %d", r->sequence, r->field[0], r->field[1], r->field[2],
+		r->acceleration[0], r->acceleration[1], r->acceleration[2]);
 	LOG_INF("#%u light r=%u g=%u b=%u ir=%u battery=%umV %u%%", r->sequence, r->red, r->green,
 		r->blue, r->infrared, r->battery_mv, r->battery_percent);
 }
@@ -75,6 +163,8 @@ int main(void)
 	struct window window = {0};
 	int64_t next_air = 0;
 	int64_t next_send = 0;
+	int64_t next_repeat = 0;
+	uint8_t confirmation[ACK_SIZE];
 	bool careful, calm = false;
 	int dog;
 
@@ -88,9 +178,12 @@ int main(void)
 	k_msleep(LOOK_FIRST_MS);
 	(void)gpio_pin_configure_dt(&button, GPIO_INPUT);
 	(void)gpio_pin_configure_dt(&blue, GPIO_OUTPUT_INACTIVE);
+	events_start(&events, (uint16_t)sys_rand32_get());
 	if (!careful) {
 		LOG_INF("Starting the air sensor");
 		(void)air_init();
+		LOG_INF("Starting the motion sensors");
+		(void)motion_start();
 		LOG_INF("Starting Bluetooth");
 		(void)link_start();
 		LOG_INF("Started");
@@ -120,6 +213,16 @@ int main(void)
 			/* The first time, the heater of the gas sensor is still cold. */
 			next_air = now + (reading.flags & READING_GAS ? AIR_EVERY_MS : AIR_RETRY_MS);
 		}
+		if (!careful) {
+			look_around(&reading, open, now);
+			if (link_took_confirmation(confirmation)) {
+				(void)events_confirm(&events, confirmation);
+			}
+			if (link_took_listener() || now >= next_repeat) {
+				next_repeat = now + REPEAT_MS;
+				send_waiting(now);
+			}
+		}
 		if (careful && now >= next_send) {
 			next_send = now + SEND_EVERY_MS;
 			LOG_ERR("Careful mode, up for %u s", (uint32_t)(now / 1000));
@@ -130,8 +233,8 @@ int main(void)
 			}
 		} else if (now >= next_send) {
 			next_send = now + SEND_EVERY_MS;
-			(void)light_read(&reading);
 			(void)battery_read(&reading);
+			motion_read(&reading);
 			reading.sequence++;
 			reading.uptime_s = (uint32_t)(now / 1000);
 			link_publish(&reading);

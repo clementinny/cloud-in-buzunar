@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: MIT */
-/* Runs on the computer: cc -I../src test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c */
+/* Runs on the computer: cc -I../src test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c
+ *     ../src/detect.c ../src/events.c */
 #undef NDEBUG
 #include "crash.h"
+#include "detect.h"
+#include "events.h"
 #include "reading.h"
 #include "window.h"
 
@@ -13,7 +16,8 @@
 static void test_reading(void)
 {
 	const struct reading reading = {
-		.flags = READING_USB | READING_AIR | READING_GAS | READING_LIGHT | READING_BATTERY,
+		.flags = READING_USB | READING_AIR | READING_GAS | READING_LIGHT | READING_BATTERY |
+			 READING_FIELD | READING_MOTION,
 		.sequence = 0x01020304,
 		.uptime_s = 86400,
 		.temperature_centi = -525,
@@ -23,11 +27,14 @@ static void test_reading(void)
 		.red = 1, .green = 256, .blue = 65535, .infrared = 7,
 		.battery_mv = 4100,
 		.battery_percent = 93,
+		.field = {-300, 12, 1000},
+		.acceleration = {-5, 2, 998},
 	};
 	const uint8_t expected[READING_SIZE] = {
-		0x01, 0x1f, 0x04, 0x03, 0x02, 0x01, 0x80, 0x51, 0x01, 0x00, 0xf3, 0xfd,
+		0x02, 0x7f, 0x04, 0x03, 0x02, 0x01, 0x80, 0x51, 0x01, 0x00, 0xf3, 0xfd,
 		0xd8, 0x10, 0xcd, 0x8b, 0x01, 0x00, 0x40, 0xe2, 0x01, 0x00, 0x01, 0x00,
-		0x00, 0x01, 0xff, 0xff, 0x07, 0x00, 0x04, 0x10, 0x5d,
+		0x00, 0x01, 0xff, 0xff, 0x07, 0x00, 0x04, 0x10, 0x5d, 0xd4, 0xfe,
+		0x0c, 0x00, 0xe8, 0x03, 0xfb, 0xff, 0x02, 0x00, 0xe6, 0x03,
 	};
 	uint8_t packet[READING_SIZE + 1];
 
@@ -82,11 +89,125 @@ static void test_crash_note(void)
 	assert(n.restarts == 1 && n.reason == CRASH_NONE);
 }
 
+static int moves(struct moved *m, int samples, int x, int y, int z)
+{
+	const int16_t mg[3] = {(int16_t)x, (int16_t)y, (int16_t)z};
+	int count = 0;
+
+	while (samples-- > 0) {
+		count += moved_sample(m, mg);
+	}
+	return count;
+}
+
+static void test_moved(void)
+{
+	struct moved m = {0};
+
+	assert(moves(&m, 200, 0, 0, 1000) == 0);
+	/* A knock on the desk, and another one. */
+	assert(moves(&m, 3, 0, 0, 1600) == 0);
+	assert(moves(&m, 40, 0, 0, 1000) == 0);
+	assert(moves(&m, 3, 400, 0, 900) == 0);
+	assert(moves(&m, 40, 0, 0, 1000) == 0);
+	/* Lifted: shaken for a second. Counts once, also while it is carried. */
+	assert(moves(&m, 25, 300, 200, 1100) == 1);
+	assert(moves(&m, 25 * 10, 300, 200, 1100) == 0);
+	/* Put down in the same way: nothing more once it has settled. */
+	assert(moves(&m, 25 * 30, 0, 0, 1000) <= 1);
+	assert(moves(&m, 25 * 60, 0, 0, 1000) == 0);
+	/* Tilted slowly by about ten degrees and left so. */
+	for (int i = 0; i < 100; i++) {
+		assert(moves(&m, 1, i * 174 / 100, 0, 990) == 0 || i > 50);
+	}
+	m = (struct moved){0};
+	(void)moves(&m, 200, 0, 0, 1000);
+	assert(moves(&m, 25 * 5, 140, 0, 990) == 1);
+}
+
+static void test_lit(void)
+{
+	struct lit l = {0};
+	uint16_t before = 0;
+
+	/* The noise of a dark room. */
+	for (int i = 0; i < 100; i++) {
+		assert(!lit_sample(&l, 4 + i % 8, &before));
+	}
+	/* One odd sample is not a lamp; two are. */
+	assert(!lit_sample(&l, 90, &before));
+	assert(!lit_sample(&l, 6, &before));
+	assert(!lit_sample(&l, 90, &before));
+	assert(lit_sample(&l, 92, &before));
+	assert(before >= 4 && before <= 12);
+	assert(!lit_sample(&l, 91, &before));
+	assert(!lit_sample(&l, 6, &before));
+	assert(lit_sample(&l, 6, &before));
+	assert(before == 92);
+	/* The sun rises: a hundred times brighter, but slowly. */
+	for (int level = 6; level < 3000; level += 1 + level / 100) {
+		assert(!lit_sample(&l, (uint16_t)level, &before));
+	}
+}
+
+static void test_field(void)
+{
+	const int16_t closed[3] = {-200, 100, 450}, open[3] = {-210, 90, 300};
+	struct field f = {0};
+	int16_t now[3], before[3];
+
+	for (int i = 0; i < 50; i++) {
+		now[0] = closed[0] + i % 5;
+		now[1] = closed[1] - i % 7;
+		now[2] = closed[2] + i % 3;
+		assert(!field_sample(&f, now, before));
+	}
+	assert(!field_sample(&f, open, before));
+	assert(!field_sample(&f, open, before));
+	assert(field_sample(&f, open, before));
+	assert(before[2] > 440);
+	assert(!field_sample(&f, open, before));
+	field_forget(&f);
+	assert(!field_sample(&f, closed, before));
+	assert(!field_sample(&f, closed, before));
+}
+
+static void test_events(void)
+{
+	static struct events e;
+	const uint8_t data[4] = {5, 0, 0x2c, 1};
+	const uint8_t expected[EVENT_SIZE] = {1, 2, 0xcd, 0xab, 1, 0, 0, 0, 25, 0, 0, 0, 5, 0, 0x2c, 1};
+	uint8_t packet[EVENT_SIZE];
+
+	events_start(&e, 0xabcd);
+	assert(events_after(&e, 0) == NULL);
+	assert(events_add(&e, EVENT_LIGHT, data, sizeof(data), 1000) == 1);
+	event_encode(&e, events_after(&e, 0), 3500, packet);
+	assert(memcmp(packet, expected, EVENT_SIZE) == 0);
+	assert(events_add(&e, EVENT_MOVED, NULL, 0, 2000) == 2);
+	/* From before a restart, or about events that did not happen yet. */
+	assert(!events_confirm(&e, (const uint8_t[]){0, 0, 1, 0, 0, 0}));
+	assert(!events_confirm(&e, (const uint8_t[]){0xcd, 0xab, 3, 0, 0, 0}));
+	assert(events_after(&e, 0)->sequence == 1);
+	assert(events_confirm(&e, (const uint8_t[]){0xcd, 0xab, 1, 0, 0, 0}));
+	assert(events_after(&e, 0)->sequence == 2 && events_after(&e, 2) == NULL);
+	/* Without a phone for long, the newest are kept. */
+	for (int i = 0; i < 100; i++) {
+		(void)events_add(&e, EVENT_MOVED, NULL, 0, 3000 + i);
+	}
+	assert(events_after(&e, 0)->sequence == 102 - EVENTS_KEPT + 1);
+	assert(events_after(&e, 101)->at_ms == 3099);
+}
+
 int main(void)
 {
 	test_reading();
 	test_window();
 	test_crash_note();
+	test_moved();
+	test_lit();
+	test_field();
+	test_events();
 	puts("ok");
 	return 0;
 }

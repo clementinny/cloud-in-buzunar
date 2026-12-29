@@ -12,8 +12,11 @@ target_sources(app PRIVATE
   src/console.c
   src/crash.c
   src/crash_note.c
+  src/detect.c
+  src/events.c
   src/light.c
   src/link.c
+  src/motion.c
   src/reading.c
   src/window.c
   ${BME68X}/bme68x.c

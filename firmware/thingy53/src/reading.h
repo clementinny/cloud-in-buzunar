@@ -4,8 +4,8 @@
 #include <stdint.h>
 
 /* What the phone receives. Little-endian, documented in README.md; the version changes with it. */
-#define READING_VERSION 1
-#define READING_SIZE    33
+#define READING_VERSION 2
+#define READING_SIZE    45
 
 enum reading_flag {
 	READING_USB = 1 << 0,     /* powered from USB, so it is also charging or full */
@@ -13,6 +13,8 @@ enum reading_flag {
 	READING_GAS = 1 << 2,     /* the heater was stable, so the gas resistance is valid */
 	READING_LIGHT = 1 << 3,
 	READING_BATTERY = 1 << 4,
+	READING_FIELD = 1 << 5,
+	READING_MOTION = 1 << 6,
 };
 
 struct reading {
@@ -26,6 +28,8 @@ struct reading {
 	uint16_t red, green, blue, infrared;
 	uint16_t battery_mv;
 	uint8_t battery_percent;
+	int16_t field[3];           /* magnetic, tenths of a microtesla */
+	int16_t acceleration[3];    /* mg; at rest it shows how the node lies */
 };
 
 void reading_encode(const struct reading *reading, uint8_t out[READING_SIZE]);

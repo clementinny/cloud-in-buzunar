@@ -30,5 +30,11 @@ void reading_encode(const struct reading *r, uint8_t out[READING_SIZE])
 	at = put16(at, r->blue);
 	at = put16(at, r->infrared);
 	at = put16(at, r->battery_mv);
-	*at = r->battery_percent;
+	*at++ = r->battery_percent;
+	for (int i = 0; i < 3; i++) {
+		at = put16(at, (uint16_t)r->field[i]);
+	}
+	for (int i = 0; i < 3; i++) {
+		at = put16(at, (uint16_t)r->acceleration[i]);
+	}
 }

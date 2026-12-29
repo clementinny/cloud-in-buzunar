@@ -40,7 +40,7 @@ jobs:
           cc="$(command -v gcc || command -v cc || true)"
           if [ -z "$cc" ]; then apt-get update -qq && apt-get install -y -qq gcc libc6-dev; cc=gcc; fi
           "$cc" -std=c11 -Wall -Wextra -Werror -fsanitize=undefined,address -I../src \
-            test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c -o /tmp/test_logic
+            test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c ../src/detect.c ../src/events.c -o /tmp/test_logic
           /tmp/test_logic
 
       - name: Get the SDK

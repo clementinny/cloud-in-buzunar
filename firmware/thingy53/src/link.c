@@ -20,6 +20,13 @@ LOG_MODULE_REGISTER(link, LOG_LEVEL_INF);
 #define SERVICE_UUID BT_UUID_128_ENCODE(0x7b0c0001, 0x5e7a, 0x4c5b, 0x9d3e, 0x53a1c1b0e7d1)
 #define READING_UUID BT_UUID_128_ENCODE(0x7b0c0002, 0x5e7a, 0x4c5b, 0x9d3e, 0x53a1c1b0e7d1)
 
+#define EVENT_UUID   BT_UUID_128_ENCODE(0x7b0c0003, 0x5e7a, 0x4c5b, 0x9d3e, 0x53a1c1b0e7d1)
+#define CONFIRM_UUID BT_UUID_128_ENCODE(0x7b0c0004, 0x5e7a, 0x4c5b, 0x9d3e, 0x53a1c1b0e7d1)
+
+/* Positions in the service below. */
+#define READING_ATTR 2
+#define EVENT_ATTR   5
+
 #define SECURE_WITHIN K_SECONDS(15)
 /* Somebody has to read the code and type it. */
 #define PAIR_WITHIN   K_SECONDS(60)
@@ -27,6 +34,10 @@ LOG_MODULE_REGISTER(link, LOG_LEVEL_INF);
 static atomic_t pairing_allowed;
 static atomic_t paired;
 static atomic_t listening;
+static atomic_t listening_events;
+static atomic_t new_listener;
+static atomic_t confirmed;
+static uint8_t confirmation[ACK_SIZE];
 
 static K_MUTEX_DEFINE(latest_lock);
 static uint8_t latest[READING_SIZE];
@@ -51,6 +62,29 @@ static void listening_changed(const struct bt_gatt_attr *attr, uint16_t value)
 	atomic_set(&listening, value == BT_GATT_CCC_NOTIFY);
 }
 
+static void events_changed(const struct bt_gatt_attr *attr, uint16_t value)
+{
+	ARG_UNUSED(attr);
+	atomic_set(&listening_events, value == BT_GATT_CCC_NOTIFY);
+	atomic_set(&new_listener, value == BT_GATT_CCC_NOTIFY);
+}
+
+static ssize_t write_confirmation(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				  const void *buffer, uint16_t length, uint16_t offset, uint8_t flags)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(attr);
+	ARG_UNUSED(flags);
+	if (offset != 0 || length != ACK_SIZE) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+	k_mutex_lock(&latest_lock, K_FOREVER);
+	memcpy(confirmation, buffer, ACK_SIZE);
+	k_mutex_unlock(&latest_lock);
+	atomic_set(&confirmed, 1);
+	return length;
+}
+
 BT_GATT_SERVICE_DEFINE(node_service,
 	BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_128(SERVICE_UUID)),
 	BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(READING_UUID),
@@ -60,6 +94,14 @@ BT_GATT_SERVICE_DEFINE(node_service,
 	BT_GATT_CCC(listening_changed,
 		    BT_GATT_PERM_READ_AUTHEN | BT_GATT_PERM_READ_LESC |
 		    BT_GATT_PERM_WRITE_AUTHEN | BT_GATT_PERM_WRITE_LESC),
+	BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(EVENT_UUID), BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_NONE, NULL, NULL, NULL),
+	BT_GATT_CCC(events_changed,
+		    BT_GATT_PERM_READ_AUTHEN | BT_GATT_PERM_READ_LESC |
+		    BT_GATT_PERM_WRITE_AUTHEN | BT_GATT_PERM_WRITE_LESC),
+	BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(CONFIRM_UUID), BT_GATT_CHRC_WRITE,
+			       BT_GATT_PERM_WRITE_AUTHEN | BT_GATT_PERM_WRITE_LESC,
+			       NULL, write_confirmation, NULL),
 );
 
 static const struct bt_data advert[] = {
@@ -133,6 +175,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	ARG_UNUSED(conn);
 	k_work_cancel_delayable(&stranger);
 	atomic_set(&listening, 0);
+	atomic_set(&listening_events, 0);
 	k_mutex_lock(&phone_lock, K_FOREVER);
 	if (phone) {
 		bt_conn_unref(phone);
@@ -281,28 +324,54 @@ int link_start(void)
 	return 0;
 }
 
+static bool send(int attribute, atomic_t *wanted, const uint8_t *packet, uint16_t length)
+{
+	struct bt_conn *conn = current_phone();
+	int err = -ENOTCONN;
+
+	if (!conn) {
+		return false;
+	}
+	if (atomic_get(wanted) && bt_conn_get_security(conn) >= BT_SECURITY_L4) {
+		err = bt_gatt_notify(conn, &node_service.attrs[attribute], packet, length);
+		if (err) {
+			LOG_WRN("Packet not sent (%d)", err);
+		}
+	}
+	bt_conn_unref(conn);
+	return err == 0;
+}
+
+bool link_send_event(const uint8_t packet[EVENT_SIZE])
+{
+	return send(EVENT_ATTR, &listening_events, packet, EVENT_SIZE);
+}
+
+bool link_took_confirmation(uint8_t message[ACK_SIZE])
+{
+	if (!atomic_cas(&confirmed, 1, 0)) {
+		return false;
+	}
+	k_mutex_lock(&latest_lock, K_FOREVER);
+	memcpy(message, confirmation, ACK_SIZE);
+	k_mutex_unlock(&latest_lock);
+	return true;
+}
+
+bool link_took_listener(void)
+{
+	return atomic_cas(&new_listener, 1, 0);
+}
+
 void link_publish(const struct reading *reading)
 {
 	uint8_t packet[READING_SIZE];
-	struct bt_conn *conn;
 
 	reading_encode(reading, packet);
 	k_mutex_lock(&latest_lock, K_FOREVER);
 	memcpy(latest, packet, sizeof(latest));
 	k_mutex_unlock(&latest_lock);
-
-	conn = current_phone();
-	if (!conn) {
-		return;
-	}
-	if (atomic_get(&listening) && bt_conn_get_security(conn) >= BT_SECURITY_L4) {
-		int err = bt_gatt_notify(conn, &node_service.attrs[2], packet, sizeof(packet));
-
-		if (err) {
-			LOG_WRN("Reading not sent (%d)", err);
-		}
-	}
-	bt_conn_unref(conn);
+	(void)send(READING_ATTR, &listening, packet, sizeof(packet));
 }
 
 void link_allow_pairing(bool allowed)
