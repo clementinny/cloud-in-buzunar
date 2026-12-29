@@ -109,6 +109,26 @@ class QuakeTests(unittest.TestCase):
         self.wait(lambda: not self.request("GET", "/api/system/earthquakes", headers=self.cookie("test-admin"))[1]["earthquakes"])
         self.assertEqual(len(self.alerts()), 2)
 
+    def test_what_was_felt_at_home_is_confirmed(self):
+        # Felt a minute after it began; also weaker than the limit of the distant news.
+        with sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3", timeout=10) as db:
+            db.execute("DELETE FROM system_alert_events")
+            db.execute("INSERT INTO room_quakes (at_ms) VALUES (?)", (int((time.time() - 9 * 60) * 1000),))
+        Catalogue.status, Catalogue.features = 200, [quake("felt", 5.1, 10, region="ROMANIA"), quake("felt-less", 3.2, 10.5)]
+        for _ in range(60):
+            with sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3", timeout=10) as db:
+                alerts = db.execute("SELECT alert_key, title FROM system_alert_events").fetchall()
+                state, emsc = db.execute("SELECT state, emsc_json FROM room_quakes").fetchone()
+            if state == "confirmed":
+                break
+            time.sleep(.2)
+        self.assertEqual((state, json.loads(emsc)["id"]), ("confirmed", "felt"))
+        time.sleep(1.5)
+        with sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3", timeout=10) as db:
+            alerts = db.execute("SELECT alert_key, title FROM system_alert_events").fetchall()
+        # Announced once, by the home and not a second time as distant news.
+        self.assertEqual(alerts, [("room:earthquake:confirmed", "Earthquake confirmed: M 5.1, Romania")])
+
     def test_only_administrators_see_the_list(self):
         self.assertEqual(self.request("GET", "/api/system/earthquakes")[0], 401)
         self.assertEqual(self.request("GET", "/api/system/earthquakes", headers=self.cookie("test-member"))[0], 403)

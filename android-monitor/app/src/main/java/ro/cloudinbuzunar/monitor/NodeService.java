@@ -36,11 +36,14 @@ public final class NodeService extends Service implements NodeLink.Listener {
     private static final long SEND_SECONDS = 10;
     /** The characteristic of the readings that come every ten seconds. */
     private static final int READING = 2;
+    /** Hundreds of small parts, sent together in the next round. */
+    private static final int NODE_WAVE = 5;
 
     private final ScheduledExecutorService sender = Executors.newSingleThreadScheduledExecutor();
     private final NodeOutbox outbox = new NodeOutbox();
     private volatile Integer rssi;
     private NodeLink link;
+    private ShakeWatch shakes;
     private PowerManager.WakeLock wakeLock;
     private String token;
     private int failures;
@@ -66,6 +69,8 @@ public final class NodeService extends Service implements NodeLink.Listener {
             wakeLock.acquire();
             link = new NodeLink(this, this);
             link.start();
+            shakes = new ShakeWatch(this, this::keep);
+            shakes.start();
             sender.scheduleWithFixedDelay(this::send, 2, SEND_SECONDS, TimeUnit.SECONDS);
         }
 
@@ -81,6 +86,7 @@ public final class NodeService extends Service implements NodeLink.Listener {
     public void onDestroy() {
         if (link != null) {
             link.stop();
+            shakes.stop();
         }
 
         sender.shutdownNow();
@@ -94,10 +100,14 @@ public final class NodeService extends Service implements NodeLink.Listener {
 
     @Override
     public void received(int kind, byte[] data) {
-        outbox.add(new NodeOutbox.Packet(kind, System.currentTimeMillis(), data));
+        keep(kind, System.currentTimeMillis(), data);
+    }
+
+    private void keep(int kind, long at, byte[] data) {
+        outbox.add(new NodeOutbox.Packet(kind, at, data));
 
         // Readings can wait for the next round; something that happened cannot.
-        if (kind != READING) {
+        if (kind != READING && kind != NODE_WAVE) {
             try {
                 sender.execute(this::send);
             } catch (RejectedExecutionException stopping) {

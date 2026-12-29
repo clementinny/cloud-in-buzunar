@@ -7,6 +7,8 @@
 //!   `POST /api/room/drawer`             `{"learn": "closed"|"open", "name"?: "Headphones"}` or
 //!                                       `{"forget": true}`: an object with a magnet, or a drawer, to guard
 //!
+//!   `GET  /api/room/wave?id=<shake>`    the recorded wave of a vibration
+//!
 //! The node reports only what it felt: a jump of the light, of the magnetic field, a movement. What
 //! that means and whether it is worth an alert is decided here, so it can change without writing
 //! new firmware. The phone of the owner keeps quiet about all of it on the home Wi-Fi.
@@ -30,10 +32,16 @@ const PATH: &str = "/api/room";
 const CALIBRATION: &str = "/api/room/calibration";
 const ALERTS: &str = "/api/room/alerts";
 const DRAWER: &str = "/api/room/drawer";
+const WAVE: &str = "/api/room/wave";
 /// Characteristics `7b0c0002-…`, `7b0c0003-…` and `7b0c0004-…` of the node.
 const READING: u64 = 2;
 const EVENT: u64 = 3;
 const CONFIRM: u64 = 4;
+const NODE_WAVE: u64 = 5;
+/// The phone's own accelerometer: a vibration began, ended, and its wave.
+const PHONE_BEGAN: u64 = 104;
+const PHONE_ENDED: u64 = 105;
+const PHONE_WAVE: u64 = 106;
 const MAX_ITEMS: usize = 500;
 /// The phone keeps what it could not send, but not for ever.
 const OLDEST: i64 = 8 * 86400;
@@ -61,7 +69,22 @@ const LISTED: i64 = 40;
 /// moved on the desk, like headphones, was measured to change the field by 40 µT.
 const DRAWER_LEAST: f64 = 400.0;
 const DRAWER_SAME: f64 = 60.0;
-const KINDS: [&str; 6] = ["light", "moved", "drawer", "airing", "offline", "battery"];
+const KINDS: [&str; 7] = ["light", "moved", "drawer", "airing", "offline", "battery", "earthquake"];
+const WAVE_HZ: usize = 50;
+/// 45 seconds of three numbers of two bytes.
+const WAVE_BYTES: usize = 45 * WAVE_HZ * 6;
+/// Two vibrations belong together when they overlap, give or take this much.
+const TOGETHER_MS: i64 = 3_000;
+/// A vibration that has not ended yet; the devices record at most this long.
+const ONGOING_MS: i64 = 45_000;
+/// Everything felt by both within this time is one earthquake.
+const ONE_QUAKE_MS: i64 = 180_000;
+/// The slowest waves need about four minutes for 800 km.
+const TRAVEL_MS: i64 = 240_000;
+/// After this long, the catalogue would already list it.
+const UNLISTED_AFTER_MS: i64 = 30 * 60_000;
+const KEEP_SHAKES_MS: i64 = 90 * 86400 * 1000;
+const KEEP_WAVES: i64 = 40;
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS room_minutes (
@@ -95,6 +118,35 @@ CREATE TABLE IF NOT EXISTS room_events (
     UNIQUE (boot, sequence)
 );
 CREATE INDEX IF NOT EXISTS room_events_time ON room_events (at);
+CREATE TABLE IF NOT EXISTS room_quakes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at_ms INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    emsc_json TEXT
+);
+CREATE TABLE IF NOT EXISTS room_shakes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    boot INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    at_ms INTEGER NOT NULL,
+    level REAL NOT NULL,
+    duration_ms INTEGER,
+    horizontal REAL,
+    vertical REAL,
+    wave_sequence INTEGER,
+    wave BLOB,
+    quake_id INTEGER REFERENCES room_quakes(id) ON DELETE SET NULL,
+    UNIQUE (source, boot, sequence)
+);
+CREATE INDEX IF NOT EXISTS room_shakes_time ON room_shakes (at_ms);
+CREATE TABLE IF NOT EXISTS room_wave_parts (
+    boot INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (boot, sequence, part)
+);
 CREATE TABLE IF NOT EXISTS room_field (at INTEGER PRIMARY KEY, low_json TEXT NOT NULL, high_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS room_settings (name TEXT PRIMARY KEY, value_json TEXT NOT NULL);";
 
@@ -117,7 +169,7 @@ struct Reading {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 || text.len() > 1024 || !text.is_ascii() {
+    if text.len() % 2 != 0 || text.len() > 2 * WAVE_BYTES || !text.is_ascii() {
         return None;
     }
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok()).collect()
@@ -162,6 +214,9 @@ enum Felt {
     Moved,
     Light { before: u16, after: u16 },
     Field { before: Vector, after: Vector },
+    /// A lasting vibration; the levels are in mg.
+    Shaking { level: f64 },
+    Shaken { horizontal: f64, vertical: f64, duration_ms: i64, began: u32 },
     /// From a newer firmware: kept, but not understood.
     Other(u8),
 }
@@ -181,6 +236,13 @@ fn decode_event(b: &[u8]) -> Option<Event> {
             1 => Felt::Moved,
             2 => Felt::Light { before: u16_at(12), after: u16_at(14) },
             3 => Felt::Field { before: vector(12), after: vector(18) },
+            4 => Felt::Shaking { level: f64::from(u16_at(12)) / 10.0 },
+            5 => Felt::Shaken {
+                horizontal: f64::from(u16_at(12)) / 10.0,
+                vertical: f64::from(u16_at(14)) / 10.0,
+                duration_ms: i64::from(u16_at(16)) * 100,
+                began: u32_at(18),
+            },
             other => Felt::Other(other),
         },
     })
@@ -253,6 +315,10 @@ fn wanted(db: &Connection) -> rusqlite::Result<Map<String, Value>> {
 
 /// Writes an alert, unless this kind is turned off or the same one came shortly before.
 fn alert(db: &Connection, kind: &str, severity: &str, title: &str, message: &str, pause: i64) -> rusqlite::Result<bool> {
+    announce(db, kind, &format!("room:{kind}"), severity, title, message, pause)
+}
+
+fn announce(db: &Connection, kind: &str, key: &str, severity: &str, title: &str, message: &str, pause: i64) -> rusqlite::Result<bool> {
     let now = Utc::now();
     let enabled = db.query_row("SELECT enabled FROM system_alert_settings WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or(false);
     if !enabled || wanted(db)?[kind] != true {
@@ -262,7 +328,7 @@ fn alert(db: &Connection, kind: &str, severity: &str, title: &str, message: &str
         "INSERT INTO system_alert_events (alert_key, category, severity, title, message, event_type, created_at)
          SELECT ?1, 'room', ?2, ?3, ?4, 'triggered', ?5
          WHERE NOT EXISTS (SELECT 1 FROM system_alert_events WHERE alert_key = ?1 AND created_at > ?6)",
-        params![format!("room:{kind}"), severity, title, message, isoformat(now), isoformat(now - chrono::Duration::minutes(pause))],
+        params![key, severity, title, message, isoformat(now), isoformat(now - chrono::Duration::minutes(pause))],
     )?;
     Ok(written > 0)
 }
@@ -328,12 +394,204 @@ fn drawer(db: &Connection, at: i64, now: i64, field: Vector) -> rusqlite::Result
     Ok(())
 }
 
-fn felt(db: &Connection, event: &Event, at: i64, now: i64) -> rusqlite::Result<()> {
+// ---------------------------------------------------------------- earthquakes
+
+/// A vibration began at one of the two devices. If the other one feels it too, it may be an
+/// earthquake: they stand in different rooms, on different furniture.
+fn shaking(db: &Connection, source: &str, boot: i64, sequence: i64, at_ms: i64, level: f64) -> rusqlite::Result<()> {
+    let added = db.execute(
+        "INSERT OR IGNORE INTO room_shakes (source, boot, sequence, at_ms, level) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![source, boot, sequence, at_ms, level],
+    )?;
+    if added == 0 {
+        return Ok(()); // sent again
+    }
+    let id = db.last_insert_rowid();
+    let other: Option<(i64, i64, Option<i64>)> = db
+        .query_row(
+            "SELECT id, at_ms, quake_id FROM room_shakes
+             WHERE source <> ?1 AND at_ms <= ?2 + ?3 + coalesce((SELECT duration_ms FROM room_shakes WHERE id = ?5), 10000)
+               AND at_ms + coalesce(duration_ms, ?4) + ?3 >= ?2
+             ORDER BY abs(at_ms - ?2) LIMIT 1",
+            params![source, at_ms, TOGETHER_MS, ONGOING_MS, id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((other, other_at, quake)) = other else { return Ok(()) };
+    let began = at_ms.min(other_at);
+    let known: Option<i64> = match quake {
+        Some(quake) => Some(quake),
+        None => db
+            .query_row("SELECT id FROM room_quakes WHERE abs(at_ms - ?1) <= ?2 ORDER BY id DESC LIMIT 1", [began, ONE_QUAKE_MS], |r| r.get(0))
+            .optional()?,
+    };
+    let quake = match known {
+        Some(quake) => quake,
+        None => {
+            db.execute("INSERT INTO room_quakes (at_ms) VALUES (?1)", [began])?;
+            let quake = db.last_insert_rowid();
+            if Utc::now().timestamp() - began / 1000 <= NEWS {
+                let message = format!(
+                    "At {}, the sensor in the room and the phone shook at the same time. If it was an earthquake, EMSC lists it within minutes.",
+                    clock(began / 1000)
+                );
+                alert(db, "earthquake", "critical", "Possible earthquake", &message, PAUSE_MINUTES)?;
+            }
+            quake
+        }
+    };
+    db.execute("UPDATE room_shakes SET quake_id = ?1 WHERE id IN (?2, ?3)", [quake, id, other])?;
+    Ok(())
+}
+
+/// One part of the node's wave. When all are here, they are put together with their vibration.
+fn wave_part(db: &Connection, bytes: &[u8]) -> rusqlite::Result<()> {
+    let u16_at = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+    if bytes.len() < 16 || bytes.len() > 52 || (bytes.len() - 10) % 6 != 0 {
+        return Ok(());
+    }
+    let (boot, part, parts) = (u16_at(0), u16_at(6), u16_at(8));
+    let sequence = u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
+    if part >= parts || usize::from(parts) > WAVE_BYTES / 42 + 1 {
+        return Ok(());
+    }
+    db.prepare_cached("INSERT OR REPLACE INTO room_wave_parts (boot, sequence, part, data) VALUES (?1, ?2, ?3, ?4)")?
+        .execute(params![boot, sequence, part, &bytes[10..]])?;
+    let here: i64 = db.prepare_cached("SELECT count(*) FROM room_wave_parts WHERE boot = ?1 AND sequence = ?2")?.query_row(params![boot, sequence], |r| r.get(0))?;
+    if here < i64::from(parts) {
+        return Ok(());
+    }
+    let wave: Vec<u8> = db
+        .prepare("SELECT data FROM room_wave_parts WHERE boot = ?1 AND sequence = ?2 ORDER BY part")?
+        .query_map(params![boot, sequence], |r| r.get::<_, Vec<u8>>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .concat();
+    let used = db.execute(
+        "UPDATE room_shakes SET wave = ?1 WHERE source = 'node' AND boot = ?2 AND wave_sequence = ?3",
+        params![wave, boot, sequence],
+    )?;
+    // Without its vibration, which is on the way, the parts wait; old ones are cleaned up.
+    if used > 0 {
+        db.execute("DELETE FROM room_wave_parts WHERE boot = ?1 AND sequence = ?2", params![boot, sequence])?;
+    }
+    Ok(())
+}
+
+/// What the phone's own accelerometer felt; `at` is when the vibration began.
+fn phone_felt(db: &Connection, kind: u64, at: i64, bytes: &[u8]) -> rusqlite::Result<bool> {
+    let tenths = |i: usize| f64::from(u16::from_le_bytes([bytes[i], bytes[i + 1]])) / 10.0;
+    match (kind, bytes.len()) {
+        (PHONE_BEGAN, 2) => shaking(db, "phone", 0, at, at, tenths(0))?,
+        (PHONE_ENDED, 6) => {
+            db.execute(
+                "UPDATE room_shakes SET horizontal = ?1, vertical = ?2, duration_ms = ?3 WHERE source = 'phone' AND sequence = ?4",
+                params![tenths(0), tenths(2), (tenths(4) * 1000.0) as i64, at],
+            )?;
+        }
+        (PHONE_WAVE, length) if length > 0 && length <= WAVE_BYTES && length % 6 == 0 => {
+            db.execute("UPDATE room_shakes SET wave = ?1 WHERE source = 'phone' AND sequence = ?2", params![bytes, at])?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// An earthquake of the public catalogue: when it began there, its size and place.
+pub(crate) struct Listed {
+    pub id: String,
+    pub at: DateTime<Utc>,
+    pub magnitude: f64,
+    pub region: String,
+}
+
+/// Compares what was felt with the catalogue. Returns all the earthquakes announced here, so that
+/// they are not announced once more as distant news.
+pub(crate) fn confirm(db: &Connection, listed: &[Listed], now: i64) -> rusqlite::Result<Vec<String>> {
+    let waiting: Vec<(i64, i64)> = db
+        .prepare("SELECT id, at_ms FROM room_quakes WHERE state <> 'confirmed' AND at_ms > ?1")?
+        .query_map([now - 6 * 3_600_000], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut announced: Vec<String> = db
+        .prepare("SELECT emsc_json FROM room_quakes WHERE state = 'confirmed' AND at_ms > ?1")?
+        .query_map([now - 6 * 3_600_000], |r| r.get::<_, String>(0))?
+        .filter_map(|text| Some(serde_json::from_str::<Value>(&text.ok()?).ok()?["id"].as_str()?.to_owned()))
+        .collect();
+    for (id, felt) in waiting {
+        let source = listed
+            .iter()
+            .filter(|quake| (-5_000..=TRAVEL_MS).contains(&(felt - quake.at.timestamp_millis())))
+            .max_by(|a, b| a.magnitude.total_cmp(&b.magnitude));
+        let Some(quake) = source else {
+            if now - felt > UNLISTED_AFTER_MS {
+                db.execute("UPDATE room_quakes SET state = 'unlisted' WHERE id = ?1", [id])?;
+            }
+            continue;
+        };
+        let details = json!({"id": quake.id, "magnitude": quake.magnitude, "region": quake.region, "at": quake.at.timestamp()});
+        db.execute("UPDATE room_quakes SET state = 'confirmed', emsc_json = ?1 WHERE id = ?2", params![details.to_string(), id])?;
+        if now - felt <= 3_600_000 {
+            let message = format!("EMSC lists it at {}. It was felt here at {}. The first numbers can still change.", clock(quake.at.timestamp()), clock(felt / 1000));
+            let title = format!("Earthquake confirmed: M {:.1}, {}", quake.magnitude, quake.region);
+            announce(db, "earthquake", "room:earthquake:confirmed", "critical", &title, &message, PAUSE_MINUTES)?;
+        }
+        announced.push(quake.id.clone());
+    }
+    Ok(announced)
+}
+
+fn numbers(wave: &[u8]) -> Value {
+    json!([0, 2, 4].map(|axis| wave.chunks_exact(6).map(|s| i16::from_le_bytes([s[axis], s[axis + 1]])).collect::<Vec<_>>()))
+}
+
+fn wave(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
+    db.query_row("SELECT source, at_ms, wave FROM room_shakes WHERE id = ?1 AND wave IS NOT NULL", [id], |r| {
+        Ok(json!({"source": r.get::<_, String>(0)?, "at_ms": r.get::<_, i64>(1)?, "rate": WAVE_HZ, "before": 5 * WAVE_HZ, "tenths_mg": numbers(&r.get::<_, Vec<u8>>(2)?)}))
+    })
+    .optional()
+}
+
+fn shakes(db: &Connection) -> rusqlite::Result<(Value, Value)> {
+    let felt = db
+        .prepare_cached(
+            "SELECT id, source, at_ms, duration_ms, horizontal, vertical, wave IS NOT NULL, quake_id FROM room_shakes
+             WHERE quake_id IS NOT NULL OR id IN (SELECT id FROM room_shakes ORDER BY at_ms DESC LIMIT 12) ORDER BY at_ms DESC LIMIT 60",
+        )?
+        .query_map([], |r| {
+            Ok(json!({"id": r.get::<_, i64>(0)?, "source": r.get::<_, String>(1)?, "at_ms": r.get::<_, i64>(2)?, "duration_ms": r.get::<_, Option<i64>>(3)?,
+                      "horizontal": r.get::<_, Option<f64>>(4)?, "vertical": r.get::<_, Option<f64>>(5)?, "wave": r.get::<_, bool>(6)?, "quake": r.get::<_, Option<i64>>(7)?}))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let quakes = db
+        .prepare_cached("SELECT id, at_ms, state, emsc_json FROM room_quakes ORDER BY at_ms DESC LIMIT 20")?
+        .query_map([], |r| {
+            let emsc: Option<String> = r.get(3)?;
+            Ok(json!({"id": r.get::<_, i64>(0)?, "at_ms": r.get::<_, i64>(1)?, "state": r.get::<_, String>(2)?,
+                      "emsc": emsc.and_then(|text| serde_json::from_str::<Value>(&text).ok())}))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok((json!(felt), json!(quakes)))
+}
+
+fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Result<()> {
+    let at = at_ms / 1000;
+    match &event.felt {
+        Felt::Shaking { level } => return shaking(db, "node", i64::from(event.boot), i64::from(event.sequence), at_ms, *level),
+        Felt::Shaken { horizontal, vertical, duration_ms, began } => {
+            db.execute(
+                "UPDATE room_shakes SET horizontal = ?1, vertical = ?2, duration_ms = ?3, wave_sequence = ?4
+                 WHERE source = 'node' AND boot = ?5 AND sequence = ?6",
+                params![horizontal, vertical, duration_ms, event.sequence, event.boot, began],
+            )?;
+            return Ok(());
+        }
+        _ => {}
+    }
     let (kind, data) = match &event.felt {
         Felt::Moved => ("moved", json!({})),
         Felt::Light { before, after } => (if after > before { "light_on" } else { "light_off" }, json!({"before": before, "after": after})),
         Felt::Field { before, after } => ("field", json!({"before": before, "after": after})),
         Felt::Other(kind) => ("other", json!({"kind": kind})),
+        Felt::Shaking { .. } | Felt::Shaken { .. } => return Ok(()),
     };
     if !note(db, Some((event.boot, event.sequence)), at, kind, &data)? {
         return Ok(()); // sent again, because the confirmation was lost
@@ -397,10 +655,21 @@ pub(crate) fn receive(db: &Connection, body: &Value) -> rusqlite::Result<Option<
         }
         if kind == EVENT {
             if let Some(event) = unhex(data).and_then(|bytes| decode_event(&bytes)) {
-                felt(db, &event, (at - event.age) / 1000, now)?;
+                felt(db, &event, at - event.age, now)?;
                 saved += 1;
                 // The node sends its events in order, so the last one stands for all.
                 confirmed = Some((event.boot, event.sequence));
+            }
+            continue;
+        }
+        if kind == NODE_WAVE || (PHONE_BEGAN..=PHONE_WAVE).contains(&kind) {
+            if let Some(bytes) = unhex(data) {
+                if kind == NODE_WAVE {
+                    wave_part(db, &bytes)?;
+                    saved += 1;
+                } else if phone_felt(db, kind, at, &bytes)? {
+                    saved += 1;
+                }
             }
             continue;
         }
@@ -522,6 +791,18 @@ fn thin(db: &mut Connection, now: i64) -> rusqlite::Result<usize> {
     let gone = tx.execute("DELETE FROM room_minutes WHERE at < ?1 AND at % ?2 <> 0", [before, QUARTER])?;
     tx.execute("DELETE FROM room_field WHERE at < ?1", [now - KEEP_FIELD])?;
     tx.execute("DELETE FROM room_events WHERE at < ?1", [now - KEEP_EVENTS])?;
+    // What only one device felt is kept for a while; its wave, only if it is among the last.
+    tx.execute("DELETE FROM room_shakes WHERE quake_id IS NULL AND at_ms < ?1", [now * 1000 - KEEP_SHAKES_MS])?;
+    tx.execute(
+        "UPDATE room_shakes SET wave = NULL WHERE quake_id IS NULL AND wave IS NOT NULL
+         AND id NOT IN (SELECT id FROM room_shakes WHERE wave IS NOT NULL ORDER BY at_ms DESC LIMIT ?1)",
+        [KEEP_WAVES],
+    )?;
+    tx.execute(
+        "DELETE FROM room_wave_parts WHERE NOT EXISTS (SELECT 1 FROM room_shakes s WHERE s.source = 'node' AND s.boot = room_wave_parts.boot
+         AND s.wave_sequence = room_wave_parts.sequence AND s.wave IS NULL AND s.at_ms > ?1)",
+        [(now - 86400) * 1000],
+    )?;
     tx.commit()?;
     Ok(gone)
 }
@@ -612,6 +893,7 @@ fn show(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Value> {
             Ok(json!({"at": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)?, "data": serde_json::from_str::<Value>(&data).unwrap_or(Value::Null)}))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let (shakes, quakes) = shakes(db)?;
     let learned = setting(db, "drawer")?;
     let drawer = json!({"closed": !learned["closed"].is_null(), "open": !learned["open"].is_null(), "state": setting(db, "drawer_state")?, "name": learned["name"],
                         "lost": setting(db, "drawer_lost")? == true});
@@ -620,7 +902,7 @@ fn show(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Value> {
         "now": now, "step": step, "first": first, "points": points, "last": last, "rssi": rssi, "contact_at": contact,
         "online": last["at"].as_i64().is_some_and(|at| now - at <= SILENT), "air": air(db, now)?,
         "calibrated": {"usb": on_usb.is_some(), "battery": on_battery.is_some()},
-        "events": events, "alerts": wanted(db)?, "drawer": drawer,
+        "events": events, "alerts": wanted(db)?, "drawer": drawer, "shakes": shakes, "quakes": quakes,
     }))
 }
 
@@ -712,7 +994,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         return Ok(error(StatusCode::UNAUTHORIZED, "Monitor device authentication required"));
     }
     let writes = match (req.method(), req.uri().path()) {
-        (&Method::GET, PATH) => false,
+        (&Method::GET, PATH | WAVE) => false,
         (&Method::POST, CALIBRATION | ALERTS | DRAWER) => true,
         _ => return Err(req),
     };
@@ -725,6 +1007,7 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
         let number = |name| query_param(req.uri().query(), name).flatten().and_then(|text| text.parse::<i64>().ok());
         number("from").zip(number("to")).filter(|(from, to)| *from > 0 && from < to && to - from <= LONGEST)
     };
+    let shake = query_param(req.uri().query(), "id").flatten().and_then(|text| text.parse::<i64>().ok());
     let mut body = Map::new();
     if writes {
         let Ok((parts, bytes)) = crate::auth::buffer(req).await else {
@@ -746,6 +1029,10 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
                 tx.commit().inspect_err(log).ok()?;
                 response
             }
+            _ if path == WAVE => match shake.map(|id| wave(&db, id)).transpose().inspect_err(log).ok()?.flatten() {
+                Some(found) => Json(found).into_response(),
+                None => error(StatusCode::NOT_FOUND, "There is no recording of this vibration."),
+            },
             (_, Some((from, to))) => Json(show(&db, from, to).inspect_err(log).ok()?).into_response(),
             (_, None) => error(StatusCode::BAD_REQUEST, "Invalid interval"),
         })
@@ -869,6 +1156,105 @@ mod tests {
         assert_eq!(setting(&db, "drawer_lost").unwrap(), false);
         let kinds: Vec<String> = db.prepare("SELECT kind FROM room_events WHERE boot IS NULL ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
         assert_eq!(kinds, ["drawer_closed", "drawer_open", "drawer_closed"]);
+    }
+
+    fn words(values: &[u16]) -> String {
+        values.iter().map(|v| v.to_le_bytes()).map(|b| format!("{:02x}{:02x}", b[0], b[1])).collect()
+    }
+
+    fn phone(db: &Connection, kind: u64, at: i64, data: &str) -> Value {
+        receive(db, &json!({"items": [{"c": kind, "at": at, "d": data}]})).unwrap().unwrap()
+    }
+
+    #[test]
+    fn only_a_vibration_felt_by_both_is_a_possible_earthquake() {
+        let db = database();
+        let now = Utc::now().timestamp_millis();
+        // The desk alone, then the shelf of the phone alone, ten seconds after the desk was still again.
+        let at = |sequence: u8, age: i64| format!("0104cdab{sequence:02x}000000{}{}", words(&[(age / 100) as u16, 0]), words(&[43, 0, 0, 0, 0, 0]));
+        let still = |sequence: u8, began: u8| format!("0105cdab{sequence:02x}00000000000000{}", words(&[210, 40, 50, u16::from(began), 0, 0]));
+        send(&db, &[at(1, 40_000), still(2, 1)]);
+        phone(&db, PHONE_BEGAN, now - 25_000, &words(&[20]));
+        phone(&db, PHONE_ENDED, now - 25_000, &words(&[95, 12, 40]));
+        assert!(alerts(&db).is_empty());
+        let row: (f64, f64, i64) = db
+            .query_row("SELECT horizontal, vertical, duration_ms FROM room_shakes WHERE source = 'node'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        assert_eq!(row, (21.0, 4.0, 5000));
+
+        // Both: the phone feels the first waves, the node only the strong ones, eight seconds later.
+        phone(&db, PHONE_BEGAN, now - 12_000, &words(&[20]));
+        assert!(alerts(&db).is_empty());
+        send(&db, &[at(3, 4_000)]);
+        assert_eq!(alerts(&db), ["room:earthquake"]);
+        // Sent again, and a second strong part of the same earthquake.
+        send(&db, &[at(3, 4_000), at(4, 1_000)]);
+        assert_eq!(alerts(&db), ["room:earthquake"]);
+        let quakes: Vec<(i64, String)> =
+            db.prepare("SELECT at_ms, state FROM room_quakes").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(quakes, [(now - 12_000, "waiting".to_owned())]);
+        assert_eq!(db.query_row("SELECT count(*) FROM room_shakes WHERE quake_id IS NOT NULL", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+    }
+
+    #[test]
+    fn the_catalogue_confirms_it_later() {
+        let db = database();
+        let felt = Utc::now().timestamp_millis() - 60_000;
+        db.execute("INSERT INTO room_quakes (at_ms) VALUES (?1)", [felt]).unwrap();
+        let quake = |id: &str, before: i64, magnitude: f64| Listed {
+            id: id.into(),
+            at: DateTime::from_timestamp_millis(felt - before).unwrap(),
+            magnitude,
+            region: "Romania".into(),
+        };
+        // Too long before, and one that came after it was felt.
+        let now = felt + 60_000;
+        assert!(confirm(&db, &[quake("old", 600_000, 6.0), quake("later", -30_000, 5.0)], now).unwrap().is_empty());
+        assert!(alerts(&db).is_empty());
+        let state = || db.query_row("SELECT state FROM room_quakes", [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(state(), "waiting");
+        assert!(confirm(&db, &[], felt + UNLISTED_AFTER_MS + 1).unwrap().is_empty());
+        assert_eq!(state(), "unlisted");
+        // It can still appear in the catalogue later.
+        let listed = [quake("small", 40_000, 3.1), quake("right", 45_000, 5.2)];
+        assert_eq!(confirm(&db, &listed, now).unwrap(), ["right"]);
+        assert_eq!((state().as_str(), alerts(&db)), ("confirmed", vec!["room:earthquake:confirmed".to_owned()]));
+        assert_eq!(confirm(&db, &listed, now).unwrap(), ["right"], "remembered at the next check");
+        assert_eq!(alerts(&db).len(), 1, "announced only once");
+        let title: String = db.query_row("SELECT title FROM system_alert_events", [], |r| r.get(0)).unwrap();
+        assert_eq!(title, "Earthquake confirmed: M 5.2, Romania");
+    }
+
+    #[test]
+    fn a_wave_is_put_together_from_its_parts() {
+        let db = database();
+        let now = Utc::now().timestamp_millis();
+        let begin = format!("0104cdab0100000000000000{}", words(&[43, 0, 0, 0, 0, 0]));
+        let end = format!("0105cdab0200000000000000{}", words(&[210, 40, 50, 1, 0, 9]));
+        send(&db, &[begin, end]);
+        let part = |part: u16, samples: std::ops::Range<u16>| {
+            let values: Vec<u16> = samples.flat_map(|n| [n, 65535, 10_000]).collect();
+            format!("cdab02000000{}{}", words(&[part, 2]), words(&values))
+        };
+        // Out of order and one of them twice.
+        for data in [part(1, 7..9), part(1, 7..9)] {
+            phone(&db, NODE_WAVE, now, &data);
+        }
+        let id: i64 = db.query_row("SELECT id FROM room_shakes", [], |r| r.get(0)).unwrap();
+        assert!(wave(&db, id).unwrap().is_none());
+        phone(&db, NODE_WAVE, now, &part(0, 0..7));
+        let found = wave(&db, id).unwrap().unwrap();
+        assert_eq!(found["tenths_mg"], json!([[0, 1, 2, 3, 4, 5, 6, 7, 8], [-1, -1, -1, -1, -1, -1, -1, -1, -1], vec![10_000; 9]]));
+        assert_eq!(db.query_row("SELECT count(*) FROM room_wave_parts", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        for bad in [String::new(), "cdab".into(), part(2, 0..1), part(0, 0..8)] {
+            phone(&db, NODE_WAVE, now, &bad);
+        }
+        assert_eq!(db.query_row("SELECT count(*) FROM room_wave_parts", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        // The wave of the phone comes in one piece.
+        phone(&db, PHONE_BEGAN, now - 90_000, &words(&[20]));
+        assert_eq!(phone(&db, PHONE_WAVE, now - 90_000, &words(&[1, 2, 3, 4, 5, 6]))["saved"], 1);
+        assert_eq!(phone(&db, PHONE_WAVE, now - 90_000, &words(&[1, 2]))["saved"], 0);
+        assert_eq!(wave(&db, id + 1).unwrap().unwrap()["tenths_mg"], json!([[1, 4], [2, 5], [3, 6]]));
     }
 
     #[test]

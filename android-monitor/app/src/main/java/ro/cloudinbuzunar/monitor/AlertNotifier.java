@@ -25,7 +25,11 @@ final class AlertNotifier {
     private static final String SHOWN = "ids";
     private static final int REMEMBERED = 200;
     /** The owner wants these also at home: an earthquake felt by both devices, and smoke. */
-    private static final List<String> EVEN_AT_HOME = Arrays.asList("room:earthquake", "room:smoke");
+    private static final List<String> EVEN_AT_HOME = Arrays.asList(
+        "room:earthquake",
+        "room:earthquake:confirmed",
+        "room:smoke"
+    );
 
     private AlertNotifier() {}
 

@@ -61,6 +61,7 @@ public final class NodeTest {
     @Test
     public void onlyAnEarthquakeAndSmokeAreShownAtHome() {
         assertTrue(AlertNotifier.evenAtHome("room:earthquake"));
+        assertTrue(AlertNotifier.evenAtHome("room:earthquake:confirmed"));
         assertTrue(AlertNotifier.evenAtHome("room:smoke"));
 
         for (String key : new String[] {"", "room:light", "room:moved", "earthquake:20261229_1", "room:earthquake:x"}) {

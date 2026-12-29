@@ -55,7 +55,7 @@ class RoomTests(unittest.TestCase):
 
     def setUp(self):
         with sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3", timeout=10) as db:
-            for table in ("room_minutes", "room_events", "room_settings", "room_field"):
+            for table in ("room_minutes", "room_events", "room_settings", "room_field", "room_wave_parts", "room_shakes", "room_quakes"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("DELETE FROM system_alert_events")
             db.execute("DELETE FROM room_state")
@@ -135,7 +135,7 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(change({"light": False}, self.cookie("test-member"))[0], 403)
         for bad in ({}, {"light": 1}, {"door": True}):
             self.assertEqual(change(bad)[0], 400, bad)
-        self.assertEqual(change({"moved": False})[1]["alerts"], {"light": True, "moved": False, "drawer": True, "airing": True, "offline": True, "battery": True})
+        self.assertEqual(change({"moved": False})[1]["alerts"], {"light": True, "moved": False, "drawer": True, "airing": True, "offline": True, "battery": True, "earthquake": True})
         self.send([{"c": 3, "at": int(time.time() * 1000), "d": struct.pack("<BBHII12x", 1, 1, 7, 1, 0).hex()}])
         self.assertEqual((self.alerts(), self.room()[1]["alerts"]["moved"], len(self.room()[1]["events"])), ([], False, 1))
 
@@ -170,6 +170,29 @@ class RoomTests(unittest.TestCase):
                           [("drawer_open", {"name": "Căști"}), ("drawer_closed", {"name": "Căști"})]))
         self.assertEqual(teach({"forget": True})[0], 200)
         self.assertEqual(self.room()[1]["drawer"], {"closed": False, "open": False, "state": None, "lost": False, "name": None})
+
+    def test_an_earthquake_felt_by_both(self):
+        now = int(time.time() * 1000)
+        began = lambda number, age: {"c": 3, "at": now, "d": struct.pack("<BBHIIH10x", 1, 4, 0xABCD, number, age, 43).hex()}
+        ended = {"c": 3, "at": now, "d": struct.pack("<BBHIIHHHIH", 1, 5, 0xABCD, 2, 0, 310, 90, 62, 1, 9).hex()}
+        self.send([began(1, 70)])
+        self.assertEqual(self.alerts(), [])
+        self.send([{"c": 104, "at": now - 8500, "d": struct.pack("<H", 20).hex()}, {"c": 105, "at": now - 8500, "d": struct.pack("<3H", 125, 40, 81).hex()},
+                   {"c": 106, "at": now - 8500, "d": struct.pack("<6h", 1, -2, 10_000, 3, -4, 10_001).hex()}])
+        self.assertEqual(self.alerts(), ["room:earthquake"])
+        # The wave of the node comes in parts of seven samples.
+        wave = [(n, -n, 9_990) for n in range(9)]
+        parts = [struct.pack("<HIHH", 0xABCD, 2, part, 2) + b"".join(struct.pack("<3h", *s) for s in wave[part * 7:part * 7 + 7]) for part in (0, 1)]
+        self.assertEqual(self.send([ended, *({"c": 5, "at": now, "d": part.hex()} for part in parts)])[1]["saved"], 3)
+        room = self.room()[1]
+        self.assertEqual([(q["at_ms"], q["state"], q["emsc"]) for q in room["quakes"]], [(now - 8500, "waiting", None)])
+        shakes = {s["source"]: s for s in room["shakes"]}
+        self.assertEqual({(s["duration_ms"], s["horizontal"], s["vertical"], s["wave"], s["quake"]) for s in shakes.values()},
+                         {(6200, 31.0, 9.0, True, room["quakes"][0]["id"]), (8100, 12.5, 4.0, True, room["quakes"][0]["id"])})
+        read = lambda shake, headers=None: self.request("GET", f"/api/room/wave?id={shake}", headers=headers or self.admin)
+        self.assertEqual(read(shakes["node"]["id"])[1]["tenths_mg"], [[s[axis] for s in wave] for axis in range(3)])
+        self.assertEqual(read(shakes["phone"]["id"])[1]["tenths_mg"], [[1, 3], [-2, -4], [10_000, 10_001]])
+        self.assertEqual((read(9999)[0], read("x")[0], read(1, self.cookie("test-member"))[0]), (404, 404, 403))
 
     def test_calibration(self):
         calibrate = lambda value: self.request("POST", "/api/room/calibration", value, headers=self.admin)
