@@ -11,6 +11,7 @@
 #include "events.h"
 #include "light.h"
 #include "link.h"
+#include "microphone.h"
 #include "motion.h"
 #include "window.h"
 
@@ -106,6 +107,20 @@ static void look_for_shakes(int64_t now)
 		sending.samples = report.samples;
 		sending.next = 0;
 		sending.waiting = true;
+	}
+}
+
+static void listen_for_noise(void)
+{
+	uint8_t data[EVENT_DATA] = {0};
+	struct loud loud;
+	int64_t began;
+
+	if (microphone_took_loud(&loud, &began)) {
+		sys_put_le16(loud.strongest, &data[0]);
+		sys_put_le16(loud.usual, &data[2]);
+		sys_put_le16(loud.blocks * 10 / SOUND_BLOCKS_1S, &data[4]);
+		(void)happened(EVENT_LOUD, data, 6, began);
 	}
 }
 
@@ -219,6 +234,7 @@ static void report(const struct reading *r)
 		r->acceleration[0], r->acceleration[1], r->acceleration[2], motion_level());
 	LOG_INF("#%u light r=%u g=%u b=%u ir=%u battery=%umV %u%%", r->sequence, r->red, r->green,
 		r->blue, r->infrared, r->battery_mv, r->battery_percent);
+	LOG_INF("#%u sound %u, loudest %u tenths of dB(A)", r->sequence, r->sound, r->loudest);
 }
 
 int main(void)
@@ -248,6 +264,8 @@ int main(void)
 		(void)air_init();
 		LOG_INF("Starting the motion sensors");
 		(void)motion_start();
+		LOG_INF("Starting the microphone");
+		(void)microphone_start();
 		LOG_INF("Starting Bluetooth");
 		(void)link_start();
 		LOG_INF("Started");
@@ -280,6 +298,7 @@ int main(void)
 		if (!careful) {
 			look_for_shakes(now);
 			look_around(&reading, open, now);
+			listen_for_noise();
 			if (link_took_confirmation(confirmation)) {
 				(void)events_confirm(&events, confirmation);
 			}
@@ -305,6 +324,7 @@ int main(void)
 			next_send = now + SEND_EVERY_MS;
 			(void)battery_read(&reading);
 			motion_read(&reading);
+			microphone_read(&reading);
 			reading.sequence++;
 			reading.uptime_s = (uint32_t)(now / 1000);
 			link_publish(&reading);

@@ -1,17 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 /* Runs on the computer: cc -I../src test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c
- *     ../src/detect.c ../src/events.c ../src/shake.c -lm */
+ *     ../src/detect.c ../src/events.c ../src/shake.c ../src/sound.c -lm */
 #undef NDEBUG
 #include "crash.h"
 #include "detect.h"
 #include "events.h"
 #include "reading.h"
 #include "shake.h"
+#include "sound.h"
 #include "window.h"
 
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* The same bytes are expected by the tests of the Android app. */
@@ -19,7 +21,7 @@ static void test_reading(void)
 {
 	const struct reading reading = {
 		.flags = READING_USB | READING_AIR | READING_GAS | READING_LIGHT | READING_BATTERY |
-			 READING_FIELD | READING_MOTION,
+			 READING_FIELD | READING_MOTION | READING_SOUND,
 		.sequence = 0x01020304,
 		.uptime_s = 86400,
 		.temperature_centi = -525,
@@ -31,12 +33,14 @@ static void test_reading(void)
 		.battery_percent = 93,
 		.field = {-300, 12, 1000},
 		.acceleration = {-5, 2, 998},
+		.sound = 385, .loudest = 721,
 	};
 	const uint8_t expected[READING_SIZE] = {
-		0x02, 0x7f, 0x04, 0x03, 0x02, 0x01, 0x80, 0x51, 0x01, 0x00, 0xf3, 0xfd,
+		0x03, 0xff, 0x04, 0x03, 0x02, 0x01, 0x80, 0x51, 0x01, 0x00, 0xf3, 0xfd,
 		0xd8, 0x10, 0xcd, 0x8b, 0x01, 0x00, 0x40, 0xe2, 0x01, 0x00, 0x01, 0x00,
 		0x00, 0x01, 0xff, 0xff, 0x07, 0x00, 0x04, 0x10, 0x5d, 0xd4, 0xfe,
 		0x0c, 0x00, 0xe8, 0x03, 0xfb, 0xff, 0x02, 0x00, 0xe6, 0x03,
+		0x81, 0x01, 0xd1, 0x02,
 	};
 	uint8_t packet[READING_SIZE + 1];
 
@@ -278,6 +282,61 @@ static void test_shake(void)
 	}
 }
 
+/* A tone of a given RMS for some eighths of a second; returns how many loud noises were told. */
+static struct sound heard;
+static struct loud told;
+
+static int hear(int blocks, float rms, float hertz)
+{
+	static int16_t samples[SOUND_BLOCK];
+	static double phase;
+	int count = 0;
+
+	for (int n = 0; n < blocks; n++) {
+		for (int i = 0; i < SOUND_BLOCK; i++) {
+			samples[i] = (int16_t)lrint(rms * 1.41421356 * sin(phase));
+			phase = fmod(phase + 6.283185307 * hertz / SOUND_HZ, 6.283185307);
+		}
+		count += sound_block(&heard, samples, &told);
+	}
+	return count;
+}
+
+static void test_sound(void)
+{
+	uint16_t average, loudest;
+
+	sound_start(&heard);
+	assert(!sound_take(&heard, &average, &loudest));
+	hear(16 + 80, 1678, 1000);
+	assert(sound_take(&heard, &average, &loudest));
+	assert(abs(average - 940) <= 2 && abs(loudest - 940) <= 2);
+	/* The same strength is heard less at 100 Hz: 19 dB. */
+	hear(8, 1678, 100);
+	(void)sound_take(&heard, &average, &loudest);
+	hear(8, 1678, 100);
+	assert(sound_take(&heard, &average, &loudest) && abs(average - 748) <= 5);
+	assert(!sound_take(&heard, &average, &loudest));
+
+	/* A quiet room at 40 dB, then a slammed door: 84 dB for half a second. */
+	sound_start(&heard);
+	assert(hear(480, 3.4f, 1000) == 0);
+	assert(hear(4, 531, 1000) == 0);
+	assert(hear(7, 3.4f, 1000) == 0);
+	assert(hear(1, 3.4f, 1000) == 1);
+	assert(abs(told.strongest - 840) <= 3 && abs(told.usual - 400) <= 20);
+	assert(told.blocks == 4 && told.since == 12);
+	/* Again within a minute: not told twice. */
+	assert(hear(4, 531, 1000) + hear(40, 3.4f, 1000) == 0);
+	assert(hear(480, 3.4f, 1000) == 0);
+	/* Voices next to it, 65 dB, are not a loud noise. */
+	assert(hear(80, 60, 1000) == 0);
+	assert(hear(480, 3.4f, 1000) == 0);
+	/* Music that starts is told once, and then it is the usual. */
+	assert(hear(8 * 1200, 300, 1000) == 1);
+	assert(told.blocks == 80);
+}
+
 int main(void)
 {
 	test_reading();
@@ -288,6 +347,7 @@ int main(void)
 	test_field();
 	test_events();
 	test_shake();
+	test_sound();
 	puts("ok");
 	return 0;
 }

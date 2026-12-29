@@ -37,4 +37,6 @@ void reading_encode(const struct reading *r, uint8_t out[READING_SIZE])
 	for (int i = 0; i < 3; i++) {
 		at = put16(at, (uint16_t)r->acceleration[i]);
 	}
+	at = put16(at, r->sound);
+	(void)put16(at, r->loudest);
 }

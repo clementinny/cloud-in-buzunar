@@ -10,3 +10,19 @@
 &npm1100_force_pwm_mode {
 	status = "okay";
 };
+
+/* The VM3011 microphone is missing from the board's own description. Pins: Nordic's pin map. */
+&pinctrl {
+	pdm0_default: pdm0_default {
+		group1 {
+			psels = <NRF_PSEL(PDM_CLK, 1, 9)>,
+				<NRF_PSEL(PDM_DIN, 0, 27)>;
+		};
+	};
+};
+
+&pdm0 {
+	status = "okay";
+	pinctrl-0 = <&pdm0_default>;
+	pinctrl-names = "default";
+};

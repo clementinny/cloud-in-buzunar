@@ -19,6 +19,8 @@ enum event_kind {
 	/* u16 strongest horizontal, u16 vertical, tenths of a mg; u16 duration, tenths of a second;
 	 * u32 number of the event that began it; u16 samples of the wave that follows. */
 	EVENT_SHAKEN = 5,
+	/* A loud noise: u16 strongest, u16 usual before it, tenths of dB(A); u16 tenths of a second. */
+	EVENT_LOUD = 6,
 };
 
 struct event {

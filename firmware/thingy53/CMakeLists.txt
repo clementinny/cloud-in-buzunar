@@ -16,9 +16,11 @@ target_sources(app PRIVATE
   src/events.c
   src/light.c
   src/link.c
+  src/microphone.c
   src/motion.c
   src/reading.c
   src/shake.c
+  src/sound.c
   src/window.c
   ${BME68X}/bme68x.c
 )

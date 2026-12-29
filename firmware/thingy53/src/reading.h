@@ -4,8 +4,8 @@
 #include <stdint.h>
 
 /* What the phone receives. Little-endian, documented in README.md; the version changes with it. */
-#define READING_VERSION 2
-#define READING_SIZE    45
+#define READING_VERSION 3
+#define READING_SIZE    49
 
 enum reading_flag {
 	READING_USB = 1 << 0,     /* powered from USB, so it is also charging or full */
@@ -15,6 +15,7 @@ enum reading_flag {
 	READING_BATTERY = 1 << 4,
 	READING_FIELD = 1 << 5,
 	READING_MOTION = 1 << 6,
+	READING_SOUND = 1 << 7,
 };
 
 struct reading {
@@ -30,6 +31,7 @@ struct reading {
 	uint8_t battery_percent;
 	int16_t field[3];           /* magnetic, tenths of a microtesla */
 	int16_t acceleration[3];    /* mg; at rest it shows how the node lies */
+	uint16_t sound, loudest;    /* tenths of dB(A): average and loudest since the last reading */
 };
 
 void reading_encode(const struct reading *reading, uint8_t out[READING_SIZE]);
