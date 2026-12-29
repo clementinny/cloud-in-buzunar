@@ -4,7 +4,7 @@
 (() => {
     "use strict";
 
-    const KEY = "cloud-demo-state-3";
+    const KEY = "cloud-demo-state-4";
     const MB = 1_000_000;
     const now = Date.now();
     const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -28,7 +28,7 @@
                 ],
                 2: [folder("Homework", 500), file("Homework/physics.pdf", 1.2 * MB, 510), file("playlist.txt", 2_048, 3000)],
             },
-            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true}, drawer: {closed: true, open: true, state: "closed", lost: false}},
+            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true}, drawer: {closed: true, open: true, state: "closed", lost: false, name: "Headphones"}},
             shares: [{id: 1, owner: {id: 1, username: "demo"}, created_by: "demo", file_name: "camera-roll.zip", expires_at: ago(-1300),
                 max_downloads: 5, download_count: 2, created_at: ago(140), last_downloaded_at: ago(50), revoked: false, expired: false, exhausted: false}],
             registrations: [{id: 1, username: "maria", created_at: ago(35)}],
@@ -349,7 +349,7 @@
             alerts: state.room.alerts, drawer: state.room.drawer, events: roomEvents(from, Math.min(to, seconds))};
     }
 
-    /** Every invented evening: the lamp, somebody at the drawer. */
+    /** Every invented evening: the lamp, somebody borrowing the headphones. */
     function roomEvents(from, to) {
         const found = [];
         const midnight = new Date(now);
@@ -358,8 +358,8 @@
             const day = midnight.getTime() / 1000 - back * 86_400;
             const at = (hour, kind, data = {}) => found.push({at: Math.round(day + hour * 3600), kind, data});
             at(23.4, "light_off", {before: 131, after: 4});
-            at(20.61, "drawer_closed");
-            at(20.58, "drawer_open");
+            at(20.61, "drawer_closed", {name: "Headphones"});
+            at(20.58, "drawer_open", {name: "Headphones"});
             if (back % 5 === 1) at(17.2, "moved");
             at(17, "light_on", {before: 6, after: 133});
         }
@@ -629,7 +629,7 @@
             return {alerts: state.room.alerts};
         }
         if (is("POST", "/api/room/drawer")) {
-            state.room.drawer = body.forget ? {closed: false, open: false, state: null, lost: false} : {...state.room.drawer, [body.learn]: true, state: body.learn};
+            state.room.drawer = body.forget ? {closed: false, open: false, state: null, lost: false, name: null} : {...state.room.drawer, [body.learn]: true, state: body.learn, name: body.name};
             return body.forget ? {forgotten: true} : {learned: body.learn, difference: state.room.drawer.closed && state.room.drawer.open ? 41.7 : null};
         }
         if (is("POST", "/api/room/calibration")) {

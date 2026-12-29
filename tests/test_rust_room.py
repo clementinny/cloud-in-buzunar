@@ -152,7 +152,9 @@ class RoomTests(unittest.TestCase):
         for bad in ({}, {"learn": "ajar"}, {"forget": False}, {"learn": "open", "forget": True}):
             self.assertEqual(teach(bad)[0], 400, bad)
         feel((-200, 100, 900))
-        self.assertEqual(teach({"learn": "closed"})[0], 200)
+        for bad in ("", "  ", "x" * 41, "a\nb", 7):
+            self.assertEqual(teach({"learn": "closed", "name": bad})[0], 400, bad)
+        self.assertEqual(teach({"learn": "closed", "name": " Căști "})[0], 200)
         self.assertEqual(teach({"learn": "open"})[0], 409)
         feel((-200, 100, 400))
         self.assertEqual(teach({"learn": "open"})[1], {"learned": "open", "difference": 50.0})
@@ -160,11 +162,14 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(self.alerts(), [])
         feel((-200, 105, 420))
         self.assertEqual(self.alerts(), ["room:drawer"])
+        with sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3", timeout=10) as db:
+            self.assertEqual(db.execute("SELECT title FROM system_alert_events").fetchone()[0], "Căști: no longer in place")
         room = self.room()[1]
-        self.assertEqual((room["drawer"], [e["kind"] for e in room["events"]]),
-                         ({"closed": True, "open": True, "state": "open", "lost": False}, ["drawer_open", "drawer_closed"]))
+        self.assertEqual((room["drawer"], [(e["kind"], e["data"]) for e in room["events"]]),
+                         ({"closed": True, "open": True, "state": "open", "lost": False, "name": "Căști"},
+                          [("drawer_open", {"name": "Căști"}), ("drawer_closed", {"name": "Căști"})]))
         self.assertEqual(teach({"forget": True})[0], 200)
-        self.assertEqual(self.room()[1]["drawer"], {"closed": False, "open": False, "state": None, "lost": False})
+        self.assertEqual(self.room()[1]["drawer"], {"closed": False, "open": False, "state": None, "lost": False, "name": None})
 
     def test_calibration(self):
         calibrate = lambda value: self.request("POST", "/api/room/calibration", value, headers=self.admin)

@@ -26,10 +26,10 @@
 
     const EVENTS = {
         light_on: "The light was turned on", light_off: "The light was turned off", moved: "The sensor was moved",
-        drawer_open: "The drawer was opened", drawer_closed: "The drawer was closed", field: "Something magnetic moved nearby", other: "Something else",
+        drawer_open: "no longer in place", drawer_closed: "back in place", field: "Something magnetic moved nearby", other: "Something else",
     };
     const SWITCHES = {
-        light: "The light is turned on", moved: "The sensor is moved", drawer: "The drawer is opened",
+        light: "The light is turned on", moved: "The sensor is moved", drawer: "The guarded object is gone",
         airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low",
     };
 
@@ -119,7 +119,7 @@
 
     // ---- Events and settings ----
 
-    /** A magnet that comes near is felt also when the drawer is already known by it. */
+    /** A magnet that comes near is felt also when the guarded object is already known by it. */
     function drawEvents() {
         const {closed, open} = data.drawer;
         const shown = data.events.filter((event) => event.kind !== "field" || !(closed && open));
@@ -127,7 +127,7 @@
             const item = make("li");
             const when = make("time", "", moment(event.at));
             when.dateTime = new Date(event.at * 1000).toISOString();
-            const text = make("div", "", EVENTS[event.kind] || EVENTS.other);
+            const text = make("div", "", `${event.data.name ? `${event.data.name}: ` : ""}${EVENTS[event.kind] || EVENTS.other}`);
             if (event.kind.startsWith("light")) {
                 text.append(make("small", "", `Level ${whole(event.data.before)} → ${whole(event.data.after)}`));
             }
@@ -150,10 +150,12 @@
             }));
         }
         box.querySelectorAll("input:not(:disabled)").forEach((input) => { input.checked = data.alerts[input.name]; });
-        const {closed, open, state, lost} = data.drawer;
-        find("drawer").textContent = !closed && !open ? "Not learned yet."
-            : !(closed && open) ? `Learned: ${closed ? "closed" : "open"}. Now teach it the other one.`
-                : lost ? "Paused: the sensor was moved." : `Learned. The drawer is ${state || "unknown"}.`;
+        const {closed, open, state, lost, name} = data.drawer;
+        find("drawer").textContent = !closed && !open ? "Nothing is guarded."
+            : !(closed && open) ? `Learned ${closed ? "in place" : "away"}. Now teach it the other one.`
+                : lost ? "Paused: the sensor was moved." : `Guarding ${name || "the object"}: ${state === "open" ? "it is away" : "it is in place"}.`;
+        const input = find("object");
+        if (name && !input.value && document.activeElement !== input) input.value = name;
         find("forget").hidden = !closed && !open;
     }
 
@@ -436,8 +438,11 @@
         }
     }
 
-    document.querySelectorAll("[data-learn]").forEach((button) => button.addEventListener("click", () => teach(button, {learn: button.dataset.learn})));
-    find("forget").addEventListener("click", (event) => teach(event.currentTarget, {forget: true}));
+    document.querySelectorAll("[data-learn]").forEach((button) => button.addEventListener("click", () => teach(button, {learn: button.dataset.learn, name: find("object").value.trim() || "Guarded object"})));
+    find("forget").addEventListener("click", (event) => {
+        find("object").value = "";
+        teach(event.currentTarget, {forget: true});
+    });
 
     new ResizeObserver(() => figures.forEach((item) => item.paint())).observe(charts);
     document.addEventListener("visibilitychange", () => document.hidden || load());

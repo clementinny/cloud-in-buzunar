@@ -12,8 +12,8 @@
     <link rel="manifest" href="static/icons/manifest.json" crossorigin="use-credentials">
     <link rel="stylesheet" href="static/css/app.css?v=26">
     <link rel="stylesheet" href="static/css/cyber.css?v=6">
-    <link rel="stylesheet" href="static/css/room.css?v=2">
-    <script defer src="static/js/room.js?v=2"></script>
+    <link rel="stylesheet" href="static/css/room.css?v=3">
+    <script defer src="static/js/room.js?v=3"></script>
     <script defer src="static/js/cyber.js?v=2"></script>
     <script defer src="static/js/notifications.js?v=6"></script>
     <script defer src="static/js/search.js?v=1"></script>
@@ -59,22 +59,26 @@
             <details class="room-details">
                 <summary>Alerts</summary>
                 <p class="room-note">
-                    They reach the phone only while it is away from the home Wi-Fi. Light, movement and drawer come at
+                    They reach the phone only while it is away from the home Wi-Fi. Light, movement and the guarded object come at
                     most once in ten minutes, airing once in three hours. Everything stays in the list above.
                 </p>
                 <div id="room-alerts" class="room-switches" role="group" aria-label="Wanted alerts"></div>
             </details>
             <details class="room-details">
-                <summary>Drawer</summary>
+                <summary>Guard an object</summary>
                 <p class="room-note">
-                    Stick a small magnet on the drawer, on the side close to the sensor. Close the drawer, wait ten
-                    seconds and press the first button; then open it, wait ten seconds and press the second. If the
-                    sensor is moved, it pauses until it is back in its place, or until you teach it again.
+                    The sensor has a compass inside, so it feels a magnet a few centimetres away: headphones, a
+                    phone, a tablet with a magnetic cover, or a small magnet stuck on a drawer. Put the object in its
+                    place, wait ten seconds and press the first button; then take it away, wait ten seconds and press
+                    the second. From then on, an alert comes when it is no longer there. If the sensor itself is
+                    moved, it pauses until everything is back in its place, or until you teach it again.
                 </p>
                 <div class="room-form">
-                    <button type="button" data-learn="closed">It is closed now</button>
-                    <button type="button" data-learn="open">It is open now</button>
-                    <button type="button" id="room-forget">Forget the drawer</button>
+                    <label for="room-object">Name</label>
+                    <input id="room-object" class="is-wide" type="text" maxlength="40" placeholder="Headphones" autocomplete="off">
+                    <button type="button" data-learn="closed">It is in place now</button>
+                    <button type="button" data-learn="open">It is away now</button>
+                    <button type="button" id="room-forget">Stop guarding</button>
                     <p id="room-drawer" role="status"></p>
                 </div>
             </details>

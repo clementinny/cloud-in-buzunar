@@ -670,7 +670,7 @@ the magnetic field. The server decides what is an alert:
 |---|---|---|
 | The light was turned on | the level jumps and stays; clouds and sunrise are too slow | once in 10 minutes |
 | The room sensor was moved | lifted, turned or carried; music and knocks are too short | once in 10 minutes |
-| The drawer was opened | after it was learned on the Room page | once in 10 minutes |
+| *Name*: no longer in place | an object with a magnet, after it was learned on the Room page | once in 10 minutes |
 | Time to air the room | the air is worse than usual, or over 70% humidity for half an hour | once in 3 hours |
 | The room sensor is silent | nothing heard for 10 minutes; ends when it is back | once |
 | The room sensor needs charging | below 20% on battery; ends above 25% or on USB power | once |
@@ -680,10 +680,12 @@ Each one can be turned off in **Room > Alerts**. Everything stays in the list of
 year. The sensor keeps its last 32 events until the server has confirmed them, so a short break of
 the link loses none; one that arrives more than ten minutes late is listed, without an alert.
 
-For the drawer, stick a small, strong magnet on it, close to the sensor, and teach the page how the
-field feels with the drawer closed and open. The two must differ by at least 40 µT, because things
+**Room > Guard an object** is off until it is taught. It works for anything with a magnet that stays
+a few centimetres from the sensor: headphones, a phone, a tablet with a magnetic cover, or a small
+magnet stuck on a drawer. Give it a name, press **It is in place now** with the object there and
+**It is away now** without it, ten seconds after each change. The two must differ by at least 40 µT, because things
 moved on the desk change the field too; 100 µT is better. When the sensor itself is moved, the
-drawer is paused until the field is again as it was learned.
+guard is paused until the field is again as it was learned.
 
 After five minutes of silence, the server restarts the reception on the phone by itself.
 

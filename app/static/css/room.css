@@ -324,6 +324,11 @@
     color-scheme: dark;
 }
 
+.room-form input.is-wide {
+    width: 14em;
+    max-width: 100%;
+}
+
 .room-form p {
     flex-basis: 100%;
     margin: 0;

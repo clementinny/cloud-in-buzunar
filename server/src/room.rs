@@ -4,7 +4,8 @@
 //!   `GET  /api/room?from=<s>&to=<s>`    the last reading and the history, administrators only
 //!   `POST /api/room/calibration`        `{"celsius": 22.5}`: what a real thermometer shows now
 //!   `POST /api/room/alerts`             `{"light": false, ...}`: which alerts are wanted
-//!   `POST /api/room/drawer`             `{"learn": "closed"|"open"}` or `{"forget": true}`
+//!   `POST /api/room/drawer`             `{"learn": "closed"|"open", "name"?: "Headphones"}` or
+//!                                       `{"forget": true}`: an object with a magnet, or a drawer, to guard
 //!
 //! The node reports only what it felt: a jump of the light, of the magnetic field, a movement. What
 //! that means and whether it is worth an alert is decided here, so it can change without writing
@@ -283,7 +284,13 @@ fn vector_of(value: &Value) -> Option<Vector> {
     Some([number(0)?, number(1)?, number(2)?])
 }
 
-/// A magnet on the drawer: which of the two learned fields is this one like?
+/// The name that the owner gave to the guarded object.
+fn guarded(learned: &Value) -> &str {
+    learned["name"].as_str().unwrap_or("The guarded object")
+}
+
+/// A magnet in an object or on a drawer: which of the two learned fields is this one like?
+/// "closed" is the object in its place, "open" is the place without it.
 fn drawer(db: &Connection, at: i64, now: i64, field: Vector) -> rusqlite::Result<()> {
     let learned = setting(db, "drawer")?;
     let (Some(closed), Some(open)) = (vector_of(&learned["closed"]), vector_of(&learned["open"])) else {
@@ -312,9 +319,11 @@ fn drawer(db: &Connection, at: i64, now: i64, field: Vector) -> rusqlite::Result
     if before.is_null() {
         return Ok(());
     }
-    note(db, None, at, if state == "open" { "drawer_open" } else { "drawer_closed" }, &json!({}))?;
+    let name = guarded(&learned);
+    note(db, None, at, if state == "open" { "drawer_open" } else { "drawer_closed" }, &json!({"name": name}))?;
     if state == "open" && now - at <= NEWS {
-        alert(db, "drawer", "warning", "The drawer was opened", &format!("At {}, by the magnet next to the room sensor.", clock(at)), PAUSE_MINUTES)?;
+        let message = format!("At {}, noticed by its magnet next to the room sensor.", clock(at));
+        alert(db, "drawer", "warning", &format!("{name}: no longer in place"), &message, PAUSE_MINUTES)?;
     }
     Ok(())
 }
@@ -604,7 +613,7 @@ fn show(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Value> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let learned = setting(db, "drawer")?;
-    let drawer = json!({"closed": !learned["closed"].is_null(), "open": !learned["open"].is_null(), "state": setting(db, "drawer_state")?,
+    let drawer = json!({"closed": !learned["closed"].is_null(), "open": !learned["open"].is_null(), "state": setting(db, "drawer_state")?, "name": learned["name"],
                         "lost": setting(db, "drawer_lost")? == true});
     let first: Option<i64> = db.query_row("SELECT min(at) FROM room_minutes", [], |r| r.get(0))?;
     Ok(json!({
@@ -630,8 +639,8 @@ fn calibrate(db: &Connection, celsius: f64) -> rusqlite::Result<Option<Value>> {
     Ok(Some(json!({"offset": offset, "usb": usb >= 0.5})))
 }
 
-/// Remembers the field of the closed or of the open drawer, as the node feels it now.
-fn learn(db: &Connection, state: &str) -> rusqlite::Result<Result<Value, &'static str>> {
+/// Remembers the field with the object in its place or away from it, as the node feels it now.
+fn learn(db: &Connection, state: &str, name: Option<&str>) -> rusqlite::Result<Result<Value, &'static str>> {
     let saved: Option<String> = db.query_row("SELECT reading_json FROM room_state WHERE id = 1", [], |r| r.get(0))?;
     let last: Value = saved.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
     let fresh = last["at"].as_i64().is_some_and(|at| Utc::now().timestamp() - at <= SILENT);
@@ -645,9 +654,12 @@ fn learn(db: &Connection, state: &str) -> rusqlite::Result<Result<Value, &'stati
     let other = vector_of(&learned[if state == "open" { "closed" } else { "open" }]);
     let difference = other.map(|other| apart(field, other));
     if difference.is_some_and(|d| d < DRAWER_LEAST) {
-        return Ok(Err("The open and the closed drawer feel the same. Bring the magnet closer to the sensor and try again."));
+        return Ok(Err("The sensor feels almost no difference. Bring the magnet closer to it and try again."));
     }
     learned[state] = json!(field);
+    if let Some(name) = name {
+        learned["name"] = json!(name);
+    }
     set(db, "drawer", &learned)?;
     set(db, "drawer_state", &json!(state))?;
     set(db, "drawer_lost", &json!(false))?;
@@ -674,10 +686,16 @@ fn change(db: &Connection, path: &str, body: &Map<String, Value>) -> rusqlite::R
             Json(json!({"alerts": all})).into_response()
         }
         _ => match (body.get("learn").and_then(Value::as_str), body.get("forget")) {
-            (Some(state @ ("open" | "closed")), None) => match learn(db, state)? {
-                Ok(done) => Json(done).into_response(),
-                Err(problem) => error(StatusCode::CONFLICT, problem),
-            },
+            (Some(state @ ("open" | "closed")), None) => {
+                let name = body.get("name").map(|name| name.as_str().map_or("", str::trim));
+                if name.is_some_and(|name| name.is_empty() || name.chars().count() > 40 || name.chars().any(char::is_control)) {
+                    return Ok(bad("Give the object a name of at most 40 characters."));
+                }
+                match learn(db, state, name)? {
+                    Ok(done) => Json(done).into_response(),
+                    Err(problem) => error(StatusCode::CONFLICT, problem),
+                }
+            }
             (None, Some(Value::Bool(true))) => {
                 db.execute("DELETE FROM room_settings WHERE name IN ('drawer', 'drawer_state', 'drawer_lost')", [])?;
                 Json(json!({"forgotten": true})).into_response()
@@ -826,13 +844,13 @@ mod tests {
             let reading = json!({"at": Utc::now().timestamp(), "field": field}).to_string();
             db.execute("UPDATE room_state SET reading_json = ?1", [reading]).unwrap();
         };
-        assert!(learn(&db, "closed").unwrap().is_err(), "no field yet");
+        assert!(learn(&db, "closed", None).unwrap().is_err(), "no field yet");
         now(closed);
-        assert!(learn(&db, "closed").unwrap().is_ok());
+        assert!(learn(&db, "closed", Some("Headphones")).unwrap().is_ok());
         now([-200, 100, 800]);
-        assert!(learn(&db, "open").unwrap().is_err(), "too much alike");
+        assert!(learn(&db, "open", None).unwrap().is_err(), "too much alike");
         now(open);
-        assert_eq!(learn(&db, "open").unwrap().unwrap()["difference"], 45.0);
+        assert_eq!(learn(&db, "open", None).unwrap().unwrap()["difference"], 45.0);
         feel(2, [-190, 110, 880]);
         assert_eq!(setting(&db, "drawer_state").unwrap(), "closed");
         assert!(alerts(&db).is_empty());
@@ -840,6 +858,8 @@ mod tests {
         assert_eq!(setting(&db, "drawer_state").unwrap(), "closed", "halfway is not open");
         feel(4, [-205, 95, 470]);
         assert_eq!(alerts(&db), ["room:drawer"]);
+        let title: String = db.query_row("SELECT title FROM system_alert_events", [], |r| r.get(0)).unwrap();
+        assert_eq!(title, "Headphones: no longer in place");
         // The node was turned around: its field no longer tells anything, until it is back in its place.
         feel(5, closed);
         send(&db, &[event(1, 6, 0, "")]);
