@@ -55,7 +55,9 @@ class RoomTests(unittest.TestCase):
 
     def setUp(self):
         with sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3", timeout=10) as db:
-            db.execute("DELETE FROM room_minutes")
+            for table in ("room_minutes", "room_events", "room_settings", "room_field"):
+                db.execute(f"DELETE FROM {table}")
+            db.execute("DELETE FROM system_alert_events")
             db.execute("DELETE FROM room_state")
             db.execute("INSERT INTO room_state (id) VALUES (1)")
 
@@ -106,6 +108,63 @@ class RoomTests(unittest.TestCase):
         for body in ({}, {"items": "x"}, {"items": [{"c": 2}]}, {"items": [{"c": 2, "at": now, "d": packet()}] * 501}):
             self.assertEqual(self.request("POST", "/api/monitor/node", body, headers=self.phone)[0], 400)
         self.assertEqual(self.room()[1]["points"], [])
+
+    def alerts(self):
+        with sqlite3.connect(self.data / "cloud-in-buzunar.sqlite3", timeout=10) as db:
+            return [row[0] for row in db.execute("SELECT alert_key FROM system_alert_events ORDER BY id")]
+
+    def test_events_are_kept_confirmed_and_announced(self):
+        now = int(time.time() * 1000)
+        light = lambda number, before, after: struct.pack("<BBHIIHH8x", 1, 2, 0xABCD, number, 20, before, after).hex()
+        moved = lambda number: struct.pack("<BBHII12x", 1, 1, 0xABCD, number, 0).hex()
+        send = lambda *packets: self.send([{"c": 3, "at": now, "d": packet} for packet in packets])
+        answer = send(light(1, 5, 300), moved(2))[1]
+        self.assertEqual(answer, {"saved": 2, "write": {"c": 4, "d": "cdab02000000"}})
+        send(light(1, 5, 300), light(3, 300, 5), light(4, 5, 310))
+        self.assertEqual(self.alerts(), ["room:light", "room:moved"])
+        events = self.room()[1]["events"]
+        self.assertEqual([e["kind"] for e in events], ["moved", "light_on", "light_off", "light_on"])
+        self.assertEqual(events[1]["data"], {"before": 5, "after": 310})
+        # The phone gets them from the same feed as all the other alerts.
+        feed = self.request("GET", "/api/system/alerts/feed?limit=10", headers=self.phone)[1]["alerts"]
+        self.assertEqual([(a["alert_key"], a["title"]) for a in feed],
+                         [("room:light", "The light was turned on"), ("room:moved", "The room sensor was moved")])
+
+    def test_which_alerts_are_wanted(self):
+        change = lambda body, headers=None: self.request("POST", "/api/room/alerts", body, headers=headers or self.admin)
+        self.assertEqual(change({"light": False}, self.cookie("test-member"))[0], 403)
+        for bad in ({}, {"light": 1}, {"door": True}):
+            self.assertEqual(change(bad)[0], 400, bad)
+        self.assertEqual(change({"moved": False})[1]["alerts"], {"light": True, "moved": False, "drawer": True, "airing": True, "offline": True, "battery": True})
+        self.send([{"c": 3, "at": int(time.time() * 1000), "d": struct.pack("<BBHII12x", 1, 1, 7, 1, 0).hex()}])
+        self.assertEqual((self.alerts(), self.room()[1]["alerts"]["moved"], len(self.room()[1]["events"])), ([], False, 1))
+
+    def test_the_drawer(self):
+        second = [int(time.time()) - 30]
+
+        def feel(field):
+            second[0] += 1
+            data = struct.pack("<BB", 2, 0x7F) + bytes.fromhex(packet())[2:] + struct.pack("<6h", *field, 0, 0, 1000)
+            self.assertEqual(self.send([{"c": 2, "at": second[0] * 1000, "d": data.hex()}])[1], {"saved": 1})
+
+        teach = lambda body: self.request("POST", "/api/room/drawer", body, headers=self.admin)
+        self.assertEqual(teach({"learn": "closed"})[0], 409)
+        for bad in ({}, {"learn": "ajar"}, {"forget": False}, {"learn": "open", "forget": True}):
+            self.assertEqual(teach(bad)[0], 400, bad)
+        feel((-200, 100, 900))
+        self.assertEqual(teach({"learn": "closed"})[0], 200)
+        self.assertEqual(teach({"learn": "open"})[0], 409)
+        feel((-200, 100, 400))
+        self.assertEqual(teach({"learn": "open"})[1], {"learned": "open", "difference": 50.0})
+        feel((-195, 100, 890))
+        self.assertEqual(self.alerts(), [])
+        feel((-200, 105, 420))
+        self.assertEqual(self.alerts(), ["room:drawer"])
+        room = self.room()[1]
+        self.assertEqual((room["drawer"], [e["kind"] for e in room["events"]]),
+                         ({"closed": True, "open": True, "state": "open", "lost": False}, ["drawer_open", "drawer_closed"]))
+        self.assertEqual(teach({"forget": True})[0], 200)
+        self.assertEqual(self.room()[1]["drawer"], {"closed": False, "open": False, "state": None, "lost": False})
 
     def test_calibration(self):
         calibrate = lambda value: self.request("POST", "/api/room/calibration", value, headers=self.admin)

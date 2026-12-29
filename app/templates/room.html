@@ -10,8 +10,8 @@
     <link rel="manifest" href="{{ url_for('static', filename='icons/manifest.json') }}" crossorigin="use-credentials">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=26">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=6">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/room.css') }}?v=1">
-    <script defer src="{{ url_for('static', filename='js/room.js') }}?v=1"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/room.css') }}?v=2">
+    <script defer src="{{ url_for('static', filename='js/room.js') }}?v=2"></script>
     <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
     <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=6"></script>
     <script defer src="{{ url_for('static', filename='js/search.js') }}?v=1"></script>
@@ -46,7 +46,35 @@
             </details>
         </section>
 
-        <section class="room-more" aria-label="About the sensor">
+        <section class="room-events" aria-label="Events">
+            <h2>Events</h2>
+            <ol id="room-events"></ol>
+            <p id="room-quiet" class="room-note" hidden>Nothing happened in this interval.</p>
+        </section>
+
+        <section class="room-more" aria-label="Settings and help">
+            <details class="room-details">
+                <summary>Alerts</summary>
+                <p class="room-note">
+                    They reach the phone only while it is away from the home Wi-Fi. Light, movement and drawer come at
+                    most once in ten minutes, airing once in three hours. Everything stays in the list above.
+                </p>
+                <div id="room-alerts" class="room-switches" role="group" aria-label="Wanted alerts"></div>
+            </details>
+            <details class="room-details">
+                <summary>Drawer</summary>
+                <p class="room-note">
+                    Stick a small magnet on the drawer, on the side close to the sensor. Close the drawer, wait ten
+                    seconds and press the first button; then open it, wait ten seconds and press the second. If the
+                    sensor is moved, it pauses until it is back in its place, or until you teach it again.
+                </p>
+                <div class="room-form">
+                    <button type="button" data-learn="closed">It is closed now</button>
+                    <button type="button" data-learn="open">It is open now</button>
+                    <button type="button" id="room-forget">Forget the drawer</button>
+                    <p id="room-drawer" role="status"></p>
+                </div>
+            </details>
             <details class="room-details">
                 <summary>Calibrate the temperature</summary>
                 <p class="room-note">

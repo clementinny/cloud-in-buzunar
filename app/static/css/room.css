@@ -203,6 +203,58 @@
     color: var(--muted);
 }
 
+.room-events h2 {
+    margin-top: 0;
+}
+
+.room-events ol {
+    max-height: 340px;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.room-events li {
+    display: flex;
+    gap: 14px;
+    padding: 9px 4px;
+    border-bottom: 1px solid var(--grid);
+}
+
+.room-events time {
+    flex: none;
+    width: 8.5em;
+    color: var(--muted);
+    font: 0.82rem/1.6 var(--mono);
+}
+
+.room-events small {
+    display: block;
+    color: var(--muted);
+}
+
+.room-switches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 10px;
+}
+
+.room-switches label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+}
+
+.room-switches input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--cyan);
+}
+
 .room-details {
     margin-top: 16px;
 }

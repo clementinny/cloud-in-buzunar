@@ -24,6 +24,15 @@
         better: "Fresher than usual", usual: "As usual", worse: "Worse than usual", unknown: "Not measured now", learning: "Learning",
     };
 
+    const EVENTS = {
+        light_on: "The light was turned on", light_off: "The light was turned off", moved: "The sensor was moved",
+        drawer_open: "The drawer was opened", drawer_closed: "The drawer was closed", field: "Something magnetic moved nearby", other: "Something else",
+    };
+    const SWITCHES = {
+        light: "The light is turned on", moved: "The sensor is moved", drawer: "The drawer is opened",
+        airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low",
+    };
+
     const find = (id) => document.querySelector(`#room-${id}`);
     const charts = find("charts");
     const message = find("message");
@@ -107,6 +116,55 @@
             tile("Battery", known(last.battery), "%", last.usb ? "On USB power" : "On battery"),
         );
     }
+
+    // ---- Events and settings ----
+
+    /** A magnet that comes near is felt also when the drawer is already known by it. */
+    function drawEvents() {
+        const {closed, open} = data.drawer;
+        const shown = data.events.filter((event) => event.kind !== "field" || !(closed && open));
+        find("events").replaceChildren(...shown.map((event) => {
+            const item = make("li");
+            const when = make("time", "", moment(event.at));
+            when.dateTime = new Date(event.at * 1000).toISOString();
+            const text = make("div", "", EVENTS[event.kind] || EVENTS.other);
+            if (event.kind.startsWith("light")) {
+                text.append(make("small", "", `Level ${whole(event.data.before)} → ${whole(event.data.after)}`));
+            }
+            item.append(when, text);
+            return item;
+        }));
+        find("quiet").hidden = shown.length > 0;
+    }
+
+    function drawSettings() {
+        const box = find("alerts");
+        if (!box.childElementCount) {
+            box.append(...Object.entries(SWITCHES).map(([kind, text]) => {
+                const label = make("label");
+                const input = make("input");
+                input.type = "checkbox";
+                input.name = kind;
+                label.append(input, make("span", "", text));
+                return label;
+            }));
+        }
+        box.querySelectorAll("input:not(:disabled)").forEach((input) => { input.checked = data.alerts[input.name]; });
+        const {closed, open, state, lost} = data.drawer;
+        find("drawer").textContent = !closed && !open ? "Not learned yet."
+            : !(closed && open) ? `Learned: ${closed ? "closed" : "open"}. Now teach it the other one.`
+                : lost ? "Paused: the sensor was moved." : `Learned. The drawer is ${state || "unknown"}.`;
+        find("forget").hidden = !closed && !open;
+    }
+
+    async function save(path, body) {
+        const response = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+        const answer = await response.json();
+        if (!response.ok) throw new Error(answer.error);
+        return answer;
+    }
+
+    const words = (problem) => problem instanceof TypeError ? "The server cannot be reached." : problem.message;
 
     // ---- Charts ----
 
@@ -315,9 +373,11 @@
             data = {...answer, from, to};
             say();
             drawNow();
+            drawEvents();
+            drawSettings();
             if (!same) drawCharts();
         } catch (problem) {
-            if (mine === turn) say(problem instanceof TypeError ? "The server cannot be reached." : problem.message);
+            if (mine === turn) say(words(problem));
         } finally {
             if (mine === turn) charts.classList.remove("is-loading");
         }
@@ -340,19 +400,44 @@
         const button = event.target.querySelector("button");
         button.disabled = true;
         try {
-            const response = await fetch("/api/room/calibration", {
-                method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({celsius: find("celsius").valueAsNumber}),
-            });
-            const answer = await response.json();
-            if (!response.ok) throw new Error(answer.error);
+            const answer = await save("/api/room/calibration", {celsius: find("celsius").valueAsNumber});
             note.textContent = `Saved: ${Math.abs(answer.offset).toFixed(1)} °C ${answer.offset < 0 ? "added" : "taken away"} ${answer.usb ? "on USB power" : "on battery"}.`;
             load(true);
         } catch (problem) {
-            note.textContent = problem instanceof TypeError ? "The server cannot be reached." : problem.message;
+            note.textContent = words(problem);
         } finally {
             button.disabled = false;
         }
     });
+
+    find("alerts").addEventListener("change", async ({target}) => {
+        target.disabled = true;
+        try {
+            data.alerts = (await save("/api/room/alerts", {[target.name]: target.checked})).alerts;
+            say();
+        } catch (problem) {
+            say(words(problem));
+        } finally {
+            target.disabled = false;
+            target.checked = data.alerts[target.name];
+        }
+    });
+
+    async function teach(button, body) {
+        button.disabled = true;
+        try {
+            const {learned, difference} = await save("/api/room/drawer", body);
+            await load();
+            if (learned && difference) find("drawer").textContent += ` The two differ by ${one(difference)} µT.`;
+        } catch (problem) {
+            find("drawer").textContent = words(problem);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    document.querySelectorAll("[data-learn]").forEach((button) => button.addEventListener("click", () => teach(button, {learn: button.dataset.learn})));
+    find("forget").addEventListener("click", (event) => teach(event.currentTarget, {forget: true}));
 
     new ResizeObserver(() => figures.forEach((item) => item.paint())).observe(charts);
     document.addEventListener("visibilitychange", () => document.hidden || load());

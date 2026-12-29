@@ -4,7 +4,7 @@
 (() => {
     "use strict";
 
-    const KEY = "cloud-demo-state-2";
+    const KEY = "cloud-demo-state-3";
     const MB = 1_000_000;
     const now = Date.now();
     const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -28,6 +28,7 @@
                 ],
                 2: [folder("Homework", 500), file("Homework/physics.pdf", 1.2 * MB, 510), file("playlist.txt", 2_048, 3000)],
             },
+            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true}, drawer: {closed: true, open: true, state: "closed", lost: false}},
             shares: [{id: 1, owner: {id: 1, username: "demo"}, created_by: "demo", file_name: "camera-roll.zip", expires_at: ago(-1300),
                 max_downloads: 5, download_count: 2, created_at: ago(140), last_downloaded_at: ago(50), revoked: false, expired: false, exhausted: false}],
             registrations: [{id: 1, username: "maria", created_at: ago(35)}],
@@ -344,7 +345,25 @@
             pressure, gas, light: [light, light, light, 0], battery_mv: 4080, battery};
         const ratio = Math.round(gas / 520) / 100;
         return {now: Math.floor(seconds), step, first, points, last, rssi: -58 - Math.floor(4 * Math.random()), contact_at: last.at, online: true,
-            air: {state: ratio < 0.6 ? "worse" : ratio > 1.5 ? "better" : "usual", ratio, usual: 52_000}, calibrated: {usb: true, battery: true}};
+            air: {state: ratio < 0.6 ? "worse" : ratio > 1.5 ? "better" : "usual", ratio, usual: 52_000}, calibrated: {usb: true, battery: true},
+            alerts: state.room.alerts, drawer: state.room.drawer, events: roomEvents(from, Math.min(to, seconds))};
+    }
+
+    /** Every invented evening: the lamp, somebody at the drawer. */
+    function roomEvents(from, to) {
+        const found = [];
+        const midnight = new Date(now);
+        midnight.setHours(0, 0, 0, 0);
+        for (let back = 0; back < 40 && found.length < 40; back += 1) {
+            const day = midnight.getTime() / 1000 - back * 86_400;
+            const at = (hour, kind, data = {}) => found.push({at: Math.round(day + hour * 3600), kind, data});
+            at(23.4, "light_off", {before: 131, after: 4});
+            at(20.61, "drawer_closed");
+            at(20.58, "drawer_open");
+            if (back % 5 === 1) at(17.2, "moved");
+            at(17, "light_on", {before: 6, after: 133});
+        }
+        return found.filter((event) => event.at >= from && event.at < to).slice(0, 40);
     }
 
     function earthquakes() {
@@ -605,6 +624,14 @@
         if (is("GET", "/api/system/honeypot")) return honeypot();
         if (is("GET", "/api/system/earthquakes")) return earthquakes();
         if (is("GET", "/api/room")) return room(Number(query.get("from")), Number(query.get("to")));
+        if (is("POST", "/api/room/alerts")) {
+            Object.assign(state.room.alerts, body);
+            return {alerts: state.room.alerts};
+        }
+        if (is("POST", "/api/room/drawer")) {
+            state.room.drawer = body.forget ? {closed: false, open: false, state: null, lost: false} : {...state.room.drawer, [body.learn]: true, state: body.learn};
+            return body.forget ? {forgotten: true} : {learned: body.learn, difference: state.room.drawer.closed && state.room.drawer.open ? 41.7 : null};
+        }
         if (is("POST", "/api/room/calibration")) {
             const offset = Math.round((roomAt(now / 1000)[1] + 2.4 - body.celsius) * 100) / 100;
             if (Math.abs(offset) > 15) return refuse(409, "The sensor sent nothing in the last minutes, or the difference is over 15 °C.");
