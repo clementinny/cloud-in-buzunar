@@ -5,7 +5,9 @@ CloudInBuzunar. It measures, and sends the measurements over Bluetooth to one pa
 
 It measures temperature, humidity, pressure and gas resistance (BME688), light (BH1749), battery and
 USB power, movement and lasting vibrations (ADXL362, then BMI270 for the recording) and the magnetic
-field (BMM150). The sound level comes later. The microphone is not used yet, and sound will never be stored or sent.
+field (BMM150), and how loud the room is (VM3011). Sound is never stored or sent: each eighth of a
+second becomes one number and is erased, and no function gives the samples to the rest of the
+program.
 
 ## Safety of the link
 
@@ -19,12 +21,12 @@ field (BMM150). The sound level comes later. The microphone is not used yet, and
 ## The reading
 
 Service `7b0c0001-5e7a-4c5b-9d3e-53a1c1b0e7d1`, characteristic `7b0c0002-…` (read, notify every
-10 s). 45 bytes, little-endian:
+10 s). 49 bytes, little-endian:
 
 | Offset | Type | Value |
 |---|---|---|
-| 0 | u8 | version, 2 |
-| 1 | u8 | flags: 1 USB power; valid: 2 air, 4 gas, 8 light, 16 battery, 32 field, 64 position |
+| 0 | u8 | version, 3 |
+| 1 | u8 | flags: 1 USB power; valid: 2 air, 4 gas, 8 light, 16 battery, 32 field, 64 position, 128 noise |
 | 2 | u32 | number of the reading since the start |
 | 6 | u32 | seconds since the start |
 | 10 | i16 | temperature, 0.01 °C, as measured (warmer than the room, more so while charging) |
@@ -36,6 +38,8 @@ Service `7b0c0001-5e7a-4c5b-9d3e-53a1c1b0e7d1`, characteristic `7b0c0002-…` (r
 | 32 | u8 | battery, % (estimated from the voltage) |
 | 33 | 3 × i16 | magnetic field, 0.1 µT |
 | 39 | 3 × i16 | acceleration, mg: at rest, how the node lies |
+| 45 | u16 | noise since the last reading, average, 0.1 dB(A), approximate |
+| 47 | u16 | the loudest eighth of a second, 0.1 dB(A) |
 
 ## Events
 
@@ -44,11 +48,11 @@ Characteristic `7b0c0003-…` (notify) sends what happened at once. 24 bytes, li
 | Offset | Type | Value |
 |---|---|---|
 | 0 | u8 | version, 1 |
-| 1 | u8 | kind: 1 moved, 2 light, 3 magnetic field, 4 a vibration began, 5 it was recorded |
+| 1 | u8 | kind: 1 moved, 2 light, 3 magnetic field, 4 a vibration began, 5 it was recorded, 6 a loud noise |
 | 2 | u16 | random number of this start |
 | 4 | u32 | number of the event since the start |
 | 8 | u32 | age of the event, tenths of a second |
-| 12 | 12 bytes | light: level before and after (u16); field: before and after (3 × i16 each); 4: level (u16, 0.1 mg); 5: strongest horizontal and vertical (u16, 0.1 mg), duration (u16, 0.1 s), number of event 4 (u32), samples (u16) |
+| 12 | 12 bytes | light: level before and after (u16); field: before and after (3 × i16 each); 4: level (u16, 0.1 mg); 5: strongest horizontal and vertical (u16, 0.1 mg), duration (u16, 0.1 s), number of event 4 (u32), samples (u16); 6: strongest and usual level (u16, 0.1 dB(A)), duration (u16, 0.1 s) |
 
 The last 32 events are kept and sent again every 30 s until they are confirmed on
 `7b0c0004-…` (write): u16 number of the start, u32 number of the last event the server has.

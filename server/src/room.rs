@@ -60,6 +60,7 @@ const NEWS: i64 = 600;
 /// The same alert again only after this many minutes.
 const PAUSE_MINUTES: i64 = 10;
 const AIRING_PAUSE_MINUTES: i64 = 180;
+const LOUD_PAUSE_MINUTES: i64 = 30;
 const OFFLINE_AFTER: i64 = 600;
 const HUMID: f64 = 70.0;
 const KEEP_FIELD: i64 = 3 * 86400;
@@ -69,7 +70,7 @@ const LISTED: i64 = 40;
 /// moved on the desk, like headphones, was measured to change the field by 40 µT.
 const DRAWER_LEAST: f64 = 400.0;
 const DRAWER_SAME: f64 = 60.0;
-const KINDS: [&str; 7] = ["light", "moved", "drawer", "airing", "offline", "battery", "earthquake"];
+const KINDS: [&str; 8] = ["light", "moved", "drawer", "airing", "offline", "battery", "earthquake", "loud"];
 const WAVE_HZ: usize = 50;
 /// 45 seconds of three numbers of two bytes.
 const WAVE_BYTES: usize = 45 * WAVE_HZ * 6;
@@ -96,7 +97,9 @@ CREATE TABLE IF NOT EXISTS room_minutes (
     pressure REAL,
     gas REAL,
     light REAL,
-    battery REAL
+    battery REAL,
+    sound REAL,
+    loudest REAL
 );
 CREATE TABLE IF NOT EXISTS room_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -166,6 +169,8 @@ struct Reading {
     /// Magnetic field in tenths of a microtesla, and where gravity points in mg (since version 2).
     field: Option<Vector>,
     lies: Option<Vector>,
+    /// Average and loudest since the last reading, dB(A) (since version 3).
+    sound: Option<(f64, f64)>,
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
@@ -177,13 +182,13 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 
 /// The packet is described in `firmware/thingy53/README.md`.
 fn decode(b: &[u8]) -> Option<Reading> {
-    if !matches!((b.first(), b.len()), (Some(1), 33) | (Some(2), 45)) {
+    if !matches!((b.first(), b.len()), (Some(1), 33) | (Some(2), 45) | (Some(3), 49)) {
         return None;
     }
     let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
     let has = |flag: u8| b[1] & flag != 0;
-    let vector = |flag: u8, i: usize| (b[0] == 2 && has(flag)).then(|| [0, 2, 4].map(|n| u16_at(i + n) as i16));
+    let vector = |flag: u8, i: usize| (b[0] >= 2 && has(flag)).then(|| [0, 2, 4].map(|n| u16_at(i + n) as i16));
     let air = (f64::from(u16_at(10) as i16) / 100.0, f64::from(u16_at(12)) / 100.0, f64::from(u32_at(14)) / 100.0);
     // Outside what the sensor can measure, the packet is damaged or not from it.
     let sane = (-40.0..=85.0).contains(&air.0) && (0.0..=100.0).contains(&air.1) && (300.0..=1100.0).contains(&air.2);
@@ -197,6 +202,9 @@ fn decode(b: &[u8]) -> Option<Reading> {
         battery: has(16).then(|| (u16_at(30), b[32].min(100))),
         field: vector(32, 33),
         lies: vector(64, 39),
+        sound: (b[0] >= 3 && has(128))
+            .then(|| (f64::from(u16_at(45)) / 10.0, f64::from(u16_at(47)) / 10.0))
+            .filter(|(average, loudest)| *average <= 140.0 && *loudest <= 140.0),
     })
 }
 
@@ -217,6 +225,8 @@ enum Felt {
     /// A lasting vibration; the levels are in mg.
     Shaking { level: f64 },
     Shaken { horizontal: f64, vertical: f64, duration_ms: i64, began: u32 },
+    /// The levels are in dB(A); of the sound itself, nothing is known here.
+    Loud { strongest: f64, usual: f64, seconds: f64 },
     /// From a newer firmware: kept, but not understood.
     Other(u8),
 }
@@ -242,6 +252,11 @@ fn decode_event(b: &[u8]) -> Option<Event> {
                 vertical: f64::from(u16_at(14)) / 10.0,
                 duration_ms: i64::from(u16_at(16)) * 100,
                 began: u32_at(18),
+            },
+            6 => Felt::Loud {
+                strongest: f64::from(u16_at(12)) / 10.0,
+                usual: f64::from(u16_at(14)) / 10.0,
+                seconds: f64::from(u16_at(16)) / 10.0,
             },
             other => Felt::Other(other),
         },
@@ -278,11 +293,12 @@ fn save(db: &Connection, at: i64, r: &Reading) -> rusqlite::Result<()> {
              ELSE {name} + (excluded.{name} - {name}) / (samples + 1) END"
         )
     };
-    let columns = ["usb", "temperature", "humidity", "pressure", "gas", "light", "battery"].map(mean).join(", ");
+    let columns = ["usb", "temperature", "humidity", "pressure", "gas", "light", "battery", "sound"].map(mean).join(", ");
     db.prepare_cached(&format!(
-        "INSERT INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery)
-         VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT (at) DO UPDATE SET {columns}, samples = samples + 1"
+        "INSERT INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery, sound, loudest)
+         VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT (at) DO UPDATE SET {columns}, samples = samples + 1,
+         loudest = max(coalesce(loudest, excluded.loudest), coalesce(excluded.loudest, loudest))"
     ))?
     .execute(params![
         at / 60 * 60,
@@ -293,6 +309,9 @@ fn save(db: &Connection, at: i64, r: &Reading) -> rusqlite::Result<()> {
         r.gas,
         r.light.map(|l| f64::from(l[1])),
         r.battery.map(|b| f64::from(b.1)),
+        // The average of two levels is that of their energies, so these are what is kept.
+        r.sound.map(|s| 10f64.powf(s.0 / 10.0)),
+        r.sound.map(|s| s.1),
     ])?;
     Ok(())
 }
@@ -590,6 +609,7 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
         Felt::Moved => ("moved", json!({})),
         Felt::Light { before, after } => (if after > before { "light_on" } else { "light_off" }, json!({"before": before, "after": after})),
         Felt::Field { before, after } => ("field", json!({"before": before, "after": after})),
+        Felt::Loud { strongest, usual, seconds } => ("loud", json!({"strongest": strongest, "usual": usual, "seconds": seconds})),
         Felt::Other(kind) => ("other", json!({"kind": kind})),
         Felt::Shaking { .. } | Felt::Shaken { .. } => return Ok(()),
     };
@@ -608,6 +628,10 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
         Felt::Light { before, after } if after > before && news => {
             let message = format!("At {}, the level jumped from {before} to {after}.", clock(at));
             alert(db, "light", "info", "The light was turned on", &message, PAUSE_MINUTES)?;
+        }
+        Felt::Loud { strongest, usual, seconds } if news => {
+            let message = format!("At {}, {strongest:.0} dB for {:.0} s; the usual was {usual:.0} dB. The sound itself is not kept.", clock(at), seconds.max(1.0));
+            alert(db, "loud", "warning", "A loud noise in the room", &message, LOUD_PAUSE_MINUTES)?;
         }
         Felt::Field { after, .. } => drawer(db, at, now, *after)?,
         _ => {}
@@ -688,7 +712,7 @@ pub(crate) fn receive(db: &Connection, body: &Value) -> rusqlite::Result<Option<
     let reading = newest.map(|r| {
         json!({"at": last / 1000, "number": r.sequence, "uptime": r.uptime, "usb": r.usb, "temperature": r.air.map(|a| a.0),
                "humidity": r.air.map(|a| a.1), "pressure": r.air.map(|a| a.2), "gas": r.gas, "light": r.light, "battery_mv": r.battery.map(|b| b.0),
-               "field": r.field, "lies": r.lies})
+               "field": r.field, "lies": r.lies, "sound": r.sound.map(|s| s.0), "loudest": r.sound.map(|s| s.1)})
         .to_string()
     });
     db.execute(
@@ -783,7 +807,7 @@ fn thin(db: &mut Connection, now: i64) -> rusqlite::Result<usize> {
     let tx = db.transaction()?;
     tx.execute(
         "INSERT OR REPLACE INTO room_minutes
-         SELECT at / ?2 * ?2, sum(samples), avg(usb), avg(temperature), avg(humidity), avg(pressure), avg(gas), avg(light), avg(battery)
+         SELECT at / ?2 * ?2, sum(samples), avg(usb), avg(temperature), avg(humidity), avg(pressure), avg(gas), avg(light), avg(battery), avg(sound), max(loudest)
          FROM room_minutes WHERE at < ?1 AND at / ?2 IN (SELECT at / ?2 FROM room_minutes WHERE at < ?1 AND at % ?2 <> 0)
          GROUP BY at / ?2",
         [before, QUARTER],
@@ -807,9 +831,18 @@ fn thin(db: &mut Connection, now: i64) -> rusqlite::Result<usize> {
     Ok(gone)
 }
 
+fn prepare(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(TABLES)?;
+    let known: i64 = db.query_row("SELECT count(*) FROM pragma_table_info('room_minutes') WHERE name = 'loudest'", [], |r| r.get(0))?;
+    if known == 0 {
+        db.execute_batch("BEGIN; ALTER TABLE room_minutes ADD COLUMN sound REAL; ALTER TABLE room_minutes ADD COLUMN loudest REAL; COMMIT;")?;
+    }
+    Ok(())
+}
+
 pub fn start(data: &Path) {
     let path = data.join("cloud-in-buzunar.sqlite3");
-    if let Err(problem) = open(&path, true).and_then(|db| db.execute_batch(TABLES)) {
+    if let Err(problem) = open(&path, true).and_then(|db| prepare(&db)) {
         eprintln!("room: {problem}");
         return;
     }
@@ -861,7 +894,7 @@ fn show(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Value> {
     let offset = |usb: f64| usb * on_usb.or(on_battery).unwrap_or(0.0) + (1.0 - usb) * on_battery.or(on_usb).unwrap_or(0.0);
     let step = ((to - from) / POINTS / 60 + 1) * 60;
     let mut query = db.prepare_cached(
-        "SELECT at / ?3 * ?3, avg(usb), avg(temperature), avg(humidity), avg(pressure), avg(gas), avg(light), avg(battery)
+        "SELECT at / ?3 * ?3, avg(usb), avg(temperature), avg(humidity), avg(pressure), avg(gas), avg(light), avg(battery), avg(sound), max(loudest)
          FROM room_minutes WHERE at >= ?1 AND at < ?2 GROUP BY at / ?3 ORDER BY 1",
     )?;
     let points = query
@@ -870,7 +903,8 @@ fn show(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Value> {
             let raw: (Option<f64>, Option<f64>) = (r.get(2)?, r.get(3)?);
             let air = raw.0.zip(raw.1).map(|(t, h)| corrected(t, h, offset(usb)));
             let number = |i: usize, places: i32| r.get::<_, Option<f64>>(i).map(|v| v.map(|v| round(v, places)));
-            Ok(json!([r.get::<_, i64>(0)?, air.map(|a| round(a.0, 2)), air.map(|a| round(a.1, 1)), number(4, 1)?, number(5, 0)?, number(6, 0)?, number(7, 0)?]))
+            Ok(json!([r.get::<_, i64>(0)?, air.map(|a| round(a.0, 2)), air.map(|a| round(a.1, 1)), number(4, 1)?, number(5, 0)?, number(6, 0)?, number(7, 0)?,
+                      r.get::<_, Option<f64>>(8)?.map(|energy| round(10.0 * energy.max(1.0).log10(), 1)), number(9, 1)?]))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let (contact, rssi, saved): (i64, Option<i64>, Option<String>) =
@@ -1094,6 +1128,7 @@ mod tests {
         assert_eq!((moved.sequence, moved.felt), (7, Felt::Moved));
         assert_eq!(decode_event(&unhex(&event(3, 1, 0, "ffff02000300")).unwrap()).unwrap().felt, Felt::Field { before: [-1, 2, 3], after: [0, 0, 0] });
         assert_eq!(decode_event(&unhex(&event(9, 1, 0, "")).unwrap()).unwrap().felt, Felt::Other(9));
+        assert_eq!(decode_event(&unhex(&event(6, 1, 0, "480390011000")).unwrap()).unwrap().felt, Felt::Loud { strongest: 84.0, usual: 40.0, seconds: 1.6 });
         assert!(decode_event(&[1; 23]).is_none() && decode_event(&[2; 24]).is_none());
     }
 
@@ -1118,6 +1153,34 @@ mod tests {
         set(&db, "alerts", &json!({"light": false})).unwrap();
         send(&db, &[event(2, 6, 0, "05002c01"), event(1, 7, 0, "")]);
         assert_eq!(alerts(&db), ["room:moved"]);
+    }
+
+    #[test]
+    fn a_loud_noise_is_told_without_the_sound() {
+        let db = database();
+        send(&db, &[event(6, 1, 0, "480390011000"), event(6, 2, 0, "480390011000")]);
+        assert_eq!(alerts(&db), ["room:loud"]);
+        let message: String = db.query_row("SELECT message FROM system_alert_events", [], |r| r.get(0)).unwrap();
+        assert!(message.ends_with("84 dB for 2 s; the usual was 40 dB. The sound itself is not kept."), "{message}");
+    }
+
+    #[test]
+    fn levels_are_averaged_as_energy_and_the_loudest_is_kept() {
+        let mut db = database();
+        // As it was before the microphone.
+        db.execute_batch("DROP TABLE room_minutes; CREATE TABLE room_minutes (at INTEGER PRIMARY KEY, samples INTEGER NOT NULL, usb REAL NOT NULL,
+                          temperature REAL, humidity REAL, pressure REAL, gas REAL, light REAL, battery REAL);").unwrap();
+        prepare(&db).unwrap();
+        prepare(&db).unwrap();
+        let now = Utc::now().timestamp() / 60 * 60 - 120;
+        let item = |second: i64, levels: &str| json!({"c": 2, "at": (now + second) * 1000, "d": format!("03ff{}{}{levels}", &packet()[4..], "0".repeat(24))});
+        // 40 and 60 dB together are 57, not 50.
+        receive(&db, &json!({"items": [item(0, "9001f401"), item(10, "5802bc02"), {"c": 2, "at": (now + 20) * 1000, "d": packet()}]})).unwrap();
+        let point = show(&db, now - 60, now + 60).unwrap()["points"][0].clone();
+        assert_eq!((&point[7], &point[8]), (&json!(57.0), &json!(70.0)));
+        thin(&mut db, now + KEEP_MINUTES + 2 * QUARTER).unwrap();
+        let kept = show(&db, now - QUARTER, now + 60).unwrap()["points"][0].clone();
+        assert_eq!((&kept[7], &kept[8]), (&json!(57.0), &json!(70.0)));
     }
 
     #[test]
@@ -1303,11 +1366,15 @@ mod tests {
                 battery: Some((4100, 93)),
                 field: None,
                 lies: None,
+                sound: None,
             }
         );
         // Version 2 adds the field and how the node lies.
         let second = decode(&unhex(&format!("027f{}d4fe0c00e803fbff0200e603", &packet()[4..])).unwrap()).unwrap();
         assert_eq!((second.sequence, second.field, second.lies), (0x0102_0304, Some([-300, 12, 1000]), Some([-5, 2, 998])));
+        // Version 3 adds how loud it was; the same bytes are in the tests of the firmware.
+        let third = decode(&unhex(&format!("03ff{}d4fe0c00e803fbff0200e6038101d102", &packet()[4..])).unwrap()).unwrap();
+        assert_eq!((third.field, third.lies, third.sound), (second.field, second.lies, Some((38.5, 72.1))));
         let mut other = unhex(&packet()).unwrap();
         other[0] = 2;
         assert!(decode(&other).is_none() && decode(&other[..32]).is_none());
@@ -1340,7 +1407,7 @@ mod tests {
         let db = database();
         let now = Utc::now().timestamp();
         assert_eq!(calibrate(&db, 22.0).unwrap(), None, "nothing measured yet");
-        db.execute("INSERT INTO room_minutes VALUES (?1, 6, 1, 25, 40, 1000, 5000, 9, 50)", [now / 60 * 60]).unwrap();
+        db.execute("INSERT INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery) VALUES (?1, 6, 1, 25, 40, 1000, 5000, 9, 50)", [now / 60 * 60]).unwrap();
         assert_eq!(calibrate(&db, 5.0).unwrap(), None, "not believable");
         assert_eq!(calibrate(&db, 22.0).unwrap(), Some(json!({"offset": 3.0, "usb": true})));
         let shown = show(&db, now - 3600, now + 60).unwrap();
@@ -1356,9 +1423,9 @@ mod tests {
         let now = 1_800_000_000;
         let old = (now - KEEP_MINUTES) / QUARTER * QUARTER - QUARTER;
         for minute in 0..15 {
-            db.execute("INSERT INTO room_minutes VALUES (?1, 6, 1, ?2, 40, 1000, NULL, 9, 50)", params![old + minute * 60, minute as f64]).unwrap();
+            db.execute("INSERT INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery) VALUES (?1, 6, 1, ?2, 40, 1000, NULL, 9, 50)", params![old + minute * 60, minute as f64]).unwrap();
         }
-        db.execute("INSERT INTO room_minutes VALUES (?1, 6, 1, 20, 40, 1000, NULL, 9, 50)", [now - 60]).unwrap();
+        db.execute("INSERT INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery) VALUES (?1, 6, 1, 20, 40, 1000, NULL, 9, 50)", [now - 60]).unwrap();
         assert_eq!(thin(&mut db, now).unwrap(), 14);
         assert_eq!(thin(&mut db, now).unwrap(), 0);
         let row: (i64, i64, f64) = db.query_row("SELECT at, samples, temperature FROM room_minutes ORDER BY at", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
@@ -1371,10 +1438,10 @@ mod tests {
         let db = database();
         let now = 1_800_000_000;
         for minute in 0..800 {
-            db.execute("INSERT INTO room_minutes VALUES (?1, 6, 1, 20, 40, 1000, 50000, 9, 50)", [now - 3600 - minute * 60]).unwrap();
+            db.execute("INSERT INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery) VALUES (?1, 6, 1, 20, 40, 1000, 50000, 9, 50)", [now - 3600 - minute * 60]).unwrap();
         }
         assert_eq!(air(&db, now).unwrap()["state"], "unknown");
-        db.execute("INSERT INTO room_minutes VALUES (?1, 6, 1, 20, 40, 1000, 20000, 9, 50)", [now - 60]).unwrap();
+        db.execute("INSERT INTO room_minutes (at, samples, usb, temperature, humidity, pressure, gas, light, battery) VALUES (?1, 6, 1, 20, 40, 1000, 20000, 9, 50)", [now - 60]).unwrap();
         assert_eq!(air(&db, now).unwrap(), json!({"state": "worse", "ratio": 0.4, "usual": 50000.0}));
     }
 }

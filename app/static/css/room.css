@@ -163,6 +163,11 @@
     fill: rgba(143, 168, 200, 0.12);
 }
 
+.room-chart .room-band {
+    fill: var(--line);
+    opacity: 0.2;
+}
+
 .room-chart .room-path {
     fill: none;
     stroke: var(--line);

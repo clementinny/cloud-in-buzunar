@@ -10,8 +10,8 @@
     <link rel="manifest" href="{{ url_for('static', filename='icons/manifest.json') }}" crossorigin="use-credentials">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=26">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=6">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/room.css') }}?v=4">
-    <script defer src="{{ url_for('static', filename='js/room.js') }}?v=4"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/room.css') }}?v=5">
+    <script defer src="{{ url_for('static', filename='js/room.js') }}?v=5"></script>
     <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
     <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=6"></script>
     <script defer src="{{ url_for('static', filename='js/search.js') }}?v=1"></script>
@@ -73,7 +73,7 @@
                 <summary>Alerts</summary>
                 <p class="room-note">
                     They reach the phone only while it is away from the home Wi-Fi. Light, movement and the guarded object come at
-                    most once in ten minutes, airing once in three hours. Everything stays in the list above.
+                    most once in ten minutes, a loud noise once in half an hour, airing once in three hours. Everything stays in the list above.
                 </p>
                 <div id="room-alerts" class="room-switches" role="group" aria-label="Wanted alerts"></div>
             </details>
@@ -108,6 +108,16 @@
                     <button type="submit">Save</button>
                     <p id="room-calibrated" role="status"></p>
                 </form>
+            </details>
+            <details class="room-details">
+                <summary>What the microphone does</summary>
+                <p class="room-note">
+                    It measures how loud the room is. The sensor turns each eighth of a second of sound into one
+                    number and erases the sound at once: nothing is recorded and no sound leaves it. The level is in
+                    decibels as a person hears them, dB(A), and is approximate. A whisper is about 30, talking
+                    about 60, a vacuum cleaner about 75. A loud noise is one of at least 75 dB that is also 20 dB over
+                    the usual, so music is told once, when it starts.
+                </p>
             </details>
             <details class="room-details">
                 <summary>What the air value means</summary>

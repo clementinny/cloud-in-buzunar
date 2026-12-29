@@ -28,7 +28,7 @@
                 ],
                 2: [folder("Homework", 500), file("Homework/physics.pdf", 1.2 * MB, 510), file("playlist.txt", 2_048, 3000)],
             },
-            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true, earthquake: true}, drawer: {closed: true, open: true, state: "closed", lost: false, name: "Headphones"}},
+            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true, earthquake: true, loud: true}, drawer: {closed: true, open: true, state: "closed", lost: false, name: "Headphones"}},
             shares: [{id: 1, owner: {id: 1, username: "demo"}, created_by: "demo", file_name: "camera-roll.zip", expires_at: ago(-1300),
                 max_downloads: 5, download_count: 2, created_at: ago(140), last_downloaded_at: ago(50), revoked: false, expired: false, exhausted: false}],
             registrations: [{id: 1, username: "maria", created_at: ago(35)}],
@@ -321,6 +321,8 @@
         const cooking = hour > 18.5 && hour < 20 ? Math.sin((hour - 18.5) / 1.5 * Math.PI) : 0;
         const sun = Math.max(0, Math.sin((hour - 7.5) / 9.5 * Math.PI)) * (hour > 7.5 && hour < 17 ? 1 : 0);
         const lamp = hour >= 17 && hour < 23.4 ? 130 : 0;
+        const awake = hour > 7.2 && hour < 8.4 || lamp > 0;
+        const noise = 31 + 1.5 * small(1.3, 0) + (awake ? 15 + 6 * small(0.8, 1) : 0);
         return [
             at,
             21.6 + 1.1 * Math.sin((hour - 13) / 24 * 2 * Math.PI) - 2.6 * aired + 0.25 * small(3.1, 1) + 0.6 * wave(day, 11),
@@ -329,7 +331,9 @@
             52_000 + 9_000 * wave(day, 3.7) + 26_000 * aired - 30_000 * cooking + 2_500 * small(2.2, 0),
             Math.max(0, 1_400 * sun * (0.75 + 0.25 * small(1.7, 1)) + lamp * (0.96 + 0.04 * small(0.7, 0)) + 4),
             Math.max(28, 97 + 2 * wave(day, 1.5) - 45 * Math.max(0, wave(day, 9, 2)) ** 3),
-        ].map((value, index) => index ? Math.round(value * [1, 100, 10, 10, 1, 1, 1][index]) / [1, 100, 10, 10, 1, 1, 1][index] : value);
+            noise,
+            noise + 6 + 5 * Math.abs(small(0.9, 2)) + (awake ? 9 * Math.abs(small(0.37, 1)) : 0),
+        ].map((value, index) => index ? Math.round(value * [1, 100, 10, 10, 1, 1, 1, 10, 10][index]) / [1, 100, 10, 10, 1, 1, 1, 10, 10][index] : value);
     }
 
     function room(from, to) {
@@ -340,9 +344,9 @@
         for (let at = Math.ceil(Math.max(from, first) / step) * step; at < Math.min(to, seconds); at += step) {
             points.push(roomAt(at));
         }
-        const [, temperature, humidity, pressure, gas, light, battery] = roomAt(seconds);
+        const [, temperature, humidity, pressure, gas, light, battery, sound, loudest] = roomAt(seconds);
         const last = {at: Math.floor(seconds) - Math.floor(seconds) % 10, number: 1, uptime: 86_400, usb: true, temperature: Math.round(temperature * 10) / 10, humidity: Math.round(humidity),
-            pressure, gas, light: [light, light, light, 0], battery_mv: 4080, battery};
+            pressure, gas, light: [light, light, light, 0], battery_mv: 4080, battery, sound, loudest};
         const ratio = Math.round(gas / 520) / 100;
         return {now: Math.floor(seconds), step, first, points, last, rssi: -58 - Math.floor(4 * Math.random()), contact_at: last.at, online: true,
             air: {state: ratio < 0.6 ? "worse" : ratio > 1.5 ? "better" : "usual", ratio, usual: 52_000}, calibrated: {usb: true, battery: true},
@@ -387,6 +391,7 @@
             at(20.61, "drawer_closed", {name: "Headphones"});
             at(20.58, "drawer_open", {name: "Headphones"});
             if (back % 5 === 1) at(17.2, "moved");
+            if (back % 3 === 0) at(19.4, "loud", {strongest: 81.3, usual: 44.8, seconds: 1.6});
             at(17, "light_on", {before: 6, after: 133});
         }
         return found.filter((event) => event.at >= from && event.at < to).slice(0, 40);

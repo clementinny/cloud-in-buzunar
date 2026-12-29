@@ -95,7 +95,7 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(self.send(items)[1], {"saved": 0})  # the answer was lost, the phone tries again
         status, room, headers = self.room()
         self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
-        self.assertEqual(room["points"][0], [minute, 25.0, 45.0, 1001.2, 50000.0, 100.0, 80.0])
+        self.assertEqual(room["points"][0], [minute, 25.0, 45.0, 1001.2, 50000.0, 100.0, 80.0, None, None])
         # Air that was not measured is missing, not zero.
         self.assertEqual(room["points"][1][1:5], [None, None, None, None])
         self.assertEqual((room["online"], room["rssi"], room["last"]["usb"], room["last"]["light"], room["last"]["battery"]), (True, -61, False, [5, 120, 7, 1], 80.0))
@@ -130,12 +130,22 @@ class RoomTests(unittest.TestCase):
         self.assertEqual([(a["alert_key"], a["title"]) for a in feed],
                          [("room:light", "The light was turned on"), ("room:moved", "The room sensor was moved")])
 
+    def test_how_loud_it_is(self):
+        now = int(time.time() * 1000)
+        data = struct.pack("<BB", 3, 0xFF) + bytes.fromhex(packet())[2:] + struct.pack("<6h2H", 0, 0, 0, 0, 0, 1000, 385, 721)
+        loud = struct.pack("<BBHIIHHH6x", 1, 6, 0xABCD, 1, 5, 840, 400, 16)
+        self.assertEqual(self.send([{"c": 2, "at": now, "d": data.hex()}, {"c": 3, "at": now, "d": loud.hex()}])[1]["saved"], 2)
+        room = self.room()[1]
+        self.assertEqual((room["points"][0][7:], room["last"]["sound"], room["last"]["loudest"]), ([38.5, 72.1], 38.5, 72.1))
+        self.assertEqual([(e["kind"], e["data"]) for e in room["events"]], [("loud", {"strongest": 84.0, "usual": 40.0, "seconds": 1.6})])
+        self.assertEqual(self.alerts(), ["room:loud"])
+
     def test_which_alerts_are_wanted(self):
         change = lambda body, headers=None: self.request("POST", "/api/room/alerts", body, headers=headers or self.admin)
         self.assertEqual(change({"light": False}, self.cookie("test-member"))[0], 403)
         for bad in ({}, {"light": 1}, {"door": True}):
             self.assertEqual(change(bad)[0], 400, bad)
-        self.assertEqual(change({"moved": False})[1]["alerts"], {"light": True, "moved": False, "drawer": True, "airing": True, "offline": True, "battery": True, "earthquake": True})
+        self.assertEqual(change({"moved": False})[1]["alerts"], {"light": True, "moved": False, "drawer": True, "airing": True, "offline": True, "battery": True, "earthquake": True, "loud": True})
         self.send([{"c": 3, "at": int(time.time() * 1000), "d": struct.pack("<BBHII12x", 1, 1, 7, 1, 0).hex()}])
         self.assertEqual((self.alerts(), self.room()[1]["alerts"]["moved"], len(self.room()[1]["events"])), ([], False, 1))
 

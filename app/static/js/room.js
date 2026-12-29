@@ -18,6 +18,7 @@
         {name: "Pressure", unit: "hPa", column: 3, least: 4, write: one},
         {name: "Air", unit: "kΩ", column: 4, least: 10, write: one, scale: 0.001, note: "higher is fresher"},
         {name: "Light", unit: "", column: 5, log: true, write: whole, note: "relative · grey: dark"},
+        {name: "Noise", unit: "dB", column: 7, high: 8, least: 20, write: whole, note: "average · shaded up to the loudest"},
         {name: "Battery", unit: "%", column: 6, fixed: [0, 100], write: whole},
     ];
     const AIR = {
@@ -26,11 +27,11 @@
 
     const EVENTS = {
         light_on: "The light was turned on", light_off: "The light was turned off", moved: "The sensor was moved",
-        drawer_open: "no longer in place", drawer_closed: "back in place", field: "Something magnetic moved nearby", other: "Something else",
+        drawer_open: "no longer in place", drawer_closed: "back in place", field: "Something magnetic moved nearby", loud: "A loud noise", other: "Something else",
     };
     const SWITCHES = {
         light: "The light is turned on", moved: "The sensor is moved", drawer: "The guarded object is gone",
-        airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low", earthquake: "An earthquake is felt",
+        airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low", earthquake: "An earthquake is felt", loud: "A loud noise is heard",
     };
 
     const find = (id) => document.querySelector(`#room-${id}`);
@@ -113,6 +114,7 @@
             tile("Pressure", known(last.pressure, one), "hPa"),
             tile("Air", AIR[air.state], "", airNote, true),
             tile("Light", last.light ? (last.light[1] < DARK ? "Dark" : "Lit") : "–", "", last.light ? `Level ${whole(last.light[1])}` : "", true),
+            ...((last.sound ?? null) === null ? [] : [tile("Noise", whole(last.sound), "dB", `Loudest ${whole(last.loudest)} dB in 10 s`)]),
             tile("Battery", known(last.battery), "%", last.usb ? "On USB power" : "On battery"),
         );
     }
@@ -130,6 +132,9 @@
             const text = make("div", "", `${event.data.name ? `${event.data.name}: ` : ""}${EVENTS[event.kind] || EVENTS.other}`);
             if (event.kind.startsWith("light")) {
                 text.append(make("small", "", `Level ${whole(event.data.before)} → ${whole(event.data.after)}`));
+            }
+            if (event.kind === "loud") {
+                text.append(make("small", "", `${whole(event.data.strongest)} dB for ${Math.max(1, Math.round(event.data.seconds))} s, usually ${whole(event.data.usual)} dB`));
             }
             item.append(when, text);
             return item;
@@ -304,8 +309,8 @@
     }
 
     function chart(measure) {
-        const points = data.points.filter((point) => point[measure.column] !== null)
-            .map((point) => ({at: point[0], value: point[measure.column] * (measure.scale || 1)}));
+        const points = data.points.filter((point) => (point[measure.column] ?? null) !== null)
+            .map((point) => ({at: point[0], value: point[measure.column] * (measure.scale || 1), high: point[measure.high] ?? null}));
         if (!points.length) return null;
 
         const figure = make("figure", "room-chart");
@@ -325,9 +330,12 @@
             const width = Math.max(200, svg.clientWidth);
             const [from, to] = [data.from, data.to];
             const x = (at) => EDGE.left + (at - from) / (to - from) * (width - EDGE.left - EDGE.right);
-            const scale = scaleOf(measure, values);
+            const scale = scaleOf(measure, measure.high ? [...values, ...points.map((point) => point.high ?? point.value)] : values);
             const y = (value) => HEIGHT - EDGE.bottom - scale.part(value) * (HEIGHT - EDGE.top - EDGE.bottom);
             const parts = [];
+            const corner = (at, value) => `${x(at).toFixed(1)} ${y(value).toFixed(1)}`;
+            const band = (some) => !measure.high || some.length < 2 ? [] : [draw("path", {class: "room-band",
+                d: `M${some.map((point) => corner(point.at, point.high ?? point.value)).join("L")}L${some.toReversed().map((point) => corner(point.at, point.value)).join("L")}Z`})];
             if (measure.log) {
                 let dark = null;
                 points.forEach((point, index) => {
@@ -351,14 +359,21 @@
                 }
             }
             let path = "";
+            let part = [];
             points.forEach((point, index) => {
                 const before = points[index - 1];
                 const starts = !before || point.at - before.at > data.step * 3;
+                if (starts) {
+                    parts.push(...band(part));
+                    part = [];
+                }
+                part.push(point);
                 path += `${starts ? "M" : "L"}${x(point.at).toFixed(1)} ${y(point.value).toFixed(1)}`;
                 const after = points[index + 1];
                 // A single point between two gaps has no length of its own.
                 if (starts && (!after || after.at - point.at > data.step * 3)) path += "h.01";
             });
+            parts.push(...band(part));
             const last = points.at(-1);
             parts.push(draw("path", {class: "room-path", d: path}), draw("circle", {class: "room-dot", r: 4, cx: x(last.at), cy: y(last.value)}),
                 draw("text", {class: "room-end", x: Math.min(x(last.at) + 8, width - EDGE.right + 8), y: y(last.value) + 4}, measure.write(last.value)));
@@ -378,7 +393,7 @@
                 cross.setAttribute("x2", x(point.at));
                 dot.setAttribute("cx", x(point.at));
                 dot.setAttribute("cy", y(point.value));
-                tip.replaceChildren(make("strong", "", withUnit(measure, point.value)), make("span", "", moment(point.at)));
+                tip.replaceChildren(make("strong", "", withUnit(measure, point.value)), ...(point.high === null ? [] : [make("span", "", `loudest ${withUnit(measure, point.high)}`)]), make("span", "", moment(point.at)));
                 const left = x(point.at) + 12;
                 tip.style.left = `${Math.max(4, left + 10 + tip.offsetWidth > width ? left - tip.offsetWidth - 12 : left + 12)}px`;
             };
@@ -435,14 +450,15 @@
 
     function drawTable() {
         const head = make("thead");
+        const columns = MEASURES.flatMap((m) => m.high ? [m, {...m, name: `${m.name}, loudest`, column: m.high}] : [m]);
         const names = make("tr");
-        names.append(make("th", "", "Time"), ...MEASURES.map((m) => make("th", "", m.unit ? `${m.name}, ${m.unit}` : m.name)));
+        names.append(make("th", "", "Time"), ...columns.map((m) => make("th", "", m.unit ? `${m.name}, ${m.unit}` : m.name)));
         names.querySelectorAll("th").forEach((cell) => { cell.scope = "col"; });
         head.append(names);
         const body = make("tbody");
         body.append(...data.points.toReversed().map((point) => {
             const row = make("tr");
-            row.append(make("td", "", moment(point[0])), ...MEASURES.map((m) => make("td", "", point[m.column] === null ? "–" : m.write(point[m.column] * (m.scale || 1)))));
+            row.append(make("td", "", moment(point[0])), ...columns.map((m) => make("td", "", (point[m.column] ?? null) === null ? "–" : m.write(point[m.column] * (m.scale || 1)))));
             return row;
         }));
         table.querySelector("table").replaceChildren(head, body);
