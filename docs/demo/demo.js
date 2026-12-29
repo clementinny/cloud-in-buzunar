@@ -310,6 +310,43 @@
         return {enabled: true, last_24_hours: 5, last_7_days: 6, addresses_7_days: 3, events, ports: [], sources: [{ip: "203.0.113.9", count: 2}, {ip: "198.51.100.7", count: 2}, {ip: "192.0.2.44", count: 2}]};
     }
 
+    /** An invented room at one moment: warmer in the evening, aired in the morning, lit when somebody is there. */
+    function roomAt(at) {
+        const when = new Date(at * 1000);
+        const hour = when.getHours() + when.getMinutes() / 60;
+        const day = at / 86_400;
+        const small = (period, phase) => wave(at / 3600, period, phase);
+        const aired = hour > 8 && hour < 10 ? Math.sin((hour - 8) / 2 * Math.PI) : 0;
+        const cooking = hour > 18.5 && hour < 20 ? Math.sin((hour - 18.5) / 1.5 * Math.PI) : 0;
+        const sun = Math.max(0, Math.sin((hour - 7.5) / 9.5 * Math.PI)) * (hour > 7.5 && hour < 17 ? 1 : 0);
+        const lamp = hour >= 17 && hour < 23.4 ? 130 : 0;
+        return [
+            at,
+            21.6 + 1.1 * Math.sin((hour - 13) / 24 * 2 * Math.PI) - 2.6 * aired + 0.25 * small(3.1, 1) + 0.6 * wave(day, 11),
+            46 + 4 * wave(day, 5.3) + 2 * small(7, 2) - 7 * aired + 6 * cooking,
+            1009 + 9 * wave(day, 6.4, 1) + 3 * wave(day, 2.3),
+            52_000 + 9_000 * wave(day, 3.7) + 26_000 * aired - 30_000 * cooking + 2_500 * small(2.2, 0),
+            Math.max(0, 1_400 * sun * (0.75 + 0.25 * small(1.7, 1)) + lamp * (0.96 + 0.04 * small(0.7, 0)) + 4),
+            Math.max(28, 97 + 2 * wave(day, 1.5) - 45 * Math.max(0, wave(day, 9, 2)) ** 3),
+        ].map((value, index) => index ? Math.round(value * [1, 100, 10, 10, 1, 1, 1][index]) / [1, 100, 10, 10, 1, 1, 1][index] : value);
+    }
+
+    function room(from, to) {
+        const seconds = Date.now() / 1000;
+        const first = Math.floor(now / 1000) - 240 * 86_400;
+        const step = (Math.floor((to - from) / 360 / 60) + 1) * 60;
+        const points = [];
+        for (let at = Math.ceil(Math.max(from, first) / step) * step; at < Math.min(to, seconds); at += step) {
+            points.push(roomAt(at));
+        }
+        const [, temperature, humidity, pressure, gas, light, battery] = roomAt(seconds);
+        const last = {at: Math.floor(seconds) - Math.floor(seconds) % 10, number: 1, uptime: 86_400, usb: true, temperature: Math.round(temperature * 10) / 10, humidity: Math.round(humidity),
+            pressure, gas, light: [light, light, light, 0], battery_mv: 4080, battery};
+        const ratio = Math.round(gas / 520) / 100;
+        return {now: Math.floor(seconds), step, first, points, last, rssi: -58 - Math.floor(4 * Math.random()), contact_at: last.at, online: true,
+            air: {state: ratio < 0.6 ? "worse" : ratio > 1.5 ? "better" : "usual", ratio, usual: 52_000}, calibrated: {usb: true, battery: true}};
+    }
+
     function earthquakes() {
         const quake = (minutes, region, magnitude, depth_km, latitude, longitude, alert = false) => ({time: ago(minutes), region, magnitude, depth_km, latitude, longitude, alert});
         return {enabled: true, updated_at: ago(0.6), alert_from: 4, earthquakes: [quake(95, "Romania", 3.1, 112, 45.55, 26.41), quake(880, "Romania", 4.3, 128, 45.61, 26.48, true),
@@ -567,6 +604,12 @@
         }
         if (is("GET", "/api/system/honeypot")) return honeypot();
         if (is("GET", "/api/system/earthquakes")) return earthquakes();
+        if (is("GET", "/api/room")) return room(Number(query.get("from")), Number(query.get("to")));
+        if (is("POST", "/api/room/calibration")) {
+            const offset = Math.round((roomAt(now / 1000)[1] + 2.4 - body.celsius) * 100) / 100;
+            if (Math.abs(offset) > 15) return refuse(409, "The sensor sent nothing in the last minutes, or the difference is over 15 °C.");
+            return {offset, usb: true};
+        }
         if (is("GET", "/api/admin/backups")) return {count: 5, backups: backups()};
         if (is("POST", /^\/api\/admin\/backups\/.+\/verify$/)) return {backup: {sha256: "3f7a9c0d51be8e24", valid: true}};
         if (is("GET", "/api/admin/migrations")) return {count: 0, migrations: []};

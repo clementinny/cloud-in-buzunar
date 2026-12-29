@@ -302,7 +302,7 @@ fn calibrate(db: &Connection, celsius: f64) -> rusqlite::Result<Option<Value>> {
     Ok(Some(json!({"offset": offset, "usb": usb >= 0.5})))
 }
 
-pub async fn handle(files: Arc<Files>, mut req: Request) -> Result<Response, Request> {
+pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request> {
     let writes = match (req.method(), req.uri().path()) {
         (&Method::GET, PATH) => false,
         (&Method::POST, CALIBRATION) => true,
@@ -312,11 +312,13 @@ pub async fn handle(files: Arc<Files>, mut req: Request) -> Result<Response, Req
     let Some(session) = files.web.session(req.headers(), now) else {
         return Ok(error(StatusCode::UNAUTHORIZED, "Authentication required"));
     };
-    let number = |name| query_param(req.uri().query(), name).flatten().and_then(|text| text.parse::<i64>().ok());
-    let span = number("from").zip(number("to")).filter(|(from, to)| *from > 0 && from < to && to - from <= LONGEST);
+    let span = {
+        let number = |name| query_param(req.uri().query(), name).flatten().and_then(|text| text.parse::<i64>().ok());
+        number("from").zip(number("to")).filter(|(from, to)| *from > 0 && from < to && to - from <= LONGEST)
+    };
     let mut celsius = None;
     if writes {
-        let Ok((parts, body)) = crate::auth::buffer(std::mem::take(&mut req)).await else {
+        let Ok((parts, body)) = crate::auth::buffer(req).await else {
             return Ok(error(StatusCode::BAD_REQUEST, "The request is incomplete."));
         };
         celsius = crate::auth::json_object(&parts.headers, &body).and_then(|p| p.get("celsius")?.as_f64()).filter(|c| (-30.0..=60.0).contains(c));

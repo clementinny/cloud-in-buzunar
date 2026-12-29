@@ -469,7 +469,7 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
 /// Below the two seconds that `restart_rust` in cloud-services.sh waits before starting again.
 const STOP_WITHIN: Duration = Duration::from_millis(1500);
 
-const PAGES: [(&str, &str, &str); 10] = [
+const PAGES: [(&str, &str, &str); 11] = [
     ("/", "dashboard", "index"),
     ("/ai", "ai.ai_page", "ai"),
     ("/downloads", "downloads.downloads_page", "downloads"),
