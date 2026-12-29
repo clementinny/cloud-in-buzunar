@@ -2,3 +2,11 @@
 &bmi270 {
 	status = "okay";
 };
+
+/*
+ * The power regulator saves energy by working in bursts, and the ADXL362 feels each of them as a
+ * jump of 17 mg. battery.c keeps it working steadily while USB pays for it.
+ */
+&npm1100_force_pwm_mode {
+	status = "okay";
+};

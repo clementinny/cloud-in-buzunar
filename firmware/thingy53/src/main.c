@@ -215,8 +215,8 @@ static void report(const struct reading *r)
 	LOG_INF("#%u flags=%02x air=%d.%02uC %u.%02u%% %uPa gas=%uohm", r->sequence, r->flags,
 		r->temperature_centi / 100, (unsigned int)(abs(r->temperature_centi) % 100),
 		r->humidity_centi / 100, r->humidity_centi % 100, r->pressure_pa, r->gas_ohm);
-	LOG_INF("#%u field %d %d %d, lies %d %d %d", r->sequence, r->field[0], r->field[1], r->field[2],
-		r->acceleration[0], r->acceleration[1], r->acceleration[2]);
+	LOG_INF("#%u field %d %d %d, lies %d %d %d, calm below %u/10 mg", r->sequence, r->field[0], r->field[1], r->field[2],
+		r->acceleration[0], r->acceleration[1], r->acceleration[2], motion_level());
 	LOG_INF("#%u light r=%u g=%u b=%u ir=%u battery=%umV %u%%", r->sequence, r->red, r->green,
 		r->blue, r->infrared, r->battery_mv, r->battery_percent);
 }

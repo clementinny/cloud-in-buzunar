@@ -21,6 +21,8 @@ LOG_MODULE_REGISTER(motion, LOG_LEVEL_INF);
 #define FLOOR_MG  4.0f
 /* After the shake has ended, a little of the silence that follows. */
 #define AFTER_END (SHAKE_HZ * 3)
+/* The better sensor needs a moment to wake up; its first values are zero. */
+#define WAKE_UP   (SHAKE_HZ / 5)
 
 static const struct device *const accelerometer = DEVICE_DT_GET(DT_NODELABEL(adxl362));
 static const struct device *const recorder = DEVICE_DT_GET(DT_NODELABEL(bmi270));
@@ -31,7 +33,7 @@ static const struct spi_dt_spec adxl_bus =
 static K_THREAD_STACK_DEFINE(stack, 3072);
 static struct k_thread thread;
 static atomic_t moved_flag, shake_flag, report_flag;
-static atomic_t valid;
+static atomic_t valid, level_now;
 static K_MUTEX_DEFINE(lock);
 static float latest[3];
 static int64_t shake_began;
@@ -91,6 +93,27 @@ static void keep(int16_t out[3], const float mg[3])
 	}
 }
 
+/* The two sensors do not agree about gravity: moves the first part of the wave to the second. */
+static void join(uint16_t seam, uint16_t to)
+{
+	uint16_t quiet = MIN(seam, SHAKE_HZ * 2), last = MIN(to - seam, SHAKE_HZ * 2);
+
+	for (int k = 0; k < 3 && quiet > 0 && last > 0; k++) {
+		int32_t first = 0, second = 0, shift;
+
+		for (int i = 0; i < quiet; i++) {
+			first += wave[i][k];
+		}
+		for (int i = to - last; i < to; i++) {
+			second += wave[i][k];
+		}
+		shift = second / last - first / quiet;
+		for (int i = 0; i < seam; i++) {
+			wave[i][k] = (int16_t)CLAMP(wave[i][k] + shift, INT16_MIN, INT16_MAX);
+		}
+	}
+}
+
 /* The strongest of the wave itself; it was recorded by the better sensor. */
 static void measure(uint16_t from, uint16_t to, struct shake_report *r)
 {
@@ -127,7 +150,7 @@ static void watch(void *a, void *b, void *c)
 	struct moved moved = {0};
 	struct shake_report now = {0};
 	int64_t next = k_uptime_get();
-	uint16_t recorded = 0, left = 0;
+	uint16_t recorded = 0, left = 0, seam = 0;
 	bool recording = false, better = false, second = false;
 	float mg[3], fine[3];
 
@@ -141,6 +164,7 @@ static void watch(void *a, void *b, void *c)
 			enum shake_change change = shake_sample(&shake, mg);
 
 			atomic_set(&valid, 1);
+			atomic_set(&level_now, (atomic_val_t)(shake_level(&shake) * 10));
 			k_mutex_lock(&lock, K_FOREVER);
 			memcpy(latest, mg, sizeof(latest));
 			k_mutex_unlock(&lock);
@@ -166,13 +190,21 @@ static void watch(void *a, void *b, void *c)
 						memcpy(wave[i], before[(before_at + i) % WAVE_BEFORE], sizeof(wave[i]));
 					}
 					recorded = WAVE_BEFORE;
+					seam = 0;
 					left = WAVE_LENGTH - WAVE_BEFORE;
 				}
 			}
 			if (recording) {
-				/* The first samples of the better sensor are its own waking up. */
-				bool use = better && recorded >= WAVE_BEFORE + 5 && sample(recorder, fine) == 0;
+				bool use = better && recorded >= WAVE_BEFORE + WAKE_UP && sample(recorder, fine) == 0;
 
+				/* All of the rest comes from the same sensor, or the wave would have steps. */
+				if (use && seam == 0) {
+					seam = recorded;
+				} else if (!use && seam > 0) {
+					memcpy(fine, (float[]){wave[recorded - 1][0] / 10.0f, wave[recorded - 1][1] / 10.0f,
+							       wave[recorded - 1][2] / 10.0f}, sizeof(fine));
+					use = true;
+				}
 				keep(wave[recorded++], use ? fine : mg);
 				left--;
 				if (change == SHAKE_ENDED) {
@@ -188,7 +220,10 @@ static void watch(void *a, void *b, void *c)
 						now.duration = (uint16_t)(shake.samples * 10 / SHAKE_HZ);
 					}
 					now.samples = recorded;
-					measure(better ? WAVE_BEFORE + 5 : 0, recorded, &now);
+					if (seam > 0) {
+						join(seam, recorded);
+					}
+					measure(0, recorded, &now);
 					k_mutex_lock(&lock, K_FOREVER);
 					report = now;
 					k_mutex_unlock(&lock);
@@ -262,6 +297,11 @@ const int16_t (*motion_wave(void))[3]
 void motion_wave_sent(void)
 {
 	atomic_set(&wave_taken, 0);
+}
+
+uint16_t motion_level(void)
+{
+	return (uint16_t)atomic_get(&level_now);
 }
 
 void motion_read(struct reading *reading)

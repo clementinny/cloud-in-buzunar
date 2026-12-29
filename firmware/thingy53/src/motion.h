@@ -26,5 +26,7 @@ bool motion_took_shake(int64_t *began_ms, uint16_t *level);
 bool motion_took_report(struct shake_report *report);
 const int16_t (*motion_wave(void))[3];
 void motion_wave_sent(void);
+/* The vibration that counts as strong now, in tenths of a mg: it follows the noise. */
+uint16_t motion_level(void);
 void motion_read(struct reading *reading);
 int field_read(struct reading *reading);
