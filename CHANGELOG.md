@@ -2,6 +2,14 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
+## [1.0.21] - Unreleased
+
+### Added
+
+- Room sensors: a Thingy:53 with its own firmware measures the air, the light and its battery, and
+  the companion app passes the readings on to the server from a process of its own
+- A Room page with the values now, charts from six hours to a year, a table and calibration
+
 ## [1.0.20] - 2026-12-28
 
 ### Added

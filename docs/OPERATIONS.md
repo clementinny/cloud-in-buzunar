@@ -637,6 +637,35 @@ Accepted formats are JPEG, PNG, WebP, GIF, AVIF, HEIC and HEIF, up to 200 MB;
 RAW files are skipped. Desktop browsers may not display HEIC. The copies are not
 part of the daily backups.
 
+## Room sensors
+
+**Dashboard > Room** (`/room`, administrators only) shows what a Nordic Thingy:53 measures in the
+room: temperature, humidity, pressure, air, light and its battery, now and over up to a year. The
+firmware, its packets and how to write it are described in
+[`firmware/thingy53`](../firmware/thingy53/README.md).
+
+The readings travel over Bluetooth to the companion app on the server phone, which passes them to
+the server. The app listens in a process of its own (`:node`), so nothing that happens to Bluetooth
+can stop the camera or the recording. What the server did not confirm is kept, up to about eight
+hours of readings, and sent again.
+
+To pair the phone with the sensor:
+
+1. Connect the sensor to a computer over USB and open its serial port: the code appears there.
+2. Hold the large button for three seconds, until the blue light blinks.
+3. On the phone, open **Settings > Bluetooth**, choose **Cloud node** and type the code.
+4. Restart the app's monitor, or the phone. The app finds the paired sensor by itself. It does not
+   scan, so it needs no location permission.
+
+Only one phone is paired at a time: a new one takes the place of the old. The app accepts packets
+only over a link encrypted with the key agreed at pairing, so a stranger who copies the name and
+address of the sensor is refused.
+
+One row is kept for each minute, and after 30 days one for each quarter of an hour. The sensor
+warms itself, so the page can calibrate it against a thermometer, separately for USB power and
+battery; the humidity is corrected with the temperature. The air value is compared only with the
+usual one of the same room. It is not a CO₂ measurement and not a safety alarm.
+
 ## Earthquake alerts
 
 The server checks the public [EMSC](https://www.seismicportal.eu/) catalogue
