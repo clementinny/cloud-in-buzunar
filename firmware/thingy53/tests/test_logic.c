@@ -206,6 +206,7 @@ static struct shake shaken;
 static uint32_t noise;
 static int began, ended;
 static struct shake at_end;
+static float gravity[3] = {0, 0, 1000};
 
 static void feel(int samples, float amplitude, float hertz, float rough)
 {
@@ -216,9 +217,9 @@ static void feel(int samples, float amplitude, float hertz, float rough)
 			noise = noise * 1103515245u + 12345u;
 			mg[k] = rough * ((float)(noise >> 16 & 0x7fff) / 16384.0f - 1.0f);
 		}
-		mg[0] += wave;
-		mg[1] += wave / 2;
-		mg[2] += 1000;
+		mg[0] += gravity[0] + wave;
+		mg[1] += gravity[1] + wave / 2;
+		mg[2] += gravity[2];
 		switch (shake_sample(&shaken, mg)) {
 		case SHAKE_BEGAN:
 			began++;
@@ -262,6 +263,19 @@ static void test_shake(void)
 	feel(SHAKE_HZ * 300, 0, 1, 7);
 	feel(SHAKE_HZ * 8, 20, 2, 7);
 	assert(began == 3);
+	/* Carried to another place and put down on another side: after half a minute it feels again. */
+	for (int seconds = 15; seconds <= 90; seconds += 25) {
+		float first = gravity[0];
+
+		feel(SHAKE_HZ * 60, 0, 1, 7);
+		feel(SHAKE_HZ * seconds, 0, 1, 700);
+		gravity[0] = gravity[2];
+		gravity[2] = first;
+		feel(SHAKE_HZ * 30, 0, 1, 7);
+		began = 0;
+		feel(SHAKE_HZ * 6, 60, 2, 7);
+		assert(began == 1);
+	}
 }
 
 int main(void)

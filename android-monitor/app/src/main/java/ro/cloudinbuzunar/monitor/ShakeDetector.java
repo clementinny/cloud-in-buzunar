@@ -22,9 +22,22 @@ final class ShakeDetector {
     /** One hard knock must not move the idea of where gravity points. */
     private static final double MEAN_LIMIT = 20;
     private static final double MEAN_SHARE = 0.005;
+    /**
+     * When most of what is felt does not swing, the phone was tilted or put down elsewhere. What
+     * remains in the drift after a knock is more than what is felt then, and does not count.
+     */
+    private static final double DRIFT_SHARE = 0.02;
+    private static final double DRIFT_PART = 0.6;
+    private static final double DRIFT_MOST = 1.6;
+    private static final double TILT_SHARE = 0.05;
+    /** Ten times calmer than usual: whatever made the noise is over, so it is forgotten sooner. */
+    private static final double CALM_SHARE = 1.0 / (HZ * 3);
+    /** Being carried must not make it deaf: 900 is 30 mg, squared. */
+    private static final double USUAL_MOST = 900;
 
     private final double least;
     private final double[] mean = new double[3];
+    private final double[] drift = new double[3];
     private final double[][] last = new double[4][3];
     private final boolean[] busy = new boolean[WINDOW];
     private double usual;
@@ -69,9 +82,11 @@ final class ShakeDetector {
 
         for (int axis = 0; axis < 3; axis++) {
             away[axis] = now[axis] - mean[axis];
-            mean[axis] += settling > 0
-                ? away[axis] * 0.05
-                : Math.max(-MEAN_LIMIT, Math.min(MEAN_LIMIT, away[axis])) * MEAN_SHARE;
+
+            if (settling > 0) {
+                mean[axis] += away[axis] * 0.05;
+                drift[axis] = 0;
+            }
         }
 
         if (settling > 0) {
@@ -82,19 +97,32 @@ final class ShakeDetector {
         double energy = 0;
         double along = 0;
         double weight = 0;
+        double turned = 0;
+        double[] smooth = new double[3];
 
         // The mean of four samples: what remains is slower than about ten hertz.
         for (int axis = 0; axis < 3; axis++) {
-            double smooth = (last[0][axis] + last[1][axis] + last[2][axis] + last[3][axis]) / 4;
-            energy += smooth * smooth;
-            along += smooth * mean[axis];
+            smooth[axis] = (last[0][axis] + last[1][axis] + last[2][axis] + last[3][axis]) / 4;
+            energy += smooth[axis] * smooth[axis];
+            drift[axis] += (away[axis] - drift[axis]) * DRIFT_SHARE;
+            turned += drift[axis] * drift[axis];
+        }
+
+        boolean tilted = turned > DRIFT_PART * energy && turned < DRIFT_MOST * energy;
+
+        for (int axis = 0; axis < 3; axis++) {
+            mean[axis] += tilted
+                ? drift[axis] * TILT_SHARE
+                : Math.max(-MEAN_LIMIT, Math.min(MEAN_LIMIT, away[axis])) * MEAN_SHARE;
+            along += smooth[axis] * mean[axis];
             weight += mean[axis] * mean[axis];
         }
 
         boolean over = energy > strong();
 
         if (!active) {
-            usual += (Math.min(energy, 4 * strong() / OVER_USUAL) - usual) * USUAL_SHARE;
+            usual += (Math.min(energy, 4 * strong() / OVER_USUAL) - usual)
+                * (energy < usual / 10 ? CALM_SHARE : USUAL_SHARE);
         }
 
         count += (over ? 1 : 0) - (busy[position] ? 1 : 0);
@@ -124,7 +152,7 @@ final class ShakeDetector {
             if (samples >= LONGEST) {
                 // A machine nearby, or the phone was carried away: this is now the usual.
                 settling = SETTLE;
-                usual = Math.max(usual, total / samples);
+                usual = Math.max(usual, Math.min(total / samples, USUAL_MOST));
                 Arrays.fill(busy, false);
                 count = 0;
             }

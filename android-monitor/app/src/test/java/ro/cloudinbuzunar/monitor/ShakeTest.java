@@ -15,6 +15,7 @@ public final class ShakeTest {
     private int began;
     private int ended;
     private double[] atEnd;
+    private final double[] gravity = {0, 0, 1000};
 
     private void feel(int samples, double amplitude, double hertz, double rough) {
         for (int index = 0; index < samples; index++) {
@@ -26,7 +27,7 @@ public final class ShakeTest {
                 mg[axis] = rough * ((noise >>> 16 & 0x7fff) / 16384.0 - 1);
             }
 
-            switch (detector.sample(mg[0] + wave, mg[1] + wave / 2, mg[2] + 1000)) {
+            switch (detector.sample(mg[0] + gravity[0] + wave, mg[1] + gravity[1] + wave / 2, mg[2] + gravity[2])) {
                 case BEGAN -> began++;
                 case ENDED -> {
                     ended++;
@@ -64,6 +65,19 @@ public final class ShakeTest {
         feel(HZ * 300, 0, 1, rough);
         feel(HZ * 8, 20, 2, rough);
         assertEquals(3, began);
+
+        // Carried to another place and put down on another side: after half a minute it feels again.
+        for (int seconds : new int[] {15, 40, 90}) {
+            feel(HZ * 60, 0, 1, rough);
+            feel(HZ * seconds, 0, 1, 700);
+            double first = gravity[0];
+            gravity[0] = gravity[2];
+            gravity[2] = first;
+            feel(HZ * 30, 0, 1, rough);
+            began = 0;
+            feel(HZ * 6, 60, 2, rough);
+            assertEquals("after " + seconds + " s of being carried", 1, began);
+        }
     }
 
     @Test

@@ -14,6 +14,18 @@
 /* One hard knock must not move the idea of where gravity points. */
 #define MEAN_LIMIT  20.0f
 #define MEAN_SHARE  0.005f
+/*
+ * When most of what is felt does not swing, the device was tilted or put down elsewhere. What
+ * remains in the drift after a knock is more than what is felt then, and does not count.
+ */
+#define DRIFT_SHARE 0.02f
+#define DRIFT_PART  0.6f
+#define DRIFT_MOST  1.6f
+#define TILT_SHARE  0.05f
+/* Ten times calmer than usual: whatever made the noise is over, so it is forgotten sooner. */
+#define CALM_SHARE  (1.0f / (SHAKE_HZ * 3))
+/* Being carried must not make it deaf: 900 is 30 mg, squared. */
+#define USUAL_MOST  900.0f
 
 static float limited(float value, float limit)
 {
@@ -42,8 +54,8 @@ float shake_level(const struct shake *s)
 
 enum shake_change shake_sample(struct shake *s, const float mg[3])
 {
-	float away[3], smooth[3] = {0}, energy = 0, along = 0, weight = 0, across;
-	bool over;
+	float away[3], smooth[3] = {0}, energy = 0, along = 0, weight = 0, turned = 0, across;
+	bool over, tilted;
 
 	if (!s->started) {
 		s->started = true;
@@ -52,7 +64,10 @@ enum shake_change shake_sample(struct shake *s, const float mg[3])
 	}
 	for (int i = 0; i < 3; i++) {
 		away[i] = mg[i] - s->mean[i];
-		s->mean[i] += s->settling ? away[i] * 0.05f : limited(away[i], MEAN_LIMIT) * MEAN_SHARE;
+		if (s->settling) {
+			s->mean[i] += away[i] * 0.05f;
+			s->drift[i] = 0;
+		}
 	}
 	memmove(s->last[1], s->last[0], sizeof(s->last) - sizeof(s->last[0]));
 	memcpy(s->last[0], away, sizeof(away));
@@ -66,6 +81,13 @@ enum shake_change shake_sample(struct shake *s, const float mg[3])
 			smooth[i] += s->last[k][i] / 4;
 		}
 		energy += smooth[i] * smooth[i];
+		s->drift[i] += (away[i] - s->drift[i]) * DRIFT_SHARE;
+		turned += s->drift[i] * s->drift[i];
+	}
+	tilted = turned > DRIFT_PART * energy && turned < DRIFT_MOST * energy;
+	for (int i = 0; i < 3; i++) {
+		s->mean[i] += tilted ? s->drift[i] * TILT_SHARE
+				     : limited(away[i], MEAN_LIMIT) * MEAN_SHARE;
 		along += smooth[i] * s->mean[i];
 		weight += s->mean[i] * s->mean[i];
 	}
@@ -73,7 +95,8 @@ enum shake_change shake_sample(struct shake *s, const float mg[3])
 	if (!s->active) {
 		float most = 4 * strong(s) / OVER_USUAL;
 
-		s->usual += ((energy < most ? energy : most) - s->usual) * USUAL_SHARE;
+		s->usual += ((energy < most ? energy : most) - s->usual) *
+			    (energy < s->usual / 10 ? CALM_SHARE : USUAL_SHARE);
 	}
 	s->count += over - s->busy[s->position];
 	s->busy[s->position] = over;
@@ -99,7 +122,7 @@ enum shake_change shake_sample(struct shake *s, const float mg[3])
 		if (s->samples >= LONGEST) {
 			/* A machine nearby, or the node was carried away: this is now the usual. */
 			s->settling = SETTLE;
-			s->usual = fmaxf(s->usual, s->total / s->samples);
+			s->usual = fmaxf(s->usual, fminf(s->total / s->samples, USUAL_MOST));
 			memset(s->busy, 0, sizeof(s->busy));
 			s->count = 0;
 		}
