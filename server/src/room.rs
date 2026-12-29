@@ -303,6 +303,11 @@ fn calibrate(db: &Connection, celsius: f64) -> rusqlite::Result<Option<Value>> {
 }
 
 pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request> {
+    // The phone's own requests are answered by `device.rs`; anyone else learns only that a key is needed.
+    let keyed = req.headers().contains_key(header::AUTHORIZATION) && !req.headers().contains_key(header::COOKIE);
+    if req.uri().path() == "/api/monitor/node" && !keyed {
+        return Ok(error(StatusCode::UNAUTHORIZED, "Monitor device authentication required"));
+    }
     let writes = match (req.method(), req.uri().path()) {
         (&Method::GET, PATH) => false,
         (&Method::POST, CALIBRATION) => true,

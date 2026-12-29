@@ -103,7 +103,7 @@
             tile("Humidity", known(last.humidity), "%"),
             tile("Pressure", known(last.pressure, one), "hPa"),
             tile("Air", AIR[air.state], "", airNote, true),
-            tile("Light", last.light ? (last.light[1] < DARK ? "Dark" : "Light") : "–", "", last.light ? `Level ${whole(last.light[1])}` : "", true),
+            tile("Light", last.light ? (last.light[1] < DARK ? "Dark" : "Lit") : "–", "", last.light ? `Level ${whole(last.light[1])}` : "", true),
             tile("Battery", known(last.battery), "%", last.usb ? "On USB power" : "On battery"),
         );
     }
