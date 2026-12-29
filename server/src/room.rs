@@ -3,26 +3,36 @@
 //!   `POST /api/monitor/node`            packets of the node, from the phone that hears it (device token)
 //!   `GET  /api/room?from=<s>&to=<s>`    the last reading and the history, administrators only
 //!   `POST /api/room/calibration`        `{"celsius": 22.5}`: what a real thermometer shows now
+//!   `POST /api/room/alerts`             `{"light": false, ...}`: which alerts are wanted
+//!   `POST /api/room/drawer`             `{"learn": "closed"|"open"}` or `{"forget": true}`
+//!
+//! The node reports only what it felt: a jump of the light, of the magnetic field, a movement. What
+//! that means and whether it is worth an alert is decided here, so it can change without writing
+//! new firmware. The phone of the owner keeps quiet about all of it on the home Wi-Fi.
 //!
 //! The phone passes the packets on as they came, so a new kind of packet needs no new app.
 //! One row is kept for each minute, and after a month one for each quarter of an hour.
 
-use crate::files::{Files, blocking, error, find_user, open, query_param, refresh};
+use crate::files::{Files, blocking, error, find_user, isoformat, open, query_param, refresh};
 use axum::{
     Json,
     extract::Request,
     http::{HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use chrono::Utc;
-use rusqlite::{Connection, params};
-use serde_json::{Value, json};
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Map, Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
 
 const PATH: &str = "/api/room";
 const CALIBRATION: &str = "/api/room/calibration";
-/// Characteristic `7b0c0002-…` of the node.
+const ALERTS: &str = "/api/room/alerts";
+const DRAWER: &str = "/api/room/drawer";
+/// Characteristics `7b0c0002-…`, `7b0c0003-…` and `7b0c0004-…` of the node.
 const READING: u64 = 2;
+const EVENT: u64 = 3;
+const CONFIRM: u64 = 4;
 const MAX_ITEMS: usize = 500;
 /// The phone keeps what it could not send, but not for ever.
 const OLDEST: i64 = 8 * 86400;
@@ -36,6 +46,20 @@ const SILENT: i64 = 60;
 const USUAL_DAYS: i64 = 7;
 const USUAL_MINUTES: i64 = 720;
 const MAX_OFFSET: f64 = 15.0;
+/// An event that waited for the phone longer than this is history, not news.
+const NEWS: i64 = 600;
+/// The same alert again only after this many minutes.
+const PAUSE_MINUTES: i64 = 10;
+const AIRING_PAUSE_MINUTES: i64 = 180;
+const OFFLINE_AFTER: i64 = 600;
+const HUMID: f64 = 70.0;
+const KEEP_FIELD: i64 = 3 * 86400;
+const KEEP_EVENTS: i64 = 400 * 86400;
+const LISTED: i64 = 40;
+/// Tenths of a microtesla: open and closed must differ by this much to be told apart.
+const DRAWER_LEAST: f64 = 150.0;
+const DRAWER_SAME: f64 = 60.0;
+const KINDS: [&str; 6] = ["light", "moved", "drawer", "airing", "offline", "battery"];
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS room_minutes (
@@ -58,7 +82,21 @@ CREATE TABLE IF NOT EXISTS room_state (
     offset_usb REAL,
     offset_battery REAL
 );
-INSERT OR IGNORE INTO room_state (id) VALUES (1);";
+INSERT OR IGNORE INTO room_state (id) VALUES (1);
+CREATE TABLE IF NOT EXISTS room_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    boot INTEGER,
+    sequence INTEGER,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    UNIQUE (boot, sequence)
+);
+CREATE INDEX IF NOT EXISTS room_events_time ON room_events (at);
+CREATE TABLE IF NOT EXISTS room_field (at INTEGER PRIMARY KEY, low_json TEXT NOT NULL, high_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS room_settings (name TEXT PRIMARY KEY, value_json TEXT NOT NULL);";
+
+type Vector = [i16; 3];
 
 #[derive(Debug, PartialEq)]
 struct Reading {
@@ -71,6 +109,9 @@ struct Reading {
     light: Option<[u16; 4]>,
     /// mV and %.
     battery: Option<(u16, u8)>,
+    /// Magnetic field in tenths of a microtesla, and where gravity points in mg (since version 2).
+    field: Option<Vector>,
+    lies: Option<Vector>,
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
@@ -82,12 +123,13 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 
 /// The packet is described in `firmware/thingy53/README.md`.
 fn decode(b: &[u8]) -> Option<Reading> {
-    if b.len() != 33 || b[0] != 1 {
+    if !matches!((b.first(), b.len()), (Some(1), 33) | (Some(2), 45)) {
         return None;
     }
     let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
     let has = |flag: u8| b[1] & flag != 0;
+    let vector = |flag: u8, i: usize| (b[0] == 2 && has(flag)).then(|| [0, 2, 4].map(|n| u16_at(i + n) as i16));
     let air = (f64::from(u16_at(10) as i16) / 100.0, f64::from(u16_at(12)) / 100.0, f64::from(u32_at(14)) / 100.0);
     // Outside what the sensor can measure, the packet is damaged or not from it.
     let sane = (-40.0..=85.0).contains(&air.0) && (0.0..=100.0).contains(&air.1) && (300.0..=1100.0).contains(&air.2);
@@ -99,7 +141,51 @@ fn decode(b: &[u8]) -> Option<Reading> {
         gas: has(4).then(|| f64::from(u32_at(18))).filter(|gas| *gas > 0.0),
         light: has(8).then(|| [u16_at(22), u16_at(24), u16_at(26), u16_at(28)]),
         battery: has(16).then(|| (u16_at(30), b[32].min(100))),
+        field: vector(32, 33),
+        lies: vector(64, 39),
     })
+}
+
+#[derive(Debug, PartialEq)]
+struct Event {
+    boot: u16,
+    sequence: u32,
+    /// Milliseconds between the event and the packet.
+    age: i64,
+    felt: Felt,
+}
+
+#[derive(Debug, PartialEq)]
+enum Felt {
+    Moved,
+    Light { before: u16, after: u16 },
+    Field { before: Vector, after: Vector },
+    /// From a newer firmware: kept, but not understood.
+    Other(u8),
+}
+
+fn decode_event(b: &[u8]) -> Option<Event> {
+    if b.len() != 24 || b[0] != 1 {
+        return None;
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let vector = |i: usize| [0, 2, 4].map(|n| u16_at(i + n) as i16);
+    Some(Event {
+        boot: u16_at(2),
+        sequence: u32_at(4),
+        age: i64::from(u32_at(8)) * 100,
+        felt: match b[1] {
+            1 => Felt::Moved,
+            2 => Felt::Light { before: u16_at(12), after: u16_at(14) },
+            3 => Felt::Field { before: vector(12), after: vector(18) },
+            other => Felt::Other(other),
+        },
+    })
+}
+
+fn apart(a: Vector, b: Vector) -> f64 {
+    a.iter().zip(b).map(|(a, b)| (f64::from(*a) - f64::from(b)).powi(2)).sum::<f64>().sqrt()
 }
 
 /// Water the air can hold at this temperature (Magnus formula, only its ratios are used).
@@ -147,7 +233,139 @@ fn save(db: &Connection, at: i64, r: &Reading) -> rusqlite::Result<()> {
     Ok(())
 }
 
+fn setting(db: &Connection, name: &str) -> rusqlite::Result<Value> {
+    let text: Option<String> = db.query_row("SELECT value_json FROM room_settings WHERE name = ?1", [name], |r| r.get(0)).optional()?;
+    Ok(text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null))
+}
+
+fn set(db: &Connection, name: &str, value: &Value) -> rusqlite::Result<()> {
+    db.execute("INSERT OR REPLACE INTO room_settings (name, value_json) VALUES (?1, ?2)", params![name, value.to_string()])?;
+    Ok(())
+}
+
+/// All of them, unless the owner turned one off.
+fn wanted(db: &Connection) -> rusqlite::Result<Map<String, Value>> {
+    let saved = setting(db, "alerts")?;
+    Ok(KINDS.iter().map(|kind| ((*kind).to_owned(), json!(saved[*kind] != false))).collect())
+}
+
+/// Writes an alert, unless this kind is turned off or the same one came shortly before.
+fn alert(db: &Connection, kind: &str, severity: &str, title: &str, message: &str, pause: i64) -> rusqlite::Result<bool> {
+    let now = Utc::now();
+    let enabled = db.query_row("SELECT enabled FROM system_alert_settings WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or(false);
+    if !enabled || wanted(db)?[kind] != true {
+        return Ok(false);
+    }
+    let written = db.execute(
+        "INSERT INTO system_alert_events (alert_key, category, severity, title, message, event_type, created_at)
+         SELECT ?1, 'room', ?2, ?3, ?4, 'triggered', ?5
+         WHERE NOT EXISTS (SELECT 1 FROM system_alert_events WHERE alert_key = ?1 AND created_at > ?6)",
+        params![format!("room:{kind}"), severity, title, message, isoformat(now), isoformat(now - chrono::Duration::minutes(pause))],
+    )?;
+    Ok(written > 0)
+}
+
+fn clock(at: i64) -> String {
+    DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(&chrono::Local).format("%H:%M:%S").to_string()
+}
+
+fn note(db: &Connection, source: Option<(u16, u32)>, at: i64, kind: &str, data: &Value) -> rusqlite::Result<bool> {
+    let added = db.execute(
+        "INSERT OR IGNORE INTO room_events (boot, sequence, at, kind, data_json) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![source.map(|s| s.0), source.map(|s| s.1), at, kind, data.to_string()],
+    )?;
+    Ok(added > 0)
+}
+
+fn vector_of(value: &Value) -> Option<Vector> {
+    let number = |i: usize| value[i].as_i64().and_then(|n| i16::try_from(n).ok());
+    Some([number(0)?, number(1)?, number(2)?])
+}
+
+/// A magnet on the drawer: which of the two learned fields is this one like?
+fn drawer(db: &Connection, at: i64, now: i64, field: Vector) -> rusqlite::Result<()> {
+    let learned = setting(db, "drawer")?;
+    let (Some(closed), Some(open)) = (vector_of(&learned["closed"]), vector_of(&learned["open"])) else {
+        return Ok(());
+    };
+    let (from_closed, from_open) = (apart(field, closed), apart(field, open));
+    // Once the node itself was moved, its field means nothing until it is again as it was learned.
+    if setting(db, "drawer_lost")? == true {
+        if from_closed.min(from_open) > DRAWER_SAME {
+            return Ok(());
+        }
+        set(db, "drawer_lost", &json!(false))?;
+    }
+    let state = if from_open < 0.6 * from_closed {
+        "open"
+    } else if from_closed < 0.6 * from_open {
+        "closed"
+    } else {
+        return Ok(());
+    };
+    let before = setting(db, "drawer_state")?;
+    if before == state {
+        return Ok(());
+    }
+    set(db, "drawer_state", &json!(state))?;
+    if before.is_null() {
+        return Ok(());
+    }
+    note(db, None, at, if state == "open" { "drawer_open" } else { "drawer_closed" }, &json!({}))?;
+    if state == "open" && now - at <= NEWS {
+        alert(db, "drawer", "warning", "The drawer was opened", &format!("At {}, by the magnet next to the room sensor.", clock(at)), PAUSE_MINUTES)?;
+    }
+    Ok(())
+}
+
+fn felt(db: &Connection, event: &Event, at: i64, now: i64) -> rusqlite::Result<()> {
+    let (kind, data) = match &event.felt {
+        Felt::Moved => ("moved", json!({})),
+        Felt::Light { before, after } => (if after > before { "light_on" } else { "light_off" }, json!({"before": before, "after": after})),
+        Felt::Field { before, after } => ("field", json!({"before": before, "after": after})),
+        Felt::Other(kind) => ("other", json!({"kind": kind})),
+    };
+    if !note(db, Some((event.boot, event.sequence)), at, kind, &data)? {
+        return Ok(()); // sent again, because the confirmation was lost
+    }
+    let news = now - at <= NEWS;
+    match &event.felt {
+        Felt::Moved => {
+            set(db, "drawer_lost", &json!(true))?;
+            if news {
+                let message = format!("At {}, somebody lifted, turned or carried it.", clock(at));
+                alert(db, "moved", "warning", "The room sensor was moved", &message, PAUSE_MINUTES)?;
+            }
+        }
+        Felt::Light { before, after } if after > before && news => {
+            let message = format!("At {}, the level jumped from {before} to {after}.", clock(at));
+            alert(db, "light", "info", "The light was turned on", &message, PAUSE_MINUTES)?;
+        }
+        Felt::Field { after, .. } => drawer(db, at, now, *after)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The range of the field in each minute shows what disturbs it, like loudspeakers.
+fn field_range(db: &Connection, at: i64, field: Vector) -> rusqlite::Result<()> {
+    let minute = at / 60 * 60;
+    let known: Option<(String, String)> =
+        db.query_row("SELECT low_json, high_json FROM room_field WHERE at = ?1", [minute], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let read = |text: &str| serde_json::from_str::<Vector>(text).unwrap_or(field);
+    let (low, high) = known.map_or((field, field), |(low, high)| (read(&low), read(&high)));
+    let (mut lowest, mut highest) = (field, field);
+    for i in 0..3 {
+        lowest[i] = low[i].min(field[i]);
+        highest[i] = high[i].max(field[i]);
+    }
+    db.execute("INSERT OR REPLACE INTO room_field (at, low_json, high_json) VALUES (?1, ?2, ?3)", params![minute, json!(lowest).to_string(), json!(highest).to_string()])?;
+    Ok(())
+}
+
 /// Saves what the phone heard. `None`: the request is not valid. Packets that came before are skipped.
+///
+/// The answer can ask the phone to write something to the node, here the confirmation of the events.
 pub(crate) fn receive(db: &Connection, body: &Value) -> rusqlite::Result<Option<Value>> {
     let Some(items) = body["items"].as_array().filter(|items| items.len() <= MAX_ITEMS) else {
         return Ok(None);
@@ -159,30 +377,126 @@ pub(crate) fn receive(db: &Connection, body: &Value) -> rusqlite::Result<Option<
     if last > (now + EARLY) * 1000 {
         last = 0;
     }
-    let (mut saved, mut newest) = (0, None);
+    let (mut saved, mut newest, mut confirmed) = (0, None, None);
     for item in items {
         let (Some(at), Some(kind), Some(data)) = (item["at"].as_i64(), item["c"].as_u64(), item["d"].as_str()) else {
             return Ok(None);
         };
-        if at <= last || kind != READING || !(now - OLDEST..=now + EARLY).contains(&(at / 1000)) {
+        if !(now - OLDEST..=now + EARLY).contains(&(at / 1000)) {
+            continue;
+        }
+        if kind == EVENT {
+            if let Some(event) = unhex(data).and_then(|bytes| decode_event(&bytes)) {
+                felt(db, &event, (at - event.age) / 1000, now)?;
+                saved += 1;
+                // The node sends its events in order, so the last one stands for all.
+                confirmed = Some((event.boot, event.sequence));
+            }
+            continue;
+        }
+        if at <= last || kind != READING {
             continue;
         }
         if let Some(reading) = unhex(data).and_then(|bytes| decode(&bytes)) {
             save(db, at / 1000, &reading)?;
+            if let Some(field) = reading.field {
+                field_range(db, at / 1000, field)?;
+                drawer(db, at / 1000, now, field)?;
+            }
             (saved, last, newest) = (saved + 1, at, Some(reading));
         }
     }
     let reading = newest.map(|r| {
         json!({"at": last / 1000, "number": r.sequence, "uptime": r.uptime, "usb": r.usb, "temperature": r.air.map(|a| a.0),
-               "humidity": r.air.map(|a| a.1), "pressure": r.air.map(|a| a.2), "gas": r.gas, "light": r.light, "battery_mv": r.battery.map(|b| b.0)})
+               "humidity": r.air.map(|a| a.1), "pressure": r.air.map(|a| a.2), "gas": r.gas, "light": r.light, "battery_mv": r.battery.map(|b| b.0),
+               "field": r.field, "lies": r.lies})
         .to_string()
     });
     db.execute(
         "UPDATE room_state SET last_at = ?1, contact_at = ?2, rssi = coalesce(?3, rssi), reading_json = coalesce(?4, reading_json) WHERE id = 1",
         params![last, now, rssi, reading],
     )?;
-    Ok(Some(json!({"saved": saved})))
+    let mut answer = json!({"saved": saved});
+    if let Some((boot, sequence)) = confirmed {
+        let bytes = [boot.to_le_bytes().to_vec(), sequence.to_le_bytes().to_vec()].concat();
+        answer["write"] = json!({"c": CONFIRM, "d": bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()});
+    }
+    Ok(Some(answer))
 }
+
+// ---------------------------------------------------------------- once a minute
+
+/// A lasting problem, turned into an alert by the agent like those of the server itself.
+pub(crate) struct Trouble {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub message: String,
+}
+
+#[derive(Default)]
+pub(crate) struct Watch {
+    pub troubles: Vec<Trouble>,
+    /// The reception on the phone should be started again.
+    pub revive: bool,
+}
+
+/// `running`: minutes since the server started; before ten of them, silence means nothing.
+pub(crate) fn watch(db: &Connection, now: i64, running: i64) -> rusqlite::Result<Watch> {
+    let mut found = Watch::default();
+    let last: i64 = db.query_row("SELECT last_at / 1000 FROM room_state WHERE id = 1", [], |r| r.get(0))?;
+    if last == 0 {
+        return Ok(found); // no node was ever heard
+    }
+    let (silent, wanted) = (now - last, wanted(db)?);
+    let minutes = silent / 60;
+    found.revive = running >= 5 && (matches!(minutes, 5 | 15 | 30) || minutes >= 60 && minutes % 60 == 0);
+    if silent >= OFFLINE_AFTER {
+        if wanted["offline"] == true && running * 60 >= OFFLINE_AFTER {
+            found.troubles.push(Trouble {
+                key: "room:offline",
+                title: "The room sensor is silent",
+                message: format!("Nothing was heard from it since {}. It may be off, out of range or without battery.", clock(last)),
+            });
+        }
+        return Ok(found);
+    }
+    let (level, usb): (Option<f64>, Option<f64>) =
+        db.query_row("SELECT avg(battery), avg(usb) FROM room_minutes WHERE at >= ?1", [now - 600], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    // Between the two limits the answer stays as it was, so the alert does not come and go.
+    let was_low = setting(db, "battery_low")? == true;
+    let low = level.is_some_and(|level| level < if was_low { 25.0 } else { 20.0 }) && usb.is_some_and(|usb| usb < 0.5);
+    if low != was_low {
+        set(db, "battery_low", &json!(low))?;
+    }
+    if low && wanted["battery"] == true {
+        found.troubles.push(Trouble {
+            key: "room:battery",
+            title: "The room sensor needs charging",
+            message: format!("Its battery is at about {:.0}%.", level.unwrap_or_default()),
+        });
+    }
+    let humid: (i64, Option<f64>) = db.query_row(
+        "SELECT count(humidity), min(humidity) FROM room_minutes WHERE at >= ?1",
+        [now - 1800],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let reason = if air(db, now)?["state"] == "worse" {
+        Some("There are more gases in the air than usual in this room.".to_owned())
+    } else {
+        humid.1.filter(|least| humid.0 >= 25 && *least >= HUMID).map(|least| format!("The humidity stayed over {least:.0}% for half an hour."))
+    };
+    if let Some(reason) = reason {
+        alert(db, "airing", "info", "Time to air the room", &reason, AIRING_PAUSE_MINUTES)?;
+    }
+    Ok(found)
+}
+
+/// Kills only the reception, which runs in a process of its own, and starts it again.
+pub(crate) const REVIVE: &str = "app=ro.cloudinbuzunar.monitor
+pid=$(pidof $app:node)
+[ -n \"$pid\" ] && kill -9 $pid
+sleep 1
+am start-foreground-service -n $app/.NodeService >/dev/null && echo restarted";
 
 /// Old minutes become quarters of an hour.
 fn thin(db: &mut Connection, now: i64) -> rusqlite::Result<usize> {
@@ -196,6 +510,8 @@ fn thin(db: &mut Connection, now: i64) -> rusqlite::Result<usize> {
         [before, QUARTER],
     )?;
     let gone = tx.execute("DELETE FROM room_minutes WHERE at < ?1 AND at % ?2 <> 0", [before, QUARTER])?;
+    tx.execute("DELETE FROM room_field WHERE at < ?1", [now - KEEP_FIELD])?;
+    tx.execute("DELETE FROM room_events WHERE at < ?1", [now - KEEP_EVENTS])?;
     tx.commit()?;
     Ok(gone)
 }
@@ -279,11 +595,22 @@ fn show(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Value> {
             db.query_row("SELECT avg(battery) FROM room_minutes WHERE at >= ?1", [last["at"].as_i64().unwrap_or(now) - 300], |r| r.get(0))?;
         last["battery"] = json!(level.map(f64::round));
     }
+    let events = db
+        .prepare_cached("SELECT at, kind, data_json FROM room_events WHERE at >= ?1 AND at < ?2 ORDER BY at DESC, id DESC LIMIT ?3")?
+        .query_map([from, to, LISTED], |r| {
+            let data: String = r.get(2)?;
+            Ok(json!({"at": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)?, "data": serde_json::from_str::<Value>(&data).unwrap_or(Value::Null)}))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let learned = setting(db, "drawer")?;
+    let drawer = json!({"closed": !learned["closed"].is_null(), "open": !learned["open"].is_null(), "state": setting(db, "drawer_state")?,
+                        "lost": setting(db, "drawer_lost")? == true});
     let first: Option<i64> = db.query_row("SELECT min(at) FROM room_minutes", [], |r| r.get(0))?;
     Ok(json!({
         "now": now, "step": step, "first": first, "points": points, "last": last, "rssi": rssi, "contact_at": contact,
         "online": last["at"].as_i64().is_some_and(|at| now - at <= SILENT), "air": air(db, now)?,
         "calibrated": {"usb": on_usb.is_some(), "battery": on_battery.is_some()},
+        "events": events, "alerts": wanted(db)?, "drawer": drawer,
     }))
 }
 
@@ -302,6 +629,63 @@ fn calibrate(db: &Connection, celsius: f64) -> rusqlite::Result<Option<Value>> {
     Ok(Some(json!({"offset": offset, "usb": usb >= 0.5})))
 }
 
+/// Remembers the field of the closed or of the open drawer, as the node feels it now.
+fn learn(db: &Connection, state: &str) -> rusqlite::Result<Result<Value, &'static str>> {
+    let saved: Option<String> = db.query_row("SELECT reading_json FROM room_state WHERE id = 1", [], |r| r.get(0))?;
+    let last: Value = saved.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
+    let fresh = last["at"].as_i64().is_some_and(|at| Utc::now().timestamp() - at <= SILENT);
+    let Some(field) = vector_of(&last["field"]).filter(|_| fresh) else {
+        return Ok(Err("The sensor did not send its magnetic field in the last minute."));
+    };
+    let mut learned = setting(db, "drawer")?;
+    if !learned.is_object() {
+        learned = json!({});
+    }
+    let other = vector_of(&learned[if state == "open" { "closed" } else { "open" }]);
+    let difference = other.map(|other| apart(field, other));
+    if difference.is_some_and(|d| d < DRAWER_LEAST) {
+        return Ok(Err("The open and the closed drawer feel the same. Bring the magnet closer to the sensor and try again."));
+    }
+    learned[state] = json!(field);
+    set(db, "drawer", &learned)?;
+    set(db, "drawer_state", &json!(state))?;
+    set(db, "drawer_lost", &json!(false))?;
+    Ok(Ok(json!({"learned": state, "difference": difference.map(|d| round(d / 10.0, 1))})))
+}
+
+fn change(db: &Connection, path: &str, body: &Map<String, Value>) -> rusqlite::Result<Response> {
+    let bad = |text| error(StatusCode::BAD_REQUEST, text);
+    Ok(match path {
+        CALIBRATION => match body.get("celsius").and_then(Value::as_f64).filter(|c| (-30.0..=60.0).contains(c)) {
+            None => bad("Write the temperature shown by the thermometer, in °C."),
+            Some(celsius) => match calibrate(db, celsius)? {
+                Some(done) => Json(done).into_response(),
+                None => error(StatusCode::CONFLICT, "The sensor sent nothing in the last minutes, or the difference is over 15 °C."),
+            },
+        },
+        ALERTS => {
+            if body.is_empty() || body.iter().any(|(kind, on)| !KINDS.contains(&kind.as_str()) || !on.is_boolean()) {
+                return Ok(bad("Invalid alert settings"));
+            }
+            let mut all = wanted(db)?;
+            all.extend(body.clone());
+            set(db, "alerts", &json!(all))?;
+            Json(json!({"alerts": all})).into_response()
+        }
+        _ => match (body.get("learn").and_then(Value::as_str), body.get("forget")) {
+            (Some(state @ ("open" | "closed")), None) => match learn(db, state)? {
+                Ok(done) => Json(done).into_response(),
+                Err(problem) => error(StatusCode::CONFLICT, problem),
+            },
+            (None, Some(Value::Bool(true))) => {
+                db.execute("DELETE FROM room_settings WHERE name IN ('drawer', 'drawer_state', 'drawer_lost')", [])?;
+                Json(json!({"forgotten": true})).into_response()
+            }
+            _ => bad("Invalid drawer settings"),
+        },
+    })
+}
+
 pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request> {
     // The phone's own requests are answered by `device.rs`; anyone else learns only that a key is needed.
     let keyed = req.headers().contains_key(header::AUTHORIZATION) && !req.headers().contains_key(header::COOKIE);
@@ -310,39 +694,41 @@ pub async fn handle(files: Arc<Files>, req: Request) -> Result<Response, Request
     }
     let writes = match (req.method(), req.uri().path()) {
         (&Method::GET, PATH) => false,
-        (&Method::POST, CALIBRATION) => true,
+        (&Method::POST, CALIBRATION | ALERTS | DRAWER) => true,
         _ => return Err(req),
     };
     let now = Utc::now();
     let Some(session) = files.web.session(req.headers(), now) else {
         return Ok(error(StatusCode::UNAUTHORIZED, "Authentication required"));
     };
+    let path = req.uri().path().to_owned();
     let span = {
         let number = |name| query_param(req.uri().query(), name).flatten().and_then(|text| text.parse::<i64>().ok());
         number("from").zip(number("to")).filter(|(from, to)| *from > 0 && from < to && to - from <= LONGEST)
     };
-    let mut celsius = None;
+    let mut body = Map::new();
     if writes {
-        let Ok((parts, body)) = crate::auth::buffer(req).await else {
+        let Ok((parts, bytes)) = crate::auth::buffer(req).await else {
             return Ok(error(StatusCode::BAD_REQUEST, "The request is incomplete."));
         };
-        celsius = crate::auth::json_object(&parts.headers, &body).and_then(|p| p.get("celsius")?.as_f64()).filter(|c| (-30.0..=60.0).contains(c));
+        body = crate::auth::json_object(&parts.headers, &bytes).unwrap_or_default();
     }
     let (worker, user_id) = (files.clone(), session.user_id);
     let answer = blocking(move || {
-        let db = open(&worker.db, writes).ok()?;
+        let mut db = open(&worker.db, writes).ok()?;
         let log = |problem: &rusqlite::Error| eprintln!("room: {problem}");
         let user = find_user(&db, user_id)?.filter(|u| u.active);
-        Some(match (user, writes, span, celsius) {
-            (None, ..) => error(StatusCode::UNAUTHORIZED, "Authentication required"),
-            (Some(user), ..) if user.role != "admin" => error(StatusCode::FORBIDDEN, "Administrator access required"),
-            (_, false, Some((from, to)), _) => Json(show(&db, from, to).inspect_err(log).ok()?).into_response(),
-            (_, false, None, _) => error(StatusCode::BAD_REQUEST, "Invalid interval"),
-            (_, true, _, None) => error(StatusCode::BAD_REQUEST, "Write the temperature shown by the thermometer, in °C."),
-            (_, true, _, Some(celsius)) => match calibrate(&db, celsius).inspect_err(log).ok()? {
-                Some(done) => Json(done).into_response(),
-                None => error(StatusCode::CONFLICT, "The sensor sent nothing in the last minutes, or the difference is over 15 °C."),
-            },
+        Some(match (user, span) {
+            (None, _) => error(StatusCode::UNAUTHORIZED, "Authentication required"),
+            (Some(user), _) if user.role != "admin" => error(StatusCode::FORBIDDEN, "Administrator access required"),
+            _ if writes => {
+                let tx = db.transaction().inspect_err(log).ok()?;
+                let response = change(&tx, &path, &body).inspect_err(log).ok()?;
+                tx.commit().inspect_err(log).ok()?;
+                response
+            }
+            (_, Some((from, to))) => Json(show(&db, from, to).inspect_err(log).ok()?).into_response(),
+            (_, None) => error(StatusCode::BAD_REQUEST, "Invalid interval"),
         })
     })
     .await;
@@ -366,7 +752,133 @@ mod tests {
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(TABLES).unwrap();
+        db.execute_batch(
+            "CREATE TABLE system_alert_settings (id INTEGER, enabled INTEGER); INSERT INTO system_alert_settings VALUES (1, 1);
+             CREATE TABLE system_alert_events (id INTEGER PRIMARY KEY, alert_key TEXT, category TEXT, severity TEXT, title TEXT, message TEXT, event_type TEXT, created_at TEXT);",
+        )
+        .unwrap();
         db
+    }
+
+    fn alerts(db: &Connection) -> Vec<String> {
+        let mut query = db.prepare("SELECT alert_key FROM system_alert_events ORDER BY id").unwrap();
+        query.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    }
+
+    fn event(kind: u8, sequence: u8, age: u8, data: &str) -> String {
+        format!("01{kind:02x}cdab{sequence:02x}000000{age:02x}000000{data:0<24}")
+    }
+
+    fn send(db: &Connection, packets: &[String]) -> Value {
+        let now = Utc::now().timestamp_millis();
+        let items: Vec<Value> = packets.iter().map(|d| json!({"c": 3, "at": now, "d": d})).collect();
+        receive(db, &json!({"items": items})).unwrap().unwrap()
+    }
+
+    fn field(vector: Vector) -> String {
+        vector.iter().map(|v| v.to_le_bytes()).map(|b| format!("{:02x}{:02x}", b[0], b[1])).collect()
+    }
+
+    #[test]
+    fn reads_the_events_of_the_node() {
+        // The same bytes as in the tests of the firmware.
+        let light = decode_event(&unhex("0102cdab010000001900000005002c010000000000000000").unwrap()).unwrap();
+        assert_eq!(light, Event { boot: 0xabcd, sequence: 1, age: 2500, felt: Felt::Light { before: 5, after: 300 } });
+        let moved = decode_event(&unhex(&event(1, 7, 0, "")).unwrap()).unwrap();
+        assert_eq!((moved.sequence, moved.felt), (7, Felt::Moved));
+        assert_eq!(decode_event(&unhex(&event(3, 1, 0, "ffff02000300")).unwrap()).unwrap().felt, Felt::Field { before: [-1, 2, 3], after: [0, 0, 0] });
+        assert_eq!(decode_event(&unhex(&event(9, 1, 0, "")).unwrap()).unwrap().felt, Felt::Other(9));
+        assert!(decode_event(&[1; 23]).is_none() && decode_event(&[2; 24]).is_none());
+    }
+
+    #[test]
+    fn an_event_is_one_alert_and_is_confirmed() {
+        let db = database();
+        let on = event(2, 1, 5, "05002c01");
+        let answer = send(&db, &[on.clone()]);
+        assert_eq!(answer, json!({"saved": 1, "write": {"c": 4, "d": "cdab01000000"}}));
+        assert_eq!(alerts(&db), ["room:light"]);
+        // Sent again, turned off, and on again within ten minutes: nothing new for the phone.
+        assert_eq!(send(&db, &[on, event(2, 2, 0, "2c010500"), event(2, 3, 0, "05002c01")])["write"]["d"], "cdab03000000");
+        assert_eq!(alerts(&db), ["room:light"]);
+        assert_eq!(db.query_row("SELECT count(*) FROM room_events", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+        send(&db, &[event(1, 4, 0, "")]);
+        assert_eq!(alerts(&db), ["room:light", "room:moved"]);
+        // Old news stays in the history only: the phone was away for longer than ten minutes.
+        db.execute("DELETE FROM system_alert_events", []).unwrap();
+        let old = "0101cdab05000000 e02e0000".replace(' ', "") + &"0".repeat(24);
+        send(&db, &[old]);
+        assert!(alerts(&db).is_empty());
+        set(&db, "alerts", &json!({"light": false})).unwrap();
+        send(&db, &[event(2, 6, 0, "05002c01"), event(1, 7, 0, "")]);
+        assert_eq!(alerts(&db), ["room:moved"]);
+    }
+
+    #[test]
+    fn the_drawer_is_known_by_its_magnet() {
+        let db = database();
+        let (closed, open): (Vector, Vector) = ([-200, 100, 900], [-210, 90, 450]);
+        let feel = |sequence: u8, to: Vector| send(&db, &[event(3, sequence, 0, &(field([0; 3]) + &field(to)))]);
+        feel(1, open);
+        assert!(alerts(&db).is_empty(), "nothing was learned");
+        let now = |field: Vector| {
+            let reading = json!({"at": Utc::now().timestamp(), "field": field}).to_string();
+            db.execute("UPDATE room_state SET reading_json = ?1", [reading]).unwrap();
+        };
+        assert!(learn(&db, "closed").unwrap().is_err(), "no field yet");
+        now(closed);
+        assert!(learn(&db, "closed").unwrap().is_ok());
+        now([-200, 100, 800]);
+        assert!(learn(&db, "open").unwrap().is_err(), "too much alike");
+        now(open);
+        assert_eq!(learn(&db, "open").unwrap().unwrap()["difference"], 45.0);
+        feel(2, [-190, 110, 880]);
+        assert_eq!(setting(&db, "drawer_state").unwrap(), "closed");
+        assert!(alerts(&db).is_empty());
+        feel(3, [-200, 95, 680]);
+        assert_eq!(setting(&db, "drawer_state").unwrap(), "closed", "halfway is not open");
+        feel(4, [-205, 95, 470]);
+        assert_eq!(alerts(&db), ["room:drawer"]);
+        // The node was turned around: its field no longer tells anything, until it is back in its place.
+        feel(5, closed);
+        send(&db, &[event(1, 6, 0, "")]);
+        feel(7, [900, 90, 100]);
+        assert_eq!(setting(&db, "drawer_state").unwrap(), "closed");
+        feel(8, [-205, 100, 890]);
+        assert_eq!(setting(&db, "drawer_lost").unwrap(), false);
+        let kinds: Vec<String> = db.prepare("SELECT kind FROM room_events WHERE boot IS NULL ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(kinds, ["drawer_closed", "drawer_open", "drawer_closed"]);
+    }
+
+    #[test]
+    fn silence_battery_and_bad_air_are_noticed() {
+        let db = database();
+        let now = Utc::now().timestamp() / 60 * 60;
+        assert!(watch(&db, now, 100).unwrap().troubles.is_empty(), "there is no node");
+        let heard = |at: i64| db.execute("UPDATE room_state SET last_at = ?1", [at * 1000]).unwrap();
+        let keys = |found: Watch| found.troubles.iter().map(|t| t.key).collect::<Vec<_>>();
+        let minute = |at: i64, usb: i64, humidity: i64, gas: i64, battery: i64| {
+            db.execute("INSERT OR REPLACE INTO room_minutes VALUES (?1, 6, ?2, 22, ?3, 1000, ?4, 5, ?5)", [at, usb, humidity, gas, battery]).unwrap();
+        };
+        heard(now - 320);
+        let found = watch(&db, now, 100).unwrap();
+        assert!(found.revive && found.troubles.is_empty());
+        heard(now - 660);
+        assert_eq!(keys(watch(&db, now, 100).unwrap()), ["room:offline"]);
+        assert!(watch(&db, now, 3).unwrap().troubles.is_empty(), "the server has just started");
+        heard(now);
+        minute(now - 60, 0, 45, 50_000, 18);
+        assert_eq!(keys(watch(&db, now, 100).unwrap()), ["room:battery"]);
+        minute(now - 60, 0, 45, 50_000, 23);
+        assert_eq!(keys(watch(&db, now, 100).unwrap()), ["room:battery"], "does not come and go");
+        minute(now - 60, 1, 45, 50_000, 23);
+        assert!(watch(&db, now, 100).unwrap().troubles.is_empty(), "it is charging");
+        for back in 1..=30 {
+            minute(now - back * 60, 1, 74, 50_000, 60);
+        }
+        watch(&db, now, 100).unwrap();
+        watch(&db, now, 100).unwrap();
+        assert_eq!(alerts(&db), ["room:airing"], "once in three hours");
     }
 
     #[test]
@@ -382,8 +894,13 @@ mod tests {
                 gas: Some(123_456.0),
                 light: Some([1, 256, 65535, 7]),
                 battery: Some((4100, 93)),
+                field: None,
+                lies: None,
             }
         );
+        // Version 2 adds the field and how the node lies.
+        let second = decode(&unhex(&format!("027f{}d4fe0c00e803fbff0200e603", &packet()[4..])).unwrap()).unwrap();
+        assert_eq!((second.sequence, second.field, second.lies), (0x0102_0304, Some([-300, 12, 1000]), Some([-5, 2, 998])));
         let mut other = unhex(&packet()).unwrap();
         other[0] = 2;
         assert!(decode(&other).is_none() && decode(&other[..32]).is_none());

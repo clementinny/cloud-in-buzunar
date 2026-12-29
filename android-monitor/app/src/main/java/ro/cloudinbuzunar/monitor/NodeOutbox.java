@@ -74,6 +74,28 @@ final class NodeOutbox {
         return new JSONObject().put("items", items).putOpt("rssi", rssi);
     }
 
+    /** Null when the text is not hex. */
+    static byte[] bytes(String hex) {
+        if (hex.length() % 2 != 0) {
+            return null;
+        }
+
+        byte[] data = new byte[hex.length() / 2];
+
+        for (int index = 0; index < data.length; index++) {
+            int high = Character.digit(hex.charAt(index * 2), 16);
+            int low = Character.digit(hex.charAt(index * 2 + 1), 16);
+
+            if (high < 0 || low < 0) {
+                return null;
+            }
+
+            data[index] = (byte) (high << 4 | low);
+        }
+
+        return data;
+    }
+
     static String hex(byte[] data) {
         StringBuilder text = new StringBuilder(data.length * 2);
 

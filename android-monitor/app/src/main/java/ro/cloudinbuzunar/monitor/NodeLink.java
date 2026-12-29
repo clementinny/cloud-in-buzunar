@@ -121,6 +121,25 @@ final class NodeLink {
         });
     }
 
+    /**
+     * Writes to a characteristic of the node, if it is connected. When it does not succeed, the
+     * node sends the same events once more, and the server answers again.
+     */
+    void write(int kind, byte[] data) {
+        handler.post(() -> {
+            BluetoothGattService service = gatt == null || !ready ? null : gatt.getService(SERVICE);
+            BluetoothGattCharacteristic item = service == null
+                ? null
+                : service.getCharacteristic(UUID.fromString(String.format("7b0c%04x", kind) + BASE));
+
+            if (item != null && encrypted(gatt.getDevice())) {
+                item.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                item.setValue(data);
+                gatt.writeCharacteristic(item);
+            }
+        });
+    }
+
     private final Runnable late = () -> again("no answer in time");
     private final Runnable attempt = this::connect;
     private final Runnable measure = new Runnable() {

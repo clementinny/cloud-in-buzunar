@@ -51,20 +51,7 @@ static struct events events;
 static struct lit lit;
 static struct field field;
 
-/* Remembers the event and sends it at once, if the phone listens. */
-static void happened(uint8_t kind, const void *data, uint8_t length, int64_t now)
-{
-	uint8_t packet[EVENT_SIZE];
-	uint32_t number = events_add(&events, kind, data, length, now);
-	const struct event *event = events_after(&events, number - 1);
-
-	LOG_INF("Event %u, kind %u", number, kind);
-	if (event) {
-		event_encode(&events, event, now, packet);
-		(void)link_send_event(packet);
-	}
-}
-
+/* In order, because the phone confirms all the events up to a number. */
 static void send_waiting(int64_t now)
 {
 	uint8_t packet[EVENT_SIZE];
@@ -77,6 +64,12 @@ static void send_waiting(int64_t now)
 		}
 		event = events_after(&events, event->sequence);
 	}
+}
+
+static void happened(uint8_t kind, const void *data, uint8_t length, int64_t now)
+{
+	LOG_INF("Event %u, kind %u", events_add(&events, kind, data, length, now), kind);
+	send_waiting(now);
 }
 
 static void put_values(uint8_t *out, const int16_t *values, int count)

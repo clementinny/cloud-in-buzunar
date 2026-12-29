@@ -13,8 +13,11 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
 
+import org.json.JSONObject;
+
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -31,6 +34,8 @@ public final class NodeService extends Service implements NodeLink.Listener {
     private static final String CHANNEL = "sensor_node";
     private static final int NOTIFICATION = 3300;
     private static final long SEND_SECONDS = 10;
+    /** The characteristic of the readings that come every ten seconds. */
+    private static final int READING = 2;
 
     private final ScheduledExecutorService sender = Executors.newSingleThreadScheduledExecutor();
     private final NodeOutbox outbox = new NodeOutbox();
@@ -90,6 +95,15 @@ public final class NodeService extends Service implements NodeLink.Listener {
     @Override
     public void received(int kind, byte[] data) {
         outbox.add(new NodeOutbox.Packet(kind, System.currentTimeMillis(), data));
+
+        // Readings can wait for the next round; something that happened cannot.
+        if (kind != READING) {
+            try {
+                sender.execute(this::send);
+            } catch (RejectedExecutionException stopping) {
+                Log.i(LOG_TAG, "The service is stopping");
+            }
+        }
     }
 
     @Override
@@ -122,10 +136,18 @@ public final class NodeService extends Service implements NodeLink.Listener {
                     return;
                 }
 
-                new ApiClient(token, ServerMonitorSettingsStore.serverUrl(this))
-                    .reportNode(NodeOutbox.body(batch, rssi));
+                JSONObject answer = new ApiClient(
+                    token,
+                    ServerMonitorSettingsStore.serverUrl(this)
+                ).reportNode(NodeOutbox.body(batch, rssi));
                 outbox.sent(batch);
                 failures = 0;
+                JSONObject write = answer.optJSONObject("write");
+                byte[] data = write == null ? null : NodeOutbox.bytes(write.optString("d"));
+
+                if (data != null) {
+                    link.write(write.optInt("c"), data);
+                }
             }
         } catch (ApiClient.ApiException error) {
             // The phone may have been paired again: the token is read once more.

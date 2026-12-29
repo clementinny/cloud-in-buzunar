@@ -67,8 +67,9 @@ final class ApiClient {
         );
     }
 
-    void reportNode(JSONObject body) throws Exception {
-        authenticatedRequest("POST", "/api/monitor/node", body);
+    /** The answer may ask for something to be written to the node. */
+    JSONObject reportNode(JSONObject body) throws Exception {
+        return authenticatedRequest("POST", "/api/monitor/node", body);
     }
 
     long reportMovement(float score) throws Exception {

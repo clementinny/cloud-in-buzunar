@@ -16,13 +16,16 @@ import java.util.List;
 
 /**
  * Singurul loc care arată alerte. Aceeași alertă poate veni și prin Firebase, și direct de la
- * server: se afișează o singură dată. Pe Wi-Fi-ul de acasă nu se afișează nimic.
+ * server: se afișează o singură dată. Pe Wi-Fi-ul de acasă nu se afișează nimic, în afară de
+ * {@link #EVEN_AT_HOME}.
  */
 final class AlertNotifier {
     private static final String CHANNEL_ID = "server_alerts";
     private static final String PREFERENCES = "shown_alerts";
     private static final String SHOWN = "ids";
     private static final int REMEMBERED = 200;
+    /** The owner wants these also at home: an earthquake felt by both devices, and smoke. */
+    private static final List<String> EVEN_AT_HOME = Arrays.asList("room:earthquake", "room:smoke");
 
     private AlertNotifier() {}
 
@@ -46,7 +49,13 @@ final class AlertNotifier {
         }
 
         preferences.edit().putString(SHOWN, updated).apply();
-        show(
+        String key = alert.optString("key", alert.optString("alert_key"));
+
+        if (!evenAtHome(key) && HomeNetwork.isHome(context)) {
+            return;
+        }
+
+        display(
             context,
             5000 + Math.floorMod(id.hashCode(), 1_000_000),
             alert.optString("title", Say.in("CloudInBuzunar alert", "Alertă CloudInBuzunar")),
@@ -70,11 +79,17 @@ final class AlertNotifier {
         );
     }
 
-    static void show(Context context, int id, String title, String message) {
-        if (HomeNetwork.isHome(context)) {
-            return;
-        }
+    static boolean evenAtHome(String key) {
+        return EVEN_AT_HOME.contains(key);
+    }
 
+    static void show(Context context, int id, String title, String message) {
+        if (!HomeNetwork.isHome(context)) {
+            display(context, id, title, message);
+        }
+    }
+
+    private static void display(Context context, int id, String title, String message) {
         createChannel(context);
         Notification notification = new Notification.Builder(
             context,

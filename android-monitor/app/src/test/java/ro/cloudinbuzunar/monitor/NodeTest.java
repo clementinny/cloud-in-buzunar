@@ -1,6 +1,9 @@
 package ro.cloudinbuzunar.monitor;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -50,6 +53,19 @@ public final class NodeTest {
     public void writesBytesAsHex() {
         assertEquals("011fff00", NodeOutbox.hex(packet(0).data));
         assertEquals("", NodeOutbox.hex(new byte[0]));
+        assertArrayEquals(packet(0).data, NodeOutbox.bytes("011fFF00"));
+        assertNull(NodeOutbox.bytes("0"));
+        assertNull(NodeOutbox.bytes("0x"));
+    }
+
+    @Test
+    public void onlyAnEarthquakeAndSmokeAreShownAtHome() {
+        assertTrue(AlertNotifier.evenAtHome("room:earthquake"));
+        assertTrue(AlertNotifier.evenAtHome("room:smoke"));
+
+        for (String key : new String[] {"", "room:light", "room:moved", "earthquake:20261229_1", "room:earthquake:x"}) {
+            assertFalse(key, AlertNotifier.evenAtHome(key));
+        }
     }
 
     @Test
