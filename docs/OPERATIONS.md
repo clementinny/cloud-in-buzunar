@@ -672,7 +672,7 @@ the magnetic field. The server decides what is an alert:
 | The room sensor was moved | lifted, turned or carried; music and knocks are too short | once in 10 minutes |
 | *Name*: no longer in place | an object with a magnet, after it was learned on the Room page | once in 10 minutes |
 | Time to air the room | the air is worse than usual, or over 70% humidity for half an hour | once in 3 hours |
-| A loud noise in the room | at least 75 dB and 20 dB over the usual; music only when it starts | once in 30 minutes |
+| A loud noise in the quiet room | at least 75 dB where it was below 40 dB before | once in 30 minutes |
 | The room sensor is silent | nothing heard for 10 minutes; ends when it is back | once |
 | Possible earthquake | both devices feel a lasting vibration | once in 10 minutes |
 | The room sensor needs charging | below 20% on battery; ends above 25% or on USB power | once |
@@ -697,7 +697,8 @@ The microphone of the sensor gives one number for each eighth of a second, in de
 hears them, and the sound is erased at once. Only the average, the loudest value of every ten
 seconds and the time, level and length of a loud noise leave the sensor. There is no way to listen
 through it. The level is approximate: it comes from the data sheets, not from a calibration, and the
-case and the desk change it by a few decibels.
+case and the desk change it by a few decibels. Below about 35 dB the microphone hears only its own
+noise. The list of events keeps what reaches 80 dB; the alert is only for a room that was quiet.
 
 ### Earthquakes felt at home
 

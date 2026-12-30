@@ -6,7 +6,8 @@
 
 /*
  * The microphone gives a sine of -26 dBFS at 94 dB, and the processor adds 3.2 dB: that is an RMS
- * of 1678, so 94 = 20 log10(1678) + 29.5. The microphone itself may differ by 1 dB, the case by more.
+ * of 1678, so 94 = 20 log10(1678) + 29.5. By the example in the specification of the processor the
+ * result is 10.7 dB too much. The server takes it away, like the warmth of the case.
  */
 #define FULL_DB     29.5f
 /* The first two seconds hold the start of the microphone. */

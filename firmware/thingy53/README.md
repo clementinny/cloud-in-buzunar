@@ -38,8 +38,8 @@ Service `7b0c0001-5e7a-4c5b-9d3e-53a1c1b0e7d1`, characteristic `7b0c0002-…` (r
 | 32 | u8 | battery, % (estimated from the voltage) |
 | 33 | 3 × i16 | magnetic field, 0.1 µT |
 | 39 | 3 × i16 | acceleration, mg: at rest, how the node lies |
-| 45 | u16 | noise since the last reading, average, 0.1 dB(A), approximate |
-| 47 | u16 | the loudest eighth of a second, 0.1 dB(A) |
+| 45 | u16 | noise since the last reading, average, 0.1 dB(A), 10.7 dB too much: the server corrects it |
+| 47 | u16 | the loudest eighth of a second, the same |
 
 ## Events
 

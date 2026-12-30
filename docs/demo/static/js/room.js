@@ -31,7 +31,7 @@
     };
     const SWITCHES = {
         light: "The light is turned on", moved: "The sensor is moved", drawer: "The guarded object is gone",
-        airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low", earthquake: "An earthquake is felt", loud: "A loud noise is heard",
+        airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low", earthquake: "An earthquake is felt", loud: "A loud noise in the quiet room",
     };
 
     const find = (id) => document.querySelector(`#room-${id}`);

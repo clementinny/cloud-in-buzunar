@@ -133,11 +133,11 @@ class RoomTests(unittest.TestCase):
     def test_how_loud_it_is(self):
         now = int(time.time() * 1000)
         data = struct.pack("<BB", 3, 0xFF) + bytes.fromhex(packet())[2:] + struct.pack("<6h2H", 0, 0, 0, 0, 0, 1000, 385, 721)
-        loud = struct.pack("<BBHIIHHH6x", 1, 6, 0xABCD, 1, 5, 840, 400, 16)
+        loud = struct.pack("<BBHIIHHH6x", 1, 6, 0xABCD, 1, 5, 957, 457, 16)
         self.assertEqual(self.send([{"c": 2, "at": now, "d": data.hex()}, {"c": 3, "at": now, "d": loud.hex()}])[1]["saved"], 2)
         room = self.room()[1]
-        self.assertEqual((room["points"][0][7:], room["last"]["sound"], room["last"]["loudest"]), ([38.5, 72.1], 38.5, 72.1))
-        self.assertEqual([(e["kind"], e["data"]) for e in room["events"]], [("loud", {"strongest": 84.0, "usual": 40.0, "seconds": 1.6})])
+        self.assertEqual((room["points"][0][7:], room["last"]["sound"], room["last"]["loudest"]), ([27.8, 61.4], 27.8, 61.4))
+        self.assertEqual([(e["kind"], e["data"]) for e in room["events"]], [("loud", {"strongest": 85.0, "usual": 35.0, "seconds": 1.6})])
         self.assertEqual(self.alerts(), ["room:loud"])
 
     def test_which_alerts_are_wanted(self):

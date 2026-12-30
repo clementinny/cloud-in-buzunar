@@ -61,6 +61,13 @@ const NEWS: i64 = 600;
 const PAUSE_MINUTES: i64 = 10;
 const AIRING_PAUSE_MINUTES: i64 = 180;
 const LOUD_PAUSE_MINUTES: i64 = 30;
+/// The node counts the level as if the processor added 3.2 dB. By the example in its specification
+/// it adds 10.7 dB more, and so do the quiet nights: 35 dB, about the noise of the microphone itself.
+const MORE_GAIN: f64 = 10.7;
+/// On a desk where somebody types and talks, much is loud. It is news only in a quiet room.
+const LOUD: f64 = 80.0;
+const LOUD_IN_QUIET: f64 = 75.0;
+const QUIET: f64 = 40.0;
 const OFFLINE_AFTER: i64 = 600;
 const HUMID: f64 = 70.0;
 const KEEP_FIELD: i64 = 3 * 86400;
@@ -180,6 +187,11 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok()).collect()
 }
 
+/// From the tenths of the node.
+fn decibels(tenths: u16) -> f64 {
+    round((f64::from(tenths) / 10.0 - MORE_GAIN).max(0.0), 1)
+}
+
 /// The packet is described in `firmware/thingy53/README.md`.
 fn decode(b: &[u8]) -> Option<Reading> {
     if !matches!((b.first(), b.len()), (Some(1), 33) | (Some(2), 45) | (Some(3), 49)) {
@@ -203,8 +215,8 @@ fn decode(b: &[u8]) -> Option<Reading> {
         field: vector(32, 33),
         lies: vector(64, 39),
         sound: (b[0] >= 3 && has(128))
-            .then(|| (f64::from(u16_at(45)) / 10.0, f64::from(u16_at(47)) / 10.0))
-            .filter(|(average, loudest)| *average <= 140.0 && *loudest <= 140.0),
+            .then(|| (decibels(u16_at(45)), decibels(u16_at(47))))
+            .filter(|(average, loudest)| *average <= 130.0 && *loudest <= 130.0),
     })
 }
 
@@ -254,8 +266,8 @@ fn decode_event(b: &[u8]) -> Option<Event> {
                 began: u32_at(18),
             },
             6 => Felt::Loud {
-                strongest: f64::from(u16_at(12)) / 10.0,
-                usual: f64::from(u16_at(14)) / 10.0,
+                strongest: decibels(u16_at(12)),
+                usual: decibels(u16_at(14)),
                 seconds: f64::from(u16_at(16)) / 10.0,
             },
             other => Felt::Other(other),
@@ -605,7 +617,9 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
         }
         _ => {}
     }
+    let surprising = |strongest: f64, usual: f64| strongest >= LOUD_IN_QUIET && usual <= QUIET;
     let (kind, data) = match &event.felt {
+        Felt::Loud { strongest, usual, .. } if *strongest < LOUD && !surprising(*strongest, *usual) => return Ok(()),
         Felt::Moved => ("moved", json!({})),
         Felt::Light { before, after } => (if after > before { "light_on" } else { "light_off" }, json!({"before": before, "after": after})),
         Felt::Field { before, after } => ("field", json!({"before": before, "after": after})),
@@ -629,9 +643,9 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
             let message = format!("At {}, the level jumped from {before} to {after}.", clock(at));
             alert(db, "light", "info", "The light was turned on", &message, PAUSE_MINUTES)?;
         }
-        Felt::Loud { strongest, usual, seconds } if news => {
+        Felt::Loud { strongest, usual, seconds } if news && surprising(*strongest, *usual) => {
             let message = format!("At {}, {strongest:.0} dB for {:.0} s; the usual was {usual:.0} dB. The sound itself is not kept.", clock(at), seconds.max(1.0));
-            alert(db, "loud", "warning", "A loud noise in the room", &message, LOUD_PAUSE_MINUTES)?;
+            alert(db, "loud", "warning", "A loud noise in the quiet room", &message, LOUD_PAUSE_MINUTES)?;
         }
         Felt::Field { after, .. } => drawer(db, at, now, *after)?,
         _ => {}
@@ -1128,7 +1142,7 @@ mod tests {
         assert_eq!((moved.sequence, moved.felt), (7, Felt::Moved));
         assert_eq!(decode_event(&unhex(&event(3, 1, 0, "ffff02000300")).unwrap()).unwrap().felt, Felt::Field { before: [-1, 2, 3], after: [0, 0, 0] });
         assert_eq!(decode_event(&unhex(&event(9, 1, 0, "")).unwrap()).unwrap().felt, Felt::Other(9));
-        assert_eq!(decode_event(&unhex(&event(6, 1, 0, "480390011000")).unwrap()).unwrap().felt, Felt::Loud { strongest: 84.0, usual: 40.0, seconds: 1.6 });
+        assert_eq!(decode_event(&unhex(&event(6, 1, 0, "bd03c9011000")).unwrap()).unwrap().felt, Felt::Loud { strongest: 85.0, usual: 35.0, seconds: 1.6 });
         assert!(decode_event(&[1; 23]).is_none() && decode_event(&[2; 24]).is_none());
     }
 
@@ -1158,10 +1172,14 @@ mod tests {
     #[test]
     fn a_loud_noise_is_told_without_the_sound() {
         let db = database();
-        send(&db, &[event(6, 1, 0, "480390011000"), event(6, 2, 0, "480390011000")]);
+        // 73 dB is nothing special, and 85 dB between voices is only listed.
+        let answer = send(&db, &[event(6, 1, 0, "480390011000"), event(6, 2, 0, "bd0391021000")]);
+        assert_eq!((alerts(&db).len(), &answer["write"]["d"]), (0, &json!("cdab02000000")));
+        assert_eq!(db.query_row("SELECT count(*) FROM room_events", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        send(&db, &[event(6, 3, 0, "bd03c9011000"), event(6, 4, 0, "bd03c9011000")]);
         assert_eq!(alerts(&db), ["room:loud"]);
         let message: String = db.query_row("SELECT message FROM system_alert_events", [], |r| r.get(0)).unwrap();
-        assert!(message.ends_with("84 dB for 2 s; the usual was 40 dB. The sound itself is not kept."), "{message}");
+        assert!(message.ends_with("85 dB for 2 s; the usual was 35 dB. The sound itself is not kept."), "{message}");
     }
 
     #[test]
@@ -1174,13 +1192,13 @@ mod tests {
         prepare(&db).unwrap();
         let now = Utc::now().timestamp() / 60 * 60 - 120;
         let item = |second: i64, levels: &str| json!({"c": 2, "at": (now + second) * 1000, "d": format!("03ff{}{}{levels}", &packet()[4..], "0".repeat(24))});
-        // 40 and 60 dB together are 57, not 50.
+        // Two levels 20 dB apart are together 3 dB below the higher one, not in the middle.
         receive(&db, &json!({"items": [item(0, "9001f401"), item(10, "5802bc02"), {"c": 2, "at": (now + 20) * 1000, "d": packet()}]})).unwrap();
         let point = show(&db, now - 60, now + 60).unwrap()["points"][0].clone();
-        assert_eq!((&point[7], &point[8]), (&json!(57.0), &json!(70.0)));
+        assert_eq!((&point[7], &point[8]), (&json!(46.3), &json!(59.3)));
         thin(&mut db, now + KEEP_MINUTES + 2 * QUARTER).unwrap();
         let kept = show(&db, now - QUARTER, now + 60).unwrap()["points"][0].clone();
-        assert_eq!((&kept[7], &kept[8]), (&json!(57.0), &json!(70.0)));
+        assert_eq!((&kept[7], &kept[8]), (&json!(46.3), &json!(59.3)));
     }
 
     #[test]
@@ -1374,7 +1392,7 @@ mod tests {
         assert_eq!((second.sequence, second.field, second.lies), (0x0102_0304, Some([-300, 12, 1000]), Some([-5, 2, 998])));
         // Version 3 adds how loud it was; the same bytes are in the tests of the firmware.
         let third = decode(&unhex(&format!("03ff{}d4fe0c00e803fbff0200e6038101d102", &packet()[4..])).unwrap()).unwrap();
-        assert_eq!((third.field, third.lies, third.sound), (second.field, second.lies, Some((38.5, 72.1))));
+        assert_eq!((third.field, third.lies, third.sound), (second.field, second.lies, Some((27.8, 61.4))));
         let mut other = unhex(&packet()).unwrap();
         other[0] = 2;
         assert!(decode(&other).is_none() && decode(&other[..32]).is_none());
