@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - "firmware/thingy53/**"
+      - "!firmware/thingy53/model/**"
       - ".github/workflows/thingy53-firmware.yml"
 
 permissions:
