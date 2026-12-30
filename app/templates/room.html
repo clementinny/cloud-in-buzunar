@@ -72,7 +72,7 @@
             <details class="room-details">
                 <summary>Alerts</summary>
                 <p class="room-note">
-                    They reach the phone only while it is away from the home Wi-Fi. Light, movement and the guarded object come at
+                    They reach the phone only while it is away from the home Wi-Fi, except an earthquake and a smoke alarm. Light, movement and the guarded object come at
                     most once in ten minutes, a loud noise once in half an hour, airing once in three hours. Everything stays in the list above.
                 </p>
                 <div id="room-alerts" class="room-switches" role="group" aria-label="Wanted alerts"></div>
@@ -112,8 +112,10 @@
             <details class="room-details">
                 <summary>What the microphone does</summary>
                 <p class="room-note">
-                    It measures how loud the room is. The sensor turns each eighth of a second of sound into one
-                    number and erases the sound at once: nothing is recorded and no sound leaves it. The level is in
+                    It measures how loud the room is, and knows three kinds of sound: a voice, a smoke alarm and
+                    breaking glass. All of this happens inside the sensor. It erases the sound at once: nothing is
+                    recorded and no sound leaves it, only the kind, the time and the level. What somebody says is not
+                    known. It can be wrong in both directions, so it does not replace a real smoke detector. The level is in
                     decibels as a person hears them, dB(A), and is approximate. Below about 35 dB
                     it hears only itself; talking is about 60 and a vacuum cleaner about 75. What reaches 80 dB is in
                     the list of events. An alert comes only when the room was quiet and something reached 75 dB, so

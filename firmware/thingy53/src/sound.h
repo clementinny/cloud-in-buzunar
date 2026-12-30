@@ -25,6 +25,7 @@ struct sound {
 	uint32_t blocks;
 	float loudest;
 	float usual;        /* dB: rises slowly, falls faster */
+	float level;        /* of the last block, dB */
 	uint16_t settling, pause, calm;
 	bool active;
 	struct loud now;

@@ -17,8 +17,10 @@ RATE, LENGTH = 16000, 512 + 63 * 256
 FRAMES, BANDS = 64, 40
 KINDS = ["voice", "smoke alarm", "glass"]
 # Kind, stride, channels out: a first layer, then pairs of one 3 x 3 by channel and one mix.
-SHAPE = [("FIRST", 2, 16), ("EACH", 2, 16), ("MIX", 1, 32), ("EACH", 1, 32), ("MIX", 1, 32), ("EACH", 2, 32), ("MIX", 1, 48),
-         ("EACH", 1, 48), ("MIX", 1, 64)]
+SHAPE = [("FIRST", 2, 16), ("EACH", 2, 16), ("MIX", 1, 40), ("EACH", 1, 40), ("MIX", 1, 40), ("EACH", 2, 40), ("MIX", 1, 64),
+         ("EACH", 1, 64), ("MIX", 1, 96)]
+# The detectors of a home, near 3 kHz, among all that is called a fire alarm: the others are the sirens of large buildings.
+HOME = {"369847": "test", "345497": "test", "182401": "test", "372087": "train", "388709": "train", "55031": "train"}
 WINDOWS = 120_000
 EPOCHS = 24
 FULL_DB = 18.8  # real dB(A) of a sample of 1, from the specification of the processor
@@ -46,37 +48,57 @@ def load(folder):
     global sounds, clips, groups
     sounds = np.load(Path(folder) / "sounds.npy", mmap_mode="r")
     clips = json.loads((Path(folder) / "clips.json").read_text())
+    teacher = np.load(Path(folder) / "teacher.npz")
+    for clip, scores in zip(clips, np.split(teacher["scores"].astype(np.float32), np.cumsum(teacher["counts"])[:-1])):
+        clip["heard"] = scores
+        if clip["group"] == "smoke":
+            clip["split"] = HOME.get(clip["id"], "unused")
     groups = {}
     for clip in clips:
         groups.setdefault((clip["split"], clip["group"]), []).append(clip)
 
 
-def piece(rng, clip, length=LENGTH, onset=False):
-    """A part of a clip that is not silent; for something that breaks, the part where it does."""
+def piece(rng, clip, onset=False):
+    """A part of a clip that is not silent, or where something breaks or somebody talks, and what the large network heard there."""
+    length = LENGTH
     sound = np.asarray(sounds[clip["start"]:clip["start"] + clip["length"]], np.float32)
+    before = 0
     if len(sound) < length:
-        sound = np.pad(sound, (length, length))
+        sound, before = np.pad(sound, (length, length)), length
     power = np.convolve(sound ** 2, np.ones(1600) / 1600, "same")
-    if onset:
+    kind = {"glass": 2, "voice": 0, "read": 0}.get(clip["group"])
+    known = [] if kind is None else np.flatnonzero(clip["heard"][:, kind] >= max(0.1, clip["heard"][:, kind].max() * 0.6))
+    if len(known) and rng.random() < 0.7:
+        at = before + int(rng.choice(known)) * 7680 + int(rng.uniform(-0.25, 0.2) * length)
+    elif onset:
         loud = int(np.argmax(np.diff(power[::400], prepend=0))) * 400
         at = loud - int(rng.uniform(0.05, 0.75) * length)
     else:
         good = np.flatnonzero(power[::400] > power.max() * 0.01) * 400
         at = int(rng.choice(good)) - int(rng.uniform(0.2, 0.8) * length)
     at = max(0, min(len(sound) - length, at))
-    return sound[at:at + length].copy()
+    first = max(0, min(len(clip["heard"]) - 1, round((at - before) / 7680)))
+    heard = clip["heard"][max(0, first - 1):first + 2].max(0)
+    labels = list(clip["labels"])
+    if labels[0] == 1 and heard[0] < 0.15 or labels[0] == 0 and heard[0] > 0.3:
+        labels[0] = -1
+    if labels[2] == 0 and heard[2] > 0.3 or labels[2] == 1 and heard[2] < 0.02:
+        labels[2] = -1
+    speed = rng.uniform(0.85, 1.18) if rng.random() < 0.5 else 1.0  # the same thing, smaller or larger
+    sound = sound[at:at + int(length * speed) + 2]
+    return np.interp(np.arange(length) * speed, np.arange(len(sound)), sound, right=0).astype(np.float32), labels
 
 
 def beeps(rng, length, alarm):
     """The piezo of a smoke alarm sounds near 3 kHz, in threes or without end. Other devices beep lower, higher or once."""
     t = np.arange(length + RATE) / RATE
     if alarm:
-        pitch = rng.uniform(2750, 3650)
+        pitch = rng.uniform(2650, 3900)
         on, off = [(0.5, 0.5), (rng.uniform(0.05, 0.25), rng.uniform(0.05, 0.25)), (rng.uniform(0.3, 0.8), rng.uniform(0.1, 0.5)), (9, 0)][rng.integers(4)]
         gate = (t + rng.uniform(0, 5)) % (on + off) < on
         sweep = rng.choice([0, 0, 0, rng.uniform(100, 500)])
     else:
-        pitch = rng.choice([rng.uniform(350, 2450), rng.uniform(4100, 7000)])
+        pitch = rng.choice([rng.uniform(350, 2450), rng.uniform(4400, 7000)])
         on, off = rng.uniform(0.05, 0.7), rng.uniform(0.05, 1.5)
         gate = (t + rng.uniform(0, 3)) % (on + off) < on
         sweep = rng.choice([0, 0, rng.uniform(50, 800)])
@@ -111,7 +133,7 @@ def at_level(sound, db):
 
 def example(rng, split):
     group = rng.choice(["glass", "smoke", "voice", "read", "like_glass", "like_alarm", "beep", "other", "quiet"],
-                       p=[0.2, 0.17, 0.08, 0.11, 0.15, 0.09, 0.03, 0.14, 0.03])
+                       p=[0.24, 0.13, 0.09, 0.1, 0.16, 0.08, 0.03, 0.14, 0.03])
     labels = [0, 0, 0]
     pick = lambda name: groups[split, name][rng.integers(len(groups[split, name]))]
     if group == "quiet":
@@ -121,17 +143,18 @@ def example(rng, split):
         labels = [0, (1 if part > 0.2 else -1) if group == "smoke" else 0, 0]
     else:
         clip = pick(group if (split, group) in groups else "other")
-        sound, labels = piece(rng, clip, onset=group in ("glass", "like_glass")), list(clip["labels"])
+        sound, labels = piece(rng, clip, onset=group in ("glass", "like_glass"))
     if rng.random() < 0.75:
         sound = room(rng, sound)
     sound = at_level(tilt(rng, sound), rng.uniform(38, 50) if group == "quiet" else rng.uniform(48, 92))
     if rng.random() < 0.6 and group != "quiet":
         clip = pick(rng.choice(["other", "voice", "read", "like_alarm", "like_glass"]))
         below = rng.uniform(0, 28)
-        other = at_level(room(rng, piece(rng, clip)), 20 * math.log10(math.sqrt(float(np.mean(sound ** 2)) + 1e-9)) + FULL_DB - below)
+        other, others = piece(rng, clip)
+        other = at_level(room(rng, other), 20 * math.log10(math.sqrt(float(np.mean(sound ** 2)) + 1e-9)) + FULL_DB - below)
         sound = sound + other
-        if clip["labels"][0] != 0 and labels[0] == 0:
-            labels[0] = 1 if clip["labels"][0] == 1 and below < 8 else -1
+        if others[0] != 0 and labels[0] == 0:
+            labels[0] = 1 if others[0] == 1 and below < 8 else -1
     sound = sound + rng.standard_normal(LENGTH) * rng.uniform(4, 9)
     return np.clip(sound, -32768, 32767).astype(np.int16), labels
 
@@ -153,7 +176,7 @@ class Network(torch.nn.Module):
             size, groups_ = (1, 1) if kind == "MIX" else (3, out if kind == "EACH" else 1)
             self.layers.append(torch.nn.Sequential(torch.nn.Conv2d(channels, out, size, stride, size // 2, groups=groups_, bias=False), torch.nn.BatchNorm2d(out)))
             channels, bands = out, math.ceil(bands / stride)
-        self.drop = torch.nn.Dropout(0.3)
+        self.drop = torch.nn.Dropout(0.4)
         self.last = torch.nn.Linear(2 * bands * channels, len(KINDS))
 
     def forward(self, x):
@@ -175,7 +198,7 @@ def fit(x, y, check_x, check_y):
     network = Network()
     print(sum(p.numel() for p in network.parameters()), "parameters", flush=True)
     steps = EPOCHS * (len(x) // 256)
-    optimiser = torch.optim.AdamW(network.parameters(), 3e-3, weight_decay=0.01)
+    optimiser = torch.optim.AdamW(network.parameters(), 3e-3, weight_decay=0.03)
     plan = torch.optim.lr_scheduler.OneCycleLR(optimiser, 6e-3, total_steps=steps)
     for epoch in range(EPOCHS):
         network.train()
@@ -382,7 +405,8 @@ def main():
     with multiprocessing.get_context("fork").Pool() as pool:
         check += [({"group": "beep" if seed % 2 else "invented alarm", "labels": [0, 1 - seed % 2, 0]}, h) for seed, h in enumerate(pool.map(beeping, range(400), chunksize=10))]
     # The lowest limit that is rarely wrong, chosen on sounds that are not in the final test.
-    limits, allowed = [0.5] * 3, [6.0, 0.3, 1.0]
+    # In an hour of this there are hundreds of sounds, many chosen to be confusing; a room has far fewer.
+    limits, allowed = [0.5] * 3, [10.0, 1.0, 5.0]
     for k in range(3):
         for limit in [*np.arange(0.4, 0.96, 0.05), 0.97, 0.98, 0.99, 0.995]:
             limits[k] = float(limit)
@@ -398,6 +422,16 @@ def main():
         invented = pool.map(beeping, range(5000, 5400), chunksize=10)
     print("\nInvented alarms and beeps:")
     score([({"group": "beep" if (5000 + i) % 2 else "alarm", "labels": [0, 1 - (5000 + i) % 2, 0]}, h) for i, h in enumerate(invented)], limits)
+    print("\nOther limits, on the test at 84 dB in a room (found, wrong in an hour); the large network on the same clips:")
+    final = results("test", [(84, True)])
+    for limit in (0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98):
+        found = score(final, [limit] * 3, lambda *_: None)
+        large = []
+        for k in range(3):
+            answers = [(clip["labels"][k], clip["heard"][:, k].max() >= limit * 0.5) for clip, _ in final if clip["labels"][k] >= 0]
+            hours = sum(heard[2] for clip, heard in final if clip["labels"][k] == 0) / 3600
+            large.append((np.mean([a for truth, a in answers if truth]), sum(a for truth, a in answers if not truth) / hours))
+        print(f"{limit:.2f} " + "  ".join(f"{KINDS[k]}: {100 * found[k][0]:3.0f}% {found[k][1]:5.1f}/h, large {100 * large[k][0]:3.0f}% {large[k][1]:5.1f}/h" for k in range(3)))
     with (HERE / "credits.csv").open("w") as out:
         out.write("sound,author,licence\n")
         out.writelines(f'{clip["id"]},"{clip["author"]}",{clip["licence"]}\n' for clip in sorted(clips, key=lambda c: c["id"]) if clip["split"] == "train")

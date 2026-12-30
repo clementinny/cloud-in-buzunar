@@ -145,7 +145,7 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(change({"light": False}, self.cookie("test-member"))[0], 403)
         for bad in ({}, {"light": 1}, {"door": True}):
             self.assertEqual(change(bad)[0], 400, bad)
-        self.assertEqual(change({"moved": False})[1]["alerts"], {"light": True, "moved": False, "drawer": True, "airing": True, "offline": True, "battery": True, "earthquake": True, "loud": True})
+        self.assertEqual(change({"moved": False})[1]["alerts"], {"light": True, "moved": False, "drawer": True, "airing": True, "offline": True, "battery": True, "earthquake": True, "loud": True, "smoke": True, "glass": True})
         self.send([{"c": 3, "at": int(time.time() * 1000), "d": struct.pack("<BBHII12x", 1, 1, 7, 1, 0).hex()}])
         self.assertEqual((self.alerts(), self.room()[1]["alerts"]["moved"], len(self.room()[1]["events"])), ([], False, 1))
 

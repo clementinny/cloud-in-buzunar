@@ -13,6 +13,8 @@ All notable changes to CloudInBuzunar are documented here.
   needs changing, and a sensor that is silent or has a low battery
 - How loud the room is, with an alert for a loud noise; the sensor erases the sound at once and sends
   only numbers
+- The sensor recognises a voice, a smoke alarm and breaking glass with a small network of its own,
+  trained only on public sounds
 - Earthquakes felt at home: an alert only when the room sensor and the server phone shake at the
   same time, confirmed a few minutes later by the EMSC catalogue, with the recorded waves
 

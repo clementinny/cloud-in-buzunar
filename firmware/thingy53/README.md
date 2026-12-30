@@ -48,11 +48,11 @@ Characteristic `7b0c0003-…` (notify) sends what happened at once. 24 bytes, li
 | Offset | Type | Value |
 |---|---|---|
 | 0 | u8 | version, 1 |
-| 1 | u8 | kind: 1 moved, 2 light, 3 magnetic field, 4 a vibration began, 5 it was recorded, 6 a loud noise |
+| 1 | u8 | kind: 1 moved, 2 light, 3 magnetic field, 4 a vibration began, 5 it was recorded, 6 a loud noise, 7 a sound was recognised |
 | 2 | u16 | random number of this start |
 | 4 | u32 | number of the event since the start |
 | 8 | u32 | age of the event, tenths of a second |
-| 12 | 12 bytes | light: level before and after (u16); field: before and after (3 × i16 each); 4: level (u16, 0.1 mg); 5: strongest horizontal and vertical (u16, 0.1 mg), duration (u16, 0.1 s), number of event 4 (u32), samples (u16); 6: strongest and usual level (u16, 0.1 dB(A)), duration (u16, 0.1 s) |
+| 12 | 12 bytes | light: level before and after (u16); field: before and after (3 × i16 each); 4: level (u16, 0.1 mg); 5: strongest horizontal and vertical (u16, 0.1 mg), duration (u16, 0.1 s), number of event 4 (u32), samples (u16); 6: strongest and usual level (u16, 0.1 dB(A)), duration (u16, 0.1 s); 7: which (u8: 1 voice, 2 smoke alarm, 3 breaking glass), how likely (u8, %), loudest level (u16) |
 
 The last 32 events are kept and sent again every 30 s until they are confirmed on
 `7b0c0004-…` (write): u16 number of the start, u32 number of the last event the server has.

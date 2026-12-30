@@ -28,7 +28,7 @@
                 ],
                 2: [folder("Homework", 500), file("Homework/physics.pdf", 1.2 * MB, 510), file("playlist.txt", 2_048, 3000)],
             },
-            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true, earthquake: true, loud: true}, drawer: {closed: true, open: true, state: "closed", lost: false, name: "Headphones"}},
+            room: {alerts: {light: true, moved: true, drawer: true, airing: true, offline: true, battery: true, earthquake: true, loud: true, smoke: true, glass: true}, drawer: {closed: true, open: true, state: "closed", lost: false, name: "Headphones"}},
             shares: [{id: 1, owner: {id: 1, username: "demo"}, created_by: "demo", file_name: "camera-roll.zip", expires_at: ago(-1300),
                 max_downloads: 5, download_count: 2, created_at: ago(140), last_downloaded_at: ago(50), revoked: false, expired: false, exhausted: false}],
             registrations: [{id: 1, username: "maria", created_at: ago(35)}],
@@ -392,9 +392,10 @@
             at(20.58, "drawer_open", {name: "Headphones"});
             if (back % 5 === 1) at(17.2, "moved");
             if (back % 3 === 0) at(19.4, "loud", {strongest: 81.3, usual: 44.8, seconds: 1.6});
+            if (back % 2 === 0) at(18.3, "voice", {percent: 96, level: 58.4});
             at(17, "light_on", {before: 6, after: 133});
         }
-        return found.filter((event) => event.at >= from && event.at < to).slice(0, 40);
+        return found.filter((event) => event.at >= from && event.at < to).slice(0, 80);
     }
 
     function earthquakes() {

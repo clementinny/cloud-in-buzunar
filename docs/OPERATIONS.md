@@ -673,6 +673,8 @@ the magnetic field. The server decides what is an alert:
 | *Name*: no longer in place | an object with a magnet, after it was learned on the Room page | once in 10 minutes |
 | Time to air the room | the air is worse than usual, or over 70% humidity for half an hour | once in 3 hours |
 | A loud noise in the quiet room | at least 75 dB where it was below 40 dB before | once in 30 minutes |
+| It sounds like a smoke alarm | beeps near 3 kHz in six of the last twelve seconds; also on the home Wi-Fi | once in 10 minutes |
+| It sounds like breaking glass | one second that the network recognises, at least 61 dB | once in 10 minutes |
 | The room sensor is silent | nothing heard for 10 minutes; ends when it is back | once |
 | Possible earthquake | both devices feel a lasting vibration | once in 10 minutes |
 | The room sensor needs charging | below 20% on battery; ends above 25% or on USB power | once |
@@ -699,6 +701,18 @@ seconds and the time, level and length of a loud noise leave the sensor. There i
 through it. The level is approximate: it comes from the data sheets, not from a calibration, and the
 case and the desk change it by a few decibels. Below about 35 dB the microphone hears only its own
 noise. The list of events keeps what reaches 80 dB; the alert is only for a room that was quiet.
+
+### Sounds it knows
+
+A small neural network in the sensor listens to the last second, twice a second, for a voice, a smoke
+alarm and breaking glass. A voice is only listed, at most once for each conversation; the other two are
+alerts. The sound never leaves the sensor: it is turned into a coarse picture of its pitches, which is
+overwritten after a second.
+
+The network is trained by `thingy53-model.yml` from public sounds under free licences (FSD50K and
+FLEURS), never from this room. `firmware/thingy53/model/report.txt` says how often it finds each
+sound and how often it is wrong, on sounds by other authors. **It does not replace a smoke detector.**
+A film, a game or a dropped spoon can fool it.
 
 ### Earthquakes felt at home
 

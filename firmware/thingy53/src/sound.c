@@ -12,7 +12,8 @@
 #define FULL_DB     29.5f
 /* The first two seconds hold the start of the microphone. */
 #define SETTLE      (2 * SOUND_BLOCKS_1S)
-#define LOUD_LEAST  75.0f
+/* 75 dB really: see above. */
+#define LOUD_LEAST  85.7f
 #define LOUD_OVER   20.0f
 #define USUAL_RISE  (1.0f / (20 * SOUND_BLOCKS_1S))
 #define USUAL_FALL  (1.0f / (5 * SOUND_BLOCKS_1S))
@@ -63,6 +64,8 @@ static float level_of(struct sound *s, const int16_t *samples)
 bool sound_block(struct sound *s, const int16_t samples[SOUND_BLOCK], struct loud *loud)
 {
 	float level = level_of(s, samples);
+
+	s->level = level;
 
 	if (s->settling > 0) {
 		s->settling--;

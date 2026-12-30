@@ -122,6 +122,16 @@ static void listen_for_noise(void)
 		sys_put_le16(loud.blocks * 10 / SOUND_BLOCKS_1S, &data[4]);
 		(void)happened(EVENT_LOUD, data, 6, began);
 	}
+	for (int kind = 0; kind < HEARD_KINDS; kind++) {
+		struct recognised what;
+
+		if (microphone_took_heard(kind, &what)) {
+			data[0] = kind + 1;
+			data[1] = what.likely;
+			sys_put_le16(what.level, &data[2]);
+			(void)happened(EVENT_HEARD, data, 4, what.at_ms);
+		}
+	}
 }
 
 /* The parts of a wave: u16 start, u32 event, u16 part, u16 parts, then up to 7 samples of 3 x i16. */
@@ -234,7 +244,8 @@ static void report(const struct reading *r)
 		r->acceleration[0], r->acceleration[1], r->acceleration[2], motion_level());
 	LOG_INF("#%u light r=%u g=%u b=%u ir=%u battery=%umV %u%%", r->sequence, r->red, r->green,
 		r->blue, r->infrared, r->battery_mv, r->battery_percent);
-	LOG_INF("#%u sound %u, loudest %u tenths of dB(A)", r->sequence, r->sound, r->loudest);
+	LOG_INF("#%u sound %u, loudest %u tenths of dB(A), a look takes %u us", r->sequence, r->sound,
+		r->loudest, microphone_look_us());
 }
 
 int main(void)

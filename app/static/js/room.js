@@ -27,11 +27,13 @@
 
     const EVENTS = {
         light_on: "The light was turned on", light_off: "The light was turned off", moved: "The sensor was moved",
-        drawer_open: "no longer in place", drawer_closed: "back in place", field: "Something magnetic moved nearby", loud: "A loud noise", other: "Something else",
+        drawer_open: "no longer in place", drawer_closed: "back in place", field: "Something magnetic moved nearby", loud: "A loud noise",
+        voice: "Somebody talked", smoke: "It sounded like a smoke alarm", glass: "It sounded like breaking glass", other: "Something else",
     };
     const SWITCHES = {
         light: "The light is turned on", moved: "The sensor is moved", drawer: "The guarded object is gone",
         airing: "The room should be aired", offline: "The sensor is silent for 10 minutes", battery: "Its battery is low", earthquake: "An earthquake is felt", loud: "A loud noise in the quiet room",
+        smoke: "A smoke alarm is heard", glass: "Breaking glass is heard",
     };
 
     const find = (id) => document.querySelector(`#room-${id}`);
@@ -135,6 +137,9 @@
             }
             if (event.kind === "loud") {
                 text.append(make("small", "", `${whole(event.data.strongest)} dB for ${Math.max(1, Math.round(event.data.seconds))} s, usually ${whole(event.data.usual)} dB`));
+            }
+            if (event.data.percent) {
+                text.append(make("small", "", `${whole(event.data.level)} dB, ${event.data.percent}% sure`));
             }
             item.append(when, text);
             return item;

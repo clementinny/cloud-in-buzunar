@@ -132,7 +132,8 @@ void hearing_look(float picture[SPECTRUM_FRAMES][SPECTRUM_BANDS], float likely[H
 
 /* Raw levels of the node: 10.7 dB more than the real ones. */
 #define GLASS_LEAST 72.0f
-#define SMOKE_LEAST 60.0f
+/* A real one is 85 dB at three metres; an alarm clock or a phone is weaker. */
+#define SMOKE_LEAST 66.0f
 #define VOICE_LEAST 52.0f
 
 static const struct {
@@ -140,8 +141,8 @@ static const struct {
 	uint32_t pause;
 	float least;
 } rules[HEARD_KINDS] = {
-	/* Three of the last four seconds, then nothing new for ten minutes after the last word. */
-	[HEARD_VOICE] = {8, 6, 600 * HEARING_HZ, VOICE_LEAST},
+	/* Two of the last four seconds, then nothing new for ten minutes after the last word. */
+	[HEARD_VOICE] = {8, 4, 600 * HEARING_HZ, VOICE_LEAST},
 	/* Beeps have pauses. A microwave oven stops before this. */
 	[HEARD_SMOKE_ALARM] = {24, 12, 120 * HEARING_HZ, SMOKE_LEAST},
 	[HEARD_GLASS] = {2, 1, 60 * HEARING_HZ, GLASS_LEAST},

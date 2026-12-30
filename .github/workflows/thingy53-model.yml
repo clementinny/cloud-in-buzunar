@@ -44,6 +44,18 @@ jobs:
       - name: Choose and download the sounds
         if: steps.sounds.outputs.cache-hit != 'true'
         run: python firmware/thingy53/model/prepare.py ~/sounds
+      - name: What the large network heard before
+        id: teacher
+        uses: actions/cache@v4
+        with:
+          path: ~/sounds/teacher.npz
+          key: thingy53-teacher-${{ hashFiles('firmware/thingy53/model/prepare.py', 'firmware/thingy53/model/teacher.py') }}
+      - name: Ask the large network
+        if: steps.teacher.outputs.cache-hit != 'true'
+        run: |
+          python -m venv ~/large && ~/large/bin/pip install --quiet "tensorflow-cpu==2.18.*" tensorflow-hub "setuptools<81"
+          ~/large/bin/python firmware/thingy53/model/teacher.py ~/sounds 2>&1 | grep -v -i "cuda\|cudart\|onednn" | tail -20
+          test -s ~/sounds/teacher.npz
       - name: Train and measure
         working-directory: firmware/thingy53/model
         run: python -u train.py ~/sounds 2>&1 | tee report.txt; exit "${PIPESTATUS[0]}"

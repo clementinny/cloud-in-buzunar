@@ -21,6 +21,9 @@ enum event_kind {
 	EVENT_SHAKEN = 5,
 	/* A loud noise: u16 strongest, u16 usual before it, tenths of dB(A); u16 tenths of a second. */
 	EVENT_LOUD = 6,
+	/* Recognised by the network: u8 which (1 voice, 2 smoke alarm, 3 breaking glass), u8 how
+	 * likely in %, u16 loudest of that second, tenths of dB(A). */
+	EVENT_HEARD = 7,
 };
 
 struct event {

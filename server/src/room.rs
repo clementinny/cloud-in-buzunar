@@ -72,12 +72,12 @@ const OFFLINE_AFTER: i64 = 600;
 const HUMID: f64 = 70.0;
 const KEEP_FIELD: i64 = 3 * 86400;
 const KEEP_EVENTS: i64 = 400 * 86400;
-const LISTED: i64 = 40;
+const LISTED: i64 = 80;
 /// Tenths of a microtesla: open and closed must differ by this much to be told apart. Something
 /// moved on the desk, like headphones, was measured to change the field by 40 µT.
 const DRAWER_LEAST: f64 = 400.0;
 const DRAWER_SAME: f64 = 60.0;
-const KINDS: [&str; 8] = ["light", "moved", "drawer", "airing", "offline", "battery", "earthquake", "loud"];
+const KINDS: [&str; 10] = ["light", "moved", "drawer", "airing", "offline", "battery", "earthquake", "loud", "smoke", "glass"];
 const WAVE_HZ: usize = 50;
 /// 45 seconds of three numbers of two bytes.
 const WAVE_BYTES: usize = 45 * WAVE_HZ * 6;
@@ -229,6 +229,13 @@ struct Event {
     felt: Felt,
 }
 
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Sound {
+    Voice,
+    SmokeAlarm,
+    Glass,
+}
+
 #[derive(Debug, PartialEq)]
 enum Felt {
     Moved,
@@ -239,6 +246,8 @@ enum Felt {
     Shaken { horizontal: f64, vertical: f64, duration_ms: i64, began: u32 },
     /// The levels are in dB(A); of the sound itself, nothing is known here.
     Loud { strongest: f64, usual: f64, seconds: f64 },
+    /// Recognised by the network in the node; `percent` is how sure it was.
+    Heard { what: Sound, percent: u8, level: f64 },
     /// From a newer firmware: kept, but not understood.
     Other(u8),
 }
@@ -269,6 +278,12 @@ fn decode_event(b: &[u8]) -> Option<Event> {
                 strongest: decibels(u16_at(12)),
                 usual: decibels(u16_at(14)),
                 seconds: f64::from(u16_at(16)) / 10.0,
+            },
+            7 => match b[12] {
+                1 => Felt::Heard { what: Sound::Voice, percent: b[13].min(100), level: decibels(u16_at(14)) },
+                2 => Felt::Heard { what: Sound::SmokeAlarm, percent: b[13].min(100), level: decibels(u16_at(14)) },
+                3 => Felt::Heard { what: Sound::Glass, percent: b[13].min(100), level: decibels(u16_at(14)) },
+                _ => Felt::Other(7),
             },
             other => Felt::Other(other),
         },
@@ -624,6 +639,14 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
         Felt::Light { before, after } => (if after > before { "light_on" } else { "light_off" }, json!({"before": before, "after": after})),
         Felt::Field { before, after } => ("field", json!({"before": before, "after": after})),
         Felt::Loud { strongest, usual, seconds } => ("loud", json!({"strongest": strongest, "usual": usual, "seconds": seconds})),
+        Felt::Heard { what, percent, level } => {
+            let kind = match what {
+                Sound::Voice => "voice",
+                Sound::SmokeAlarm => "smoke",
+                Sound::Glass => "glass",
+            };
+            (kind, json!({"percent": percent, "level": level}))
+        }
         Felt::Other(kind) => ("other", json!({"kind": kind})),
         Felt::Shaking { .. } | Felt::Shaken { .. } => return Ok(()),
     };
@@ -646,6 +669,15 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
         Felt::Loud { strongest, usual, seconds } if news && surprising(*strongest, *usual) => {
             let message = format!("At {}, {strongest:.0} dB for {:.0} s; the usual was {usual:.0} dB. The sound itself is not kept.", clock(at), seconds.max(1.0));
             alert(db, "loud", "warning", "A loud noise in the quiet room", &message, LOUD_PAUSE_MINUTES)?;
+        }
+        // A voice is only listed: the phone in the hall already tells about voices.
+        Felt::Heard { what: Sound::SmokeAlarm, .. } if news => {
+            let message = format!("At {}, the sensor in the room heard beeps like those of a smoke alarm. Check it.", clock(at));
+            alert(db, "smoke", "critical", "It sounds like a smoke alarm", &message, PAUSE_MINUTES)?;
+        }
+        Felt::Heard { what: Sound::Glass, level, .. } if news => {
+            let message = format!("At {}, {level:.0} dB in the room, like glass that breaks.", clock(at));
+            alert(db, "glass", "warning", "It sounds like breaking glass", &message, PAUSE_MINUTES)?;
         }
         Felt::Field { after, .. } => drawer(db, at, now, *after)?,
         _ => {}
@@ -1180,6 +1212,16 @@ mod tests {
         assert_eq!(alerts(&db), ["room:loud"]);
         let message: String = db.query_row("SELECT message FROM system_alert_events", [], |r| r.get(0)).unwrap();
         assert!(message.ends_with("85 dB for 2 s; the usual was 35 dB. The sound itself is not kept."), "{message}");
+    }
+
+    #[test]
+    fn recognised_sounds_are_listed_and_only_two_are_alerts() {
+        let db = database();
+        assert_eq!(decode_event(&unhex(&event(7, 1, 0, "025fbd03")).unwrap()).unwrap().felt, Felt::Heard { what: Sound::SmokeAlarm, percent: 95, level: 85.0 });
+        assert_eq!(decode_event(&unhex(&event(7, 1, 0, "0963")).unwrap()).unwrap().felt, Felt::Other(7));
+        send(&db, &[event(7, 1, 0, "015fbd03"), event(7, 2, 0, "025fbd03"), event(7, 3, 0, "035fbd03"), event(7, 4, 0, "025fbd03")]);
+        assert_eq!(alerts(&db), ["room:smoke", "room:glass"]);
+        assert_eq!(db.query_row("SELECT group_concat(kind) FROM room_events", [], |r| r.get::<_, String>(0)).unwrap(), "voice,smoke,glass,smoke");
     }
 
     #[test]

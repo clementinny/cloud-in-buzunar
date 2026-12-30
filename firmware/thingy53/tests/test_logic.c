@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /* Runs on the computer: cc -I../src test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c
- *     ../src/detect.c ../src/events.c ../src/shake.c ../src/sound.c -lm */
+ *     ../src/detect.c ../src/events.c ../src/shake.c ../src/sound.c
+ *     ../src/spectrum.c ../src/hearing.c -lm */
 #undef NDEBUG
 #include "crash.h"
 #include "detect.h"
 #include "events.h"
+#include "hearing.h"
 #include "reading.h"
 #include "shake.h"
 #include "sound.h"
@@ -318,24 +320,62 @@ static void test_sound(void)
 	assert(sound_take(&heard, &average, &loudest) && abs(average - 748) <= 5);
 	assert(!sound_take(&heard, &average, &loudest));
 
-	/* A quiet room at 40 dB, then a slammed door: 84 dB for half a second. */
+	/* A quiet room at 40 dB, then a slammed door: 94 dB for half a second. */
 	sound_start(&heard);
 	assert(hear(480, 3.4f, 1000) == 0);
-	assert(hear(4, 531, 1000) == 0);
+	assert(hear(4, 1678, 1000) == 0);
 	/* Told after a second of quiet; the filter itself needs a moment to become quiet. */
 	assert(hear(7, 3.4f, 1000) == 0);
 	assert(hear(3, 3.4f, 1000) == 1);
-	assert(abs(told.strongest - 840) <= 3 && abs(told.usual - 400) <= 20);
+	assert(abs(told.strongest - 940) <= 3 && abs(told.usual - 400) <= 20);
 	assert(told.blocks >= 4 && told.blocks <= 6 && told.since == told.blocks + 8);
 	/* Again within a minute: not told twice. */
-	assert(hear(4, 531, 1000) + hear(40, 3.4f, 1000) == 0);
+	assert(hear(4, 1678, 1000) + hear(40, 3.4f, 1000) == 0);
 	assert(hear(480, 3.4f, 1000) == 0);
 	/* Voices next to it, 65 dB, are not a loud noise. */
 	assert(hear(80, 60, 1000) == 0);
 	assert(hear(480, 3.4f, 1000) == 0);
 	/* Music that starts is told once, and then it is the usual. */
-	assert(hear(8 * 1200, 300, 1000) == 1);
+	assert(hear(8 * 1200, 900, 1000) == 1);
 	assert(told.blocks == 80);
+}
+
+/* What the network says is measured by the training; here, that it runs and that beeps are an alarm. */
+static void test_hearing(void)
+{
+	static struct spectrum s;
+	static float picture[SPECTRUM_FRAMES][SPECTRUM_BANDS];
+	static int16_t samples[SOUND_BLOCK];
+	struct judge judge;
+	float likely[HEARD_KINDS];
+	uint32_t random = 7, at = 0;
+	int alarms = 0, others = 0;
+
+	assert(hearing_start());
+	judge_start(&judge);
+	/* A minute of the quiet room, then twenty seconds of a smoke alarm: 3.1 kHz, half a second on and off. */
+	spectrum_start(&s);
+	for (int block = 0; block < 80 * SOUND_BLOCKS_1S; block++) {
+		bool on = block >= 60 * SOUND_BLOCKS_1S && block / 4 % 2 == 0;
+
+		for (int i = 0; i < SOUND_BLOCK; i++, at++) {
+			random = random * 1103515245u + 12345u;
+			samples[i] = (int16_t)((float)(random >> 16 & 0xff) / 12 - 10 +
+					       (on ? 1500 * sinf(6.2831853f * (float)(at % 160) * 3100 / SOUND_HZ) : 0));
+		}
+		spectrum_feed(&s, samples, SOUND_BLOCK);
+		if (block % 4 == 3 && s.frames >= SPECTRUM_FRAMES) {
+			uint8_t heard;
+
+			spectrum_picture(&s, picture);
+			hearing_look(picture, likely);
+			heard = judge_look(&judge, likely, 90);
+			alarms += heard >> HEARD_SMOKE_ALARM & 1;
+			others += (heard & ~(1 << HEARD_SMOKE_ALARM)) != 0;
+			assert(block >= 60 * SOUND_BLOCKS_1S || heard == 0);
+		}
+	}
+	assert(alarms == 1 && others == 0);
 }
 
 int main(void)
@@ -349,6 +389,7 @@ int main(void)
 	test_events();
 	test_shake();
 	test_sound();
+	test_hearing();
 	puts("ok");
 	return 0;
 }
