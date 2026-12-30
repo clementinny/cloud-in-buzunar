@@ -17,10 +17,15 @@ LOG_MODULE_REGISTER(microphone, LOG_LEVEL_INF);
 
 #define BLOCK_BYTES (SOUND_BLOCK * sizeof(int16_t))
 #define WAIT_MS     1000
+#define AGAIN_MS    50
 #define RETRY_MS    5000
 
 static const struct device *const pdm = DEVICE_DT_GET(DT_NODELABEL(pdm0));
-K_MEM_SLAB_DEFINE_STATIC(blocks, BLOCK_BYTES, 6, 4);
+/*
+ * A second and a half of sound. When the phone comes back, the keys of the encryption keep the
+ * processor busy for longer than half a second. The driver's queue is as long, in the overlay.
+ */
+K_MEM_SLAB_DEFINE_STATIC(blocks, BLOCK_BYTES, 14, 4);
 static K_THREAD_STACK_DEFINE(stack, 3072);
 static struct k_thread thread;
 static K_MUTEX_DEFINE(lock);
@@ -131,13 +136,13 @@ static void hear(void *a, void *b, void *c)
 			k_mem_slab_free(&blocks, samples);
 			told = false;
 		}
-		/* Said once, tried for ever. */
+		(void)dmic_trigger(pdm, DMIC_TRIGGER_STOP);
+		/* Said once, tried for ever: at once after a gap, slowly if it does not work. */
 		if (!told) {
 			LOG_ERR("The microphone stopped (%d)", err);
-			told = true;
 		}
-		(void)dmic_trigger(pdm, DMIC_TRIGGER_STOP);
-		k_msleep(RETRY_MS);
+		k_msleep(told ? RETRY_MS : AGAIN_MS);
+		told = true;
 		while (dmic_read(pdm, 0, &samples, &size, 0) == 0) {
 			k_mem_slab_free(&blocks, samples);
 		}
@@ -155,7 +160,7 @@ int microphone_start(void)
 	if (!can_hear) {
 		LOG_ERR("The network does not fit");
 	}
-	/* After the motion sensor: half a second of sound can wait in the driver. */
+	/* After the motion sensor: more than a second of sound can wait in the driver. */
 	k_thread_create(&thread, stack, K_THREAD_STACK_SIZEOF(stack), hear, NULL, NULL, NULL,
 			K_PRIO_PREEMPT(6), K_FP_REGS, K_NO_WAIT);
 	k_thread_name_set(&thread, "microphone");

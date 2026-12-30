@@ -23,6 +23,7 @@
 
 &pdm0 {
 	status = "okay";
+	queue-size = <12>;
 	pinctrl-0 = <&pdm0_default>;
 	pinctrl-names = "default";
 };
