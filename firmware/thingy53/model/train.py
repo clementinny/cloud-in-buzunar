@@ -223,7 +223,7 @@ def fit(x, y, check_x, check_y):
     return network
 
 
-def write(network, limits, path):
+def write(network, path):
     """Eight bits for each weight, with one scale for each channel."""
     layers, weights, scales, biases = [], [], [], []
 
@@ -261,9 +261,6 @@ struct model_layer {{
 static const struct model_layer model_layers[] = {{
 {chr(10).join(layers)}
 }};
-
-/* From here on it counts as heard: {", ".join(KINDS)}. */
-static const float model_limits[] = {{{", ".join(f"{v:.3f}f" for v in limits)}}};
 
 static const float model_scales[] = {{
 {lines(scales, "{:.8e}f", 6)}
@@ -386,7 +383,7 @@ def main():
     del made
 
     header = HERE.parent / "src" / "model.h"
-    write(network, [0.5] * 3, header)
+    write(network, header)
     library = compiled("model", "-DWITH_MODEL")
     library.hearing_start.restype = ctypes.c_bool
     assert library.hearing_start(), "the network does not fit"
@@ -413,8 +410,7 @@ def main():
             if score(check, limits, lambda *_: None)[k][1] <= allowed[k]:
                 break
     print("\nOn the sounds for choosing the limits:")
-    score(check, limits)
-    write(network, limits, header)
+    score(check, limits)  # those of the node, in hearing.c, were chosen after reading this report
     for name, conditions in (("played at 84 dB in a room", [(84, True)]), ("at 70 dB in a room", [(70, True)]), ("at 84 dB, as recorded", [(84, False)])):
         print(f"\nTest, by other authors, {name}:")
         score(results("test", conditions), limits)

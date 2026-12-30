@@ -674,7 +674,7 @@ the magnetic field. The server decides what is an alert:
 | Time to air the room | the air is worse than usual, or over 70% humidity for half an hour | once in 3 hours |
 | A loud noise in the quiet room | at least 75 dB where it was below 40 dB before | once in 30 minutes |
 | It sounds like a smoke alarm | beeps near 3 kHz in six of the last twelve seconds; also on the home Wi-Fi | once in 10 minutes |
-| It sounds like breaking glass | one second that the network recognises, at least 61 dB | once in 10 minutes |
+| It sounds like breaking glass | recognised by the network, in a room that was quiet for ten minutes | once in 10 minutes |
 | The room sensor is silent | nothing heard for 10 minutes; ends when it is back | once |
 | Possible earthquake | both devices feel a lasting vibration | once in 10 minutes |
 | The room sensor needs charging | below 20% on battery; ends above 25% or on USB power | once |

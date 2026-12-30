@@ -68,6 +68,8 @@ const MORE_GAIN: f64 = 10.7;
 const LOUD: f64 = 80.0;
 const LOUD_IN_QUIET: f64 = 75.0;
 const QUIET: f64 = 40.0;
+/// Dishes sound almost like breaking glass. Somebody at home makes such sounds, an empty room does not.
+const SURE_OF_GLASS: u8 = 98;
 const OFFLINE_AFTER: i64 = 600;
 const HUMID: f64 = 70.0;
 const KEEP_FIELD: i64 = 3 * 86400;
@@ -618,6 +620,12 @@ fn shakes(db: &Connection) -> rusqlite::Result<(Value, Value)> {
     Ok((json!(felt), json!(quakes)))
 }
 
+/// Whether the room was quiet in the ten minutes before; also when that is not known.
+fn was_quiet(db: &Connection, at: i64) -> rusqlite::Result<bool> {
+    let energy: Option<f64> = db.query_row("SELECT avg(sound) FROM room_minutes WHERE at >= ?1 AND at < ?2", [at - 660, at - 60], |r| r.get(0))?;
+    Ok(energy.is_none_or(|energy| 10.0 * energy.max(1.0).log10() <= QUIET))
+}
+
 fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Result<()> {
     let at = at_ms / 1000;
     match &event.felt {
@@ -632,8 +640,10 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
         }
         _ => {}
     }
+    let quiet = was_quiet(db, at)?;
     let surprising = |strongest: f64, usual: f64| strongest >= LOUD_IN_QUIET && usual <= QUIET;
     let (kind, data) = match &event.felt {
+        Felt::Heard { what: Sound::Glass, percent, .. } if !quiet && *percent < SURE_OF_GLASS => return Ok(()),
         Felt::Loud { strongest, usual, .. } if *strongest < LOUD && !surprising(*strongest, *usual) => return Ok(()),
         Felt::Moved => ("moved", json!({})),
         Felt::Light { before, after } => (if after > before { "light_on" } else { "light_off" }, json!({"before": before, "after": after})),
@@ -675,7 +685,7 @@ fn felt(db: &Connection, event: &Event, at_ms: i64, now: i64) -> rusqlite::Resul
             let message = format!("At {}, the sensor in the room heard beeps like those of a smoke alarm. Check it.", clock(at));
             alert(db, "smoke", "critical", "It sounds like a smoke alarm", &message, PAUSE_MINUTES)?;
         }
-        Felt::Heard { what: Sound::Glass, level, .. } if news => {
+        Felt::Heard { what: Sound::Glass, level, .. } if news && quiet => {
             let message = format!("At {}, {level:.0} dB in the room, like glass that breaks.", clock(at));
             alert(db, "glass", "warning", "It sounds like breaking glass", &message, PAUSE_MINUTES)?;
         }
@@ -1222,6 +1232,13 @@ mod tests {
         send(&db, &[event(7, 1, 0, "015fbd03"), event(7, 2, 0, "025fbd03"), event(7, 3, 0, "035fbd03"), event(7, 4, 0, "025fbd03")]);
         assert_eq!(alerts(&db), ["room:smoke", "room:glass"]);
         assert_eq!(db.query_row("SELECT group_concat(kind) FROM room_events", [], |r| r.get::<_, String>(0)).unwrap(), "voice,smoke,glass,smoke");
+        // Somebody washes the dishes: 57 dB for ten minutes.
+        let db = database();
+        let now = Utc::now().timestamp();
+        db.execute("INSERT INTO room_minutes (at, samples, usb, sound, loudest) VALUES (?1, 6, 1, 500000, 70)", [now / 60 * 60 - 300]).unwrap();
+        send(&db, &[event(7, 1, 0, "0360bd03"), event(7, 2, 0, "0363bd03")]);
+        assert!(alerts(&db).is_empty());
+        assert_eq!(db.query_row("SELECT group_concat(data_json) FROM room_events", [], |r| r.get::<_, String>(0)).unwrap(), r#"{"level":85.0,"percent":99}"#);
     }
 
     #[test]

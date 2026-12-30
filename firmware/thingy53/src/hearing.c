@@ -140,18 +140,22 @@ static const struct {
 	uint8_t looks, needed; /* so many of the last looks */
 	uint32_t pause;
 	float least;
+	float limit; /* by model/report.txt */
 } rules[HEARD_KINDS] = {
 	/* Two of the last four seconds, then nothing new for ten minutes after the last word. */
-	[HEARD_VOICE] = {8, 4, 600 * HEARING_HZ, VOICE_LEAST},
+	[HEARD_VOICE] = {8, 4, 600 * HEARING_HZ, VOICE_LEAST, 0.7f},
 	/* Beeps have pauses. A microwave oven stops before this. */
-	[HEARD_SMOKE_ALARM] = {24, 12, 120 * HEARING_HZ, SMOKE_LEAST},
-	[HEARD_GLASS] = {2, 1, 60 * HEARING_HZ, GLASS_LEAST},
+	[HEARD_SMOKE_ALARM] = {24, 12, 120 * HEARING_HZ, SMOKE_LEAST, 0.7f},
+	/* Dishes and keys are close to it: the server believes it only in a quiet room, or when it is very sure. */
+	[HEARD_GLASS] = {2, 1, 60 * HEARING_HZ, GLASS_LEAST, 0.95f},
 };
 
 void judge_start(struct judge *j)
 {
 	memset(j, 0, sizeof(*j));
-	memcpy(j->limit, model_limits, sizeof(j->limit));
+	for (int k = 0; k < HEARD_KINDS; k++) {
+		j->limit[k] = rules[k].limit;
+	}
 }
 
 uint8_t judge_look(struct judge *j, const float likely[HEARD_KINDS], float level)

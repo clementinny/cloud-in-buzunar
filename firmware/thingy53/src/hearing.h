@@ -18,7 +18,7 @@ void hearing_look(float picture[SPECTRUM_FRAMES][SPECTRUM_BANDS], float likely[H
 
 /* One look proves little. This decides when something was really heard. */
 struct judge {
-	float limit[HEARD_KINDS]; /* from the training */
+	float limit[HEARD_KINDS]; /* of what the network says */
 	uint32_t recent[HEARD_KINDS]; /* the last 32 looks, one bit each */
 	uint32_t pause[HEARD_KINDS];  /* looks until the same may be told again */
 };
