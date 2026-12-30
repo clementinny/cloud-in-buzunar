@@ -4,7 +4,10 @@
 //! minutes after the shaking. The server only downloads the public list for the whole region, so
 //! nothing about the owner or the phone's location is sent.
 
-use crate::files::{Files, blocking, error, find_user, isoformat, open};
+use crate::{
+    files::{Files, blocking, error, find_user, isoformat, open},
+    room,
+};
 use axum::{
     Json,
     extract::Request,
@@ -142,9 +145,24 @@ impl Quakes {
         state.updated = Some(Utc::now());
     }
 
+    fn felt(&self, quakes: &[Quake], now: DateTime<Utc>) -> rusqlite::Result<Vec<String>> {
+        let listed: Vec<room::Listed> =
+            quakes.iter().map(|q| room::Listed { id: q.id.clone(), at: q.at, magnitude: q.magnitude, region: q.region.clone() }).collect();
+        let mut db = open(&self.db, true)?;
+        let tx = db.transaction()?;
+        let felt = room::confirm(&tx, &listed, now.timestamp_millis())?;
+        tx.commit()?;
+        Ok(felt)
+    }
+
     fn alert(&self, quakes: &[Quake]) -> rusqlite::Result<()> {
         let now = Utc::now();
-        let news = |q: &&Quake| q.matters() && now.signed_duration_since(q.at) < Span::minutes(FRESH_MINUTES);
+        // Those that were felt at home are announced there, also to somebody who is at home.
+        let felt = self.felt(quakes, now).unwrap_or_else(|problem| {
+            eprintln!("earthquakes felt: {problem}");
+            Vec::new()
+        });
+        let news = |q: &&Quake| q.matters() && !felt.contains(&q.id) && now.signed_duration_since(q.at) < Span::minutes(FRESH_MINUTES);
         let news: Vec<&Quake> = quakes.iter().filter(news).collect();
         if news.is_empty() {
             return Ok(());

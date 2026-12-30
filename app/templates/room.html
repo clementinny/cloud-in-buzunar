@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#05010d">
+    <title>Room · CloudInBuzunar</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='icons/manifest.json') }}" crossorigin="use-credentials">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=26">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cyber.css') }}?v=6">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/room.css') }}?v=5">
+    <script defer src="{{ url_for('static', filename='js/room.js') }}?v=5"></script>
+    <script defer src="{{ url_for('static', filename='js/cyber.js') }}?v=2"></script>
+    <script defer src="{{ url_for('static', filename='js/notifications.js') }}?v=6"></script>
+    <script defer src="{{ url_for('static', filename='js/search.js') }}?v=1"></script>
+</head>
+<body class="room-page">
+    <header>
+        <a href="/">← Dashboard</a>
+        <p class="page-label">CloudInBuzunar · Room</p>
+        <h1>Room</h1>
+        <p id="room-link" class="room-link" role="status">Loading…</p>
+    </header>
+
+    <main>
+        <section class="room-now" aria-label="Now">
+            <dl id="room-tiles" class="room-tiles"></dl>
+            <p id="room-message" class="room-message" role="alert" hidden></p>
+        </section>
+
+        <section class="room-history" aria-label="History">
+            <div class="room-tools" role="group" aria-label="How much is shown">
+                <button type="button" data-hours="6" aria-pressed="false">6 hours</button>
+                <button type="button" data-hours="24" aria-pressed="true">24 hours</button>
+                <button type="button" data-hours="168" aria-pressed="false">7 days</button>
+                <button type="button" data-hours="720" aria-pressed="false">30 days</button>
+                <button type="button" data-hours="8760" aria-pressed="false">1 year</button>
+            </div>
+            <div id="room-charts" class="room-charts"></div>
+            <p id="room-empty" class="room-note" hidden>Nothing was measured in this interval.</p>
+            <details id="room-table" class="room-details">
+                <summary>All values as a table</summary>
+                <div class="room-table-scroll"><table></table></div>
+            </details>
+        </section>
+
+        <section class="room-events" aria-label="Events">
+            <h2>Events</h2>
+            <ol id="room-events"></ol>
+            <p id="room-quiet" class="room-note" hidden>Nothing happened in this interval.</p>
+        </section>
+
+        <section class="room-quakes" aria-label="Earthquakes">
+            <h2>Earthquakes</h2>
+            <p class="room-note">
+                The sensor in the room and the phone in the hall each have an accelerometer. Only when both feel a
+                lasting vibration at the same time is it a possible earthquake; a few minutes later the EMSC catalogue
+                confirms it, or not. This tells what happened. It is not an early warning.
+            </p>
+            <ol id="room-quakes"></ol>
+            <p id="room-still" class="room-note" hidden>No earthquake was felt here.</p>
+            <details class="room-details" id="room-shakes-box" hidden>
+                <summary>Vibrations, also those felt by only one of the two</summary>
+                <ol id="room-shakes"></ol>
+            </details>
+            <figure id="room-wave" class="room-wave" hidden></figure>
+        </section>
+
+        <section class="room-more" aria-label="Settings and help">
+            <details class="room-details">
+                <summary>Alerts</summary>
+                <p class="room-note">
+                    They reach the phone only while it is away from the home Wi-Fi, except an earthquake and a smoke alarm. Light, movement and the guarded object come at
+                    most once in ten minutes, a loud noise once in half an hour, airing once in three hours. Everything stays in the list above.
+                </p>
+                <div id="room-alerts" class="room-switches" role="group" aria-label="Wanted alerts"></div>
+            </details>
+            <details class="room-details">
+                <summary>Guard an object</summary>
+                <p class="room-note">
+                    The sensor has a compass inside, so it feels a magnet a few centimetres away: headphones, a
+                    phone, a tablet with a magnetic cover, or a small magnet stuck on a drawer. Put the object in its
+                    place, wait ten seconds and press the first button; then take it away, wait ten seconds and press
+                    the second. From then on, an alert comes when it is no longer there. If the sensor itself is
+                    moved, it pauses until everything is back in its place, or until you teach it again.
+                </p>
+                <div class="room-form">
+                    <label for="room-object">Name</label>
+                    <input id="room-object" class="is-wide" type="text" maxlength="40" placeholder="Headphones" autocomplete="off">
+                    <button type="button" data-learn="closed">It is in place now</button>
+                    <button type="button" data-learn="open">It is away now</button>
+                    <button type="button" id="room-forget">Stop guarding</button>
+                    <p id="room-drawer" role="status"></p>
+                </div>
+            </details>
+            <details class="room-details">
+                <summary>Calibrate the temperature</summary>
+                <p class="room-note">
+                    The sensor sits in a small case with a battery, so it reads warmer than the room, more so while
+                    it is charging. Put a thermometer next to it, wait ten minutes and write what it shows. Do it
+                    once with the USB cable connected and once on battery: the two corrections are kept apart.
+                </p>
+                <form id="room-calibration" class="room-form">
+                    <label for="room-celsius">Thermometer, °C</label>
+                    <input id="room-celsius" name="celsius" type="number" step="0.1" min="-30" max="60" inputmode="decimal" required>
+                    <button type="submit">Save</button>
+                    <p id="room-calibrated" role="status"></p>
+                </form>
+            </details>
+            <details class="room-details">
+                <summary>What the microphone does</summary>
+                <p class="room-note">
+                    It measures how loud the room is, and knows three kinds of sound: a voice, a smoke alarm and
+                    breaking glass. All of this happens inside the sensor. It erases the sound at once: nothing is
+                    recorded and no sound leaves it, only the kind, the time and the level. What somebody says is not
+                    known. It can be wrong in both directions, so it does not replace a real smoke detector. The level is in
+                    decibels as a person hears them, dB(A), and is approximate. Below about 35 dB
+                    it hears only itself; talking is about 60 and a vacuum cleaner about 75. What reaches 80 dB is in
+                    the list of events. An alert comes only when the room was quiet and something reached 75 dB, so
+                    talking, typing and music raise none.
+                </p>
+            </details>
+            <details class="room-details">
+                <summary>What the air value means</summary>
+                <p class="room-note">
+                    A heated layer in the sensor changes its electrical resistance when there are more gases in the
+                    air: from cooking, cleaning products, paint or many people in a closed room. It does not measure
+                    CO₂ and it is not a safety alarm. The value is compared only with the usual one of this room over
+                    the last seven days, so it needs half a day of measurements before it can say anything.
+                </p>
+            </details>
+        </section>
+    </main>
+</body>
+</html>

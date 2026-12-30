@@ -17,6 +17,7 @@ public final class ServerWatchBootReceiver extends BroadcastReceiver {
         }
 
         PhotoUploadService.schedule(context);
+        NodeService.startIfPaired(context);
 
         if (!ServerMonitorSettingsStore.monitoringEnabled(context)) {
             return;

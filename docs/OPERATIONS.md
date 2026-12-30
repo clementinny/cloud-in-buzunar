@@ -637,6 +637,108 @@ Accepted formats are JPEG, PNG, WebP, GIF, AVIF, HEIC and HEIF, up to 200 MB;
 RAW files are skipped. Desktop browsers may not display HEIC. The copies are not
 part of the daily backups.
 
+## Room sensors
+
+**Dashboard > Room** (`/room`, administrators only) shows what a Nordic Thingy:53 measures in the
+room: temperature, humidity, pressure, air, light and its battery, now and over up to a year. The
+firmware, its packets and how to write it are described in
+[`firmware/thingy53`](../firmware/thingy53/README.md).
+
+The readings travel over Bluetooth to the companion app on the server phone, which passes them to
+the server. The app listens in a process of its own (`:node`), so nothing that happens to Bluetooth
+can stop the camera or the recording. What the server did not confirm is kept, up to about eight
+hours of readings, and sent again.
+
+To pair the phone with the sensor:
+
+1. Connect the sensor to a computer over USB and open its serial port: the code appears there.
+2. Hold the large button for three seconds, until the blue light blinks.
+3. On the phone, open **Settings > Bluetooth**, choose **Cloud node** and type the code.
+4. Restart the app's monitor, or the phone. The app finds the paired sensor by itself. It does not
+   scan, so it needs no location permission.
+
+Only one phone is paired at a time: a new one takes the place of the old. The app accepts packets
+only over a link encrypted with the key agreed at pairing, so a stranger who copies the name and
+address of the sensor is refused.
+
+### Room alerts
+
+The sensor also reports what it feels within a second: a jump of the light, a movement, a change of
+the magnetic field. The server decides what is an alert:
+
+| Alert | When | At most |
+|---|---|---|
+| The light was turned on | the level jumps and stays; clouds and sunrise are too slow | once in 10 minutes |
+| The room sensor was moved | lifted, turned or carried; music and knocks are too short | once in 10 minutes |
+| *Name*: no longer in place | an object with a magnet, after it was learned on the Room page | once in 10 minutes |
+| Time to air the room | the air is worse than usual, or over 70% humidity for half an hour | once in 3 hours |
+| A loud noise in the quiet room | at least 75 dB where it was below 40 dB before | once in 30 minutes |
+| It sounds like a smoke alarm | beeps near 3 kHz in six of the last twelve seconds; also on the home Wi-Fi | once in 10 minutes |
+| It sounds like breaking glass | recognised by the network, in a room that was quiet for ten minutes | once in 10 minutes |
+| The room sensor is silent | nothing heard for 10 minutes; ends when it is back | once |
+| Possible earthquake | both devices feel a lasting vibration | once in 10 minutes |
+| The room sensor needs charging | below 20% on battery; ends above 25% or on USB power | once |
+
+They reach the owner's phone like every other alert: only while it is away from the home Wi-Fi.
+Each one can be turned off in **Room > Alerts**. Everything stays in the list of events, for about a
+year. The sensor keeps its last 32 events until the server has confirmed them, so a short break of
+the link loses none; one that arrives more than ten minutes late is listed, without an alert.
+
+**Room > Guard an object** is off until it is taught. It works for anything with a magnet that stays
+a few centimetres from the sensor: headphones, a phone, a tablet with a magnetic cover, or a small
+magnet stuck on a drawer. Give it a name, press **It is in place now** with the object there and
+**It is away now** without it, ten seconds after each change. The two must differ by at least 40 µT, because things
+moved on the desk change the field too; 100 µT is better. When the sensor itself is moved, the
+guard is paused until the field is again as it was learned.
+
+After five minutes of silence, the server restarts the reception on the phone by itself.
+
+### How loud the room is
+
+The microphone of the sensor gives one number for each eighth of a second, in decibels as a person
+hears them, and the sound is erased at once. Only the average, the loudest value of every ten
+seconds and the time, level and length of a loud noise leave the sensor. There is no way to listen
+through it. The level is approximate: it comes from the data sheets, not from a calibration, and the
+case and the desk change it by a few decibels. Below about 35 dB the microphone hears only its own
+noise. The list of events keeps what reaches 80 dB; the alert is only for a room that was quiet.
+
+### Sounds it knows
+
+A small neural network in the sensor listens to the last second, twice a second, for a voice, a smoke
+alarm and breaking glass. A voice is only listed, at most once for each conversation; the other two are
+alerts. The sound never leaves the sensor: it is turned into a coarse picture of its pitches, which is
+overwritten after a second.
+
+The network is trained by `thingy53-model.yml` from public sounds under free licences (FSD50K and
+FLEURS), never from this room. `firmware/thingy53/model/report.txt` says how often it finds each
+sound and how often it is wrong, on sounds by other authors. **It does not replace a smoke detector.**
+A film, a game or a dropped spoon can fool it.
+
+### Earthquakes felt at home
+
+The sensor in the room and the server phone, in another room, each watch their own accelerometer for
+a vibration that lasts: strong for more than a second out of two. Knocks, steps and a closing door
+are too short, and a machine that vibrates for a minute becomes the usual noise. What only one
+of them feels goes to the list on the Room page and raises nothing.
+
+When both feel it at the same time, the alert **Possible earthquake** is sent. It and its
+confirmation are the only room alerts shown also on the home Wi-Fi (with version 1.0.23 of the app
+on the owner's phone). The EMSC catalogue is read every minute as before: an earthquake that began
+up to four minutes before it was felt confirms it, with its magnitude and region. After half an hour
+without one, the page says that the catalogue does not have it. **This is not an early warning:** by
+the time of the alert the shaking is already here.
+
+Both devices record the wave, from five seconds before to forty after, 50 times a second. The room
+sensor switches on its better accelerometer (BMI270) for that. The strength is given as a part of
+gravity, with the words of the USGS scale; a desk or a shelf shakes more than the ground.
+
+### History
+
+One row is kept for each minute, and after 30 days one for each quarter of an hour. The sensor
+warms itself, so the page can calibrate it against a thermometer, separately for USB power and
+battery; the humidity is corrected with the temperature. The air value is compared only with the
+usual one of the same room. It is not a CO₂ measurement and not a safety alarm.
+
 ## Earthquake alerts
 
 The server checks the public [EMSC](https://www.seismicportal.eu/) catalogue

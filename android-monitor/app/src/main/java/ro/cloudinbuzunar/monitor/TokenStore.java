@@ -41,31 +41,44 @@ final class TokenStore {
 
     static String read(Context context) {
         try {
-            SharedPreferences preferences = context.getSharedPreferences(
-                PREFS,
-                Context.MODE_PRIVATE
-            );
-            String encryptedValue = preferences.getString(TOKEN, null);
-            String ivValue = preferences.getString(IV, null);
-
-            if (encryptedValue == null || ivValue == null) {
-                return null;
-            }
-
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            GCMParameterSpec parameterSpec = new GCMParameterSpec(
-                128,
-                Base64.decode(ivValue, Base64.NO_WRAP)
-            );
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), parameterSpec);
-            byte[] decrypted = cipher.doFinal(
-                Base64.decode(encryptedValue, Base64.NO_WRAP)
-            );
-            return new String(decrypted, StandardCharsets.UTF_8);
+            return decrypt(context);
         } catch (Exception error) {
             clear(context);
             return null;
         }
+    }
+
+    /** For the second process: whatever goes wrong, the token of the first one is not touched. */
+    static String peek(Context context) {
+        try {
+            return decrypt(context);
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
+    private static String decrypt(Context context) throws Exception {
+        SharedPreferences preferences = context.getSharedPreferences(
+            PREFS,
+            Context.MODE_PRIVATE
+        );
+        String encryptedValue = preferences.getString(TOKEN, null);
+        String ivValue = preferences.getString(IV, null);
+
+        if (encryptedValue == null || ivValue == null) {
+            return null;
+        }
+
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        GCMParameterSpec parameterSpec = new GCMParameterSpec(
+            128,
+            Base64.decode(ivValue, Base64.NO_WRAP)
+        );
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), parameterSpec);
+        byte[] decrypted = cipher.doFinal(
+            Base64.decode(encryptedValue, Base64.NO_WRAP)
+        );
+        return new String(decrypted, StandardCharsets.UTF_8);
     }
 
     static void clear(Context context) {

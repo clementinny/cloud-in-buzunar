@@ -1,0 +1,70 @@
+name: Train the hearing of the Thingy:53
+
+# Learns only from freely licensed sounds. The result, src/model.h, is committed by hand after its
+# report was read.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "firmware/thingy53/model/*.py"
+      - "firmware/thingy53/model/library.c"
+      - "firmware/thingy53/src/spectrum.*"
+      - "firmware/thingy53/src/hearing.*"
+      - ".github/workflows/thingy53-model.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thingy53-model-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get the tools
+        run: |
+          pip install --quiet numpy scipy soundfile
+          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Sounds chosen before
+        id: sounds
+        uses: actions/cache@v4
+        with:
+          path: ~/sounds
+          key: thingy53-sounds-${{ hashFiles('firmware/thingy53/model/prepare.py') }}
+      - name: Choose and download the sounds
+        if: steps.sounds.outputs.cache-hit != 'true'
+        run: python firmware/thingy53/model/prepare.py ~/sounds
+      - name: What the large network heard before
+        id: teacher
+        uses: actions/cache@v4
+        with:
+          path: ~/sounds/teacher.npz
+          key: thingy53-teacher-${{ hashFiles('firmware/thingy53/model/prepare.py', 'firmware/thingy53/model/teacher.py') }}
+      - name: Ask the large network
+        if: steps.teacher.outputs.cache-hit != 'true'
+        run: |
+          python -m venv ~/large && ~/large/bin/pip install --quiet "tensorflow-cpu==2.18.*" tensorflow-hub "setuptools<81"
+          ~/large/bin/python firmware/thingy53/model/teacher.py ~/sounds 2>&1 | grep -v -i "cuda\|cudart\|onednn" | tail -20
+          test -s ~/sounds/teacher.npz
+      - name: Train and measure
+        working-directory: firmware/thingy53/model
+        run: python -u train.py ~/sounds 2>&1 | tee report.txt; exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thingy53-model
+          path: |
+            firmware/thingy53/src/model.h
+            firmware/thingy53/model/credits.csv
+            firmware/thingy53/model/report.txt
+          if-no-files-found: error
+          retention-days: 30

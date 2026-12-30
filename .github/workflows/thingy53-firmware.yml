@@ -1,0 +1,89 @@
+name: Build the Thingy:53 firmware
+
+# The SDK takes gigabytes, so it lives only here. The package is checked before it is kept: the
+# board has no debug chip, and a wrong memory map could not be repaired over USB.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "firmware/thingy53/**"
+      - "!firmware/thingy53/model/**"
+      - ".github/workflows/thingy53-firmware.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thingy53-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Thingy:53 (nRF5340)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.3
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test the logic
+        working-directory: firmware/thingy53/tests
+        run: |
+          cc="$(command -v gcc || command -v cc || true)"
+          if [ -z "$cc" ]; then apt-get update -qq && apt-get install -y -qq gcc libc6-dev; cc=gcc; fi
+          "$cc" -std=gnu11 -O1 -Wall -Wextra -Werror -fsanitize=undefined,address -I../src \
+            test_logic.c ../src/reading.c ../src/window.c ../src/crash_note.c ../src/detect.c ../src/events.c ../src/shake.c ../src/sound.c \
+            ../src/spectrum.c ../src/hearing.c -o /tmp/test_logic -lm
+          /tmp/test_logic
+
+      - name: Get the SDK
+        working-directory: firmware
+        run: |
+          git config --global --add safe.directory '*'
+          west init -l thingy53
+          west update --narrow -o=--depth=1
+          df -h . | tail -1
+
+      - name: Build
+        working-directory: firmware
+        run: |
+          west zephyr-export
+          west build -b thingy53/nrf5340/cpuapp -d build thingy53
+
+      - name: Check the package
+        working-directory: firmware
+        run: |
+          python3 -m zipfile -l build/dfu_application.zip
+          unzip -p build/dfu_application.zip manifest.json || true
+          python3 thingy53/scripts/check_package.py build/dfu_application.zip build/partitions.yml
+          mkdir images && python3 -m zipfile -e build/dfu_application.zip images
+          for image in images/*.bin; do
+            python3 bootloader/mcuboot/scripts/imgtool.py verify -k bootloader/mcuboot/root-rsa-2048.pem "$image"
+          done
+          sha256sum build/dfu_application.zip | tee build/dfu_application.zip.sha256
+          grep -E "^CONFIG_BT_SMP_SC_ONLY=y|^CONFIG_MCUMGR=y|^CONFIG_BT_MAX_PAIRED" build/thingy53/zephyr/.config
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: thingy53-firmware
+          path: |
+            firmware/build/dfu_application.zip
+            firmware/build/dfu_application.zip.sha256
+            firmware/build/partitions.yml
+            firmware/build/thingy53/zephyr/zephyr.map
+            firmware/build/thingy53/zephyr/.config
+            firmware/build/ipc_radio/zephyr/.config
+            firmware/build/thingy53/zephyr/zephyr.lst
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90

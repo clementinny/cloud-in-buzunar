@@ -101,6 +101,7 @@ const uploadMessage =
     document.querySelector("#upload-message");
 const mirrorService = document.querySelector("#mirror-service");
 const dayService = document.querySelector("#day-service");
+const roomService = document.querySelector("#room-service");
 const systemStatusService = document.querySelector(
     "#system-status-service",
 );
@@ -1264,6 +1265,7 @@ function showDisconnectedState() {
     systemStatusService.hidden = true;
     mirrorService.hidden = true;
     dayService.hidden = true;
+    roomService.hidden = true;
     webWatchersService.hidden = true;
     messagesService.hidden = true;
     renderUnreadMessages(0);
@@ -1313,6 +1315,7 @@ function showConnectedState(fileCount) {
     systemStatusService.hidden = currentUser.role !== "admin";
     mirrorService.hidden = currentUser.role !== "admin";
     dayService.hidden = currentUser.role !== "admin";
+    roomService.hidden = currentUser.role !== "admin";
     webWatchersService.hidden = currentUser.role !== "admin";
     messagesService.hidden = false;
     accountApprovalsService.hidden = currentUser.role !== "admin";

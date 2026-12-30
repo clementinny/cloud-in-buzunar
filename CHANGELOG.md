@@ -2,6 +2,22 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
+## [1.0.25] - 2026-12-30
+
+### Added
+
+- Room sensors: a Thingy:53 with its own firmware measures the air, the light and its battery, and
+  the companion app passes the readings on to the server from a process of its own
+- A Room page with the values now, charts from six hours to a year, a table and calibration
+- Room alerts: the light turned on, the sensor moved, a guarded object or drawer (known by its magnet), air that
+  needs changing, and a sensor that is silent or has a low battery
+- How loud the room is, with an alert for a loud noise; the sensor erases the sound at once and sends
+  only numbers
+- The sensor recognises a voice, a smoke alarm and breaking glass with a small network of its own,
+  trained only on public sounds
+- Earthquakes felt at home: an alert only when the room sensor and the server phone shake at the
+  same time, confirmed a few minutes later by the EMSC catalogue, with the recorded waves
+
 ## [1.0.20] - 2026-12-28
 
 ### Added

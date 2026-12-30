@@ -10,7 +10,7 @@
 use chrono::{DateTime, Duration as Span, SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde_json::{Value, json};
-use crate::recording_guard;
+use crate::{recording_guard, room};
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
@@ -1218,6 +1218,7 @@ struct Agent {
     advertised_dns: Option<Vec<String>>,
     watchdog_misses: u32,
     recording: recording_guard::Guard,
+    started: std::time::Instant,
 }
 
 impl Agent {
@@ -1236,6 +1237,7 @@ impl Agent {
             advertised_dns: None,
             watchdog_misses: 0,
             recording: recording_guard::Guard::default(),
+            started: std::time::Instant::now(),
         }
     }
 
@@ -1469,6 +1471,25 @@ impl Agent {
         verdict.down
     }
 
+    /// The sensor node in the room: silence, battery and air; its reception is started again if needed.
+    async fn watch_room(&mut self, database: PathBuf, now: DateTime<Utc>, actions: &mut Vec<String>) -> Vec<room::Trouble> {
+        let running = self.started.elapsed().as_secs() as i64 / 60;
+        let found = blocking(move || {
+            let db = open_database(&database).map_err(|e| e.to_string())?;
+            room::watch(&db, now.timestamp(), running).map_err(|e| e.to_string())
+        })
+        .await;
+        let Ok(found) = found else {
+            return Vec::new();
+        };
+        if found.revive {
+            let said = self.root_run(room::REVIVE, ROOT_TIMEOUT).await;
+            let done = said.as_deref().map(str::trim) == Some("restarted");
+            actions.push(if done { "restarted the reception of the room sensor" } else { "the room sensor is silent" }.into());
+        }
+        found.troubles
+    }
+
     /// Un ciclu complet: echivalentul `run_guardian_check(evaluate_alerts=True)`.
     async fn cycle(&mut self) {
         let now = Utc::now();
@@ -1583,6 +1604,7 @@ impl Agent {
         }
 
         let recording_down = self.guard_recording(database.clone(), now, &mut actions).await;
+        let room = self.watch_room(database.clone(), now, &mut actions).await;
         let input = AlertInput {
             services: self.services(&processes, true).await,
             battery: snapshot.battery.clone(),
@@ -1600,6 +1622,9 @@ impl Agent {
             let mut conditions = build_conditions(&input, &settings);
             if recording_down {
                 conditions.extend(recording_condition(&settings));
+            }
+            if settings.enabled {
+                conditions.extend(room.into_iter().map(|t| condition(t.key, "room", "warning", t.title, t.message)));
             }
             let events = sync_conditions(&mut db, &conditions, settings.cooldown_minutes, now, None)
                 .map_err(|e| e.to_string())?;
