@@ -2,7 +2,7 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
-## [1.0.25] - Unreleased
+## [1.0.25] - 2026-12-30
 
 ### Added
 
