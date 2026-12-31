@@ -163,6 +163,7 @@ dependencies = [
  "flate2",
  "hmac",
  "http-body-util",
+ "hyper",
  "hyper-util",
  "libc",
  "memchr",

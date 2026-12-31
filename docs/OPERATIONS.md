@@ -637,6 +637,26 @@ Accepted formats are JPEG, PNG, WebP, GIF, AVIF, HEIC and HEIF, up to 200 MB;
 RAW files are skipped. Desktop browsers may not display HEIC. The copies are not
 part of the daily backups.
 
+## Robot
+
+**Dashboard > Robot** (`/robot`, administrators only) shows and drives the rover at home. It was tested
+with a simulated robot; the real one is not built yet.
+
+To connect it: **Robot > Connect the robot > Make a code**, then paste the code into the robot's own page,
+at the address on its screen. The code holds the server's address in the home network, a new random key
+and Caddy's root certificate, so it needs HTTPS in `internal` mode. The server keeps only a hash of the
+key. A new code replaces the old one; **Forget the robot** removes it.
+
+- The robot opens the connection (`/api/robot/link`, a WebSocket through Caddy) and tries again by itself.
+  Nothing on the server connects to the robot.
+- One page drives at a time; the newest wins. It closes after 10 minutes without a command.
+- Pictures are asked for one by one, so the camera is on only while somebody watches. They are not stored.
+- A driving command carries the robot's clock. The robot ignores it when it is older than one second, and
+  stops 0.3 s after the last one. Whoever drives next to the robot goes first.
+- The microphone, driving without the rule for unseen ground, the calibration and clearing a fault work
+  only from the robot's own page. The edge sensors and the other safety rules stay on in every case.
+- The battery is kept every five minutes, for 30 days.
+
 ## Room sensors
 
 **Dashboard > Room** (`/room`, administrators only) shows what a Nordic Thingy:53 measures in the

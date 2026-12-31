@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Interactive demo of CloudInBuzunar, a personal cloud that runs on an old Android phone. All data is invented.">
+    <script src="demo.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#05010d">
+    <title>Robot · CloudInBuzunar</title>
+    <link rel="icon" type="image/svg+xml" href="static/icons/icon.svg">
+    <link rel="apple-touch-icon" href="static/icons/icon-192.png">
+    <link rel="manifest" href="static/icons/manifest.json" crossorigin="use-credentials">
+    <link rel="stylesheet" href="static/css/app.css?v=26">
+    <link rel="stylesheet" href="static/css/cyber.css?v=6">
+    <link rel="stylesheet" href="static/css/robot.css?v=1">
+    <script defer src="static/js/robot.js?v=1"></script>
+    <script defer src="static/js/cyber.js?v=2"></script>
+    <script defer src="static/js/notifications.js?v=6"></script>
+    <script defer src="static/js/search.js?v=1"></script>
+    <link rel="stylesheet" href="demo.css">
+</head>
+<body class="robot-page">
+    <header>
+        <a href="index.html">← Dashboard</a>
+        <p class="page-label">CloudInBuzunar · Robot</p>
+        <h1>Robot</h1>
+        <p id="robot-link" class="robot-link" role="status">Loading…</p>
+    </header>
+
+    <main>
+        <p id="robot-message" class="robot-message" role="alert" hidden></p>
+        <p id="robot-again" hidden><button id="robot-open" type="button">Use it here</button></p>
+
+        <section id="robot-drive" class="robot-drive" aria-label="Drive" hidden>
+            <div class="robot-view">
+                <canvas id="robot-picture" width="640" height="480" role="img" aria-label="What the robot sees"></canvas>
+                <p id="robot-dark">The camera is off</p>
+            </div>
+            <div class="robot-controls">
+                <div class="robot-buttons">
+                    <button id="robot-camera" type="button" aria-pressed="false">Camera</button>
+                    <button type="button" data-send="D">Go to the dock</button>
+                    <button type="button" data-send="W">Wake</button>
+                    <button type="button" data-send="Z">Sleep</button>
+                </div>
+                <div id="robot-stick" class="robot-stick" role="application" tabindex="0" aria-label="Drive with a finger, the mouse or the arrow keys"><span></span></div>
+                <button class="robot-stop" type="button" data-send="S">Stop</button>
+                <label for="robot-head">Head</label>
+                <input id="robot-head" type="range" min="-16" max="35" value="4">
+            </div>
+        </section>
+
+        <section id="robot-state" aria-label="State" hidden>
+            <dl id="robot-tiles" class="robot-tiles"></dl>
+            <ul id="robot-notes" class="robot-notes"></ul>
+        </section>
+
+        <section id="robot-moods" aria-label="Gestures and expressions" hidden>
+            <h2>Gestures</h2>
+            <div id="robot-gestures" class="robot-buttons"></div>
+            <h2>Expressions</h2>
+            <div id="robot-expressions" class="robot-buttons"></div>
+        </section>
+
+        <section id="robot-history" aria-label="Battery" hidden>
+            <h2>Battery, last 24 hours</h2>
+            <div id="robot-chart" class="robot-chart"></div>
+        </section>
+
+        <section aria-label="Connection">
+            <details id="robot-pairing" class="robot-details">
+                <summary>Connect the robot</summary>
+                <ol>
+                    <li>At home, open the robot's own page, at the address on its screen.</li>
+                    <li>Make a code here and paste it there, under CloudInBuzunar.</li>
+                </ol>
+                <p>The code is a key. It works only for this server, and a new code replaces the old one.</p>
+                <p class="robot-buttons">
+                    <button id="robot-pair" type="button">Make a code</button>
+                    <button id="robot-forget" type="button" hidden>Forget the robot</button>
+                </p>
+                <div id="robot-code" hidden>
+                    <label for="robot-code-text">Code for the robot</label>
+                    <textarea id="robot-code-text" rows="4" readonly spellcheck="false"></textarea>
+                    <button id="robot-copy" type="button">Copy</button>
+                </div>
+            </details>
+        </section>
+    </main>
+</body>
+</html>

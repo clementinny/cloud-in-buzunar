@@ -36,6 +36,7 @@ mod push;
 mod quake;
 mod recording_guard;
 mod recordings;
+mod robot;
 mod room;
 mod schema_sql;
 mod sensors;
@@ -50,6 +51,7 @@ mod users;
 mod watch_fetch;
 mod watchers;
 mod web;
+mod ws;
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -327,6 +329,10 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
             Ok(response) => return response,
             Err(original) => req = original,
         }
+        match robot::handle(files.clone(), req).await {
+            Ok(response) => return response,
+            Err(original) => req = original,
+        }
         match search::handle(files.clone(), req).await {
             Ok(response) => return response,
             Err(original) => req = original,
@@ -469,7 +475,7 @@ async fn dispatch(State(s): State<Server>, mut req: Request) -> Response {
 /// Below the two seconds that `restart_rust` in cloud-services.sh waits before starting again.
 const STOP_WITHIN: Duration = Duration::from_millis(1500);
 
-const PAGES: [(&str, &str, &str); 11] = [
+const PAGES: [(&str, &str, &str); 12] = [
     ("/", "dashboard", "index"),
     ("/ai", "ai.ai_page", "ai"),
     ("/downloads", "downloads.downloads_page", "downloads"),
@@ -485,6 +491,7 @@ const PAGES: [(&str, &str, &str); 11] = [
     ("/photos", "photos", "photos"),
     ("/day", "day", "day"),
     ("/room", "room", "room"),
+    ("/robot", "robot", "robot"),
 ];
 
 fn public_page(name: &str) -> std::io::Result<String> {
@@ -639,6 +646,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dav::start(&data);
     albums::start(&data);
     room::start(&data);
+    robot::start(&data);
     photos::clean_up(&data);
     // Verificările periodice (etapa 1); watchdog-ul revine la Python fără heartbeat.
     if env::var("CLOUD_RUST_AGENT").map_or(true, |v| v != "false") {

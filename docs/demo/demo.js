@@ -609,6 +609,12 @@
         if (path.startsWith("/api/monitor/")) return refuse(409, `${NOT_HERE} Play one of the recordings instead.`);
 
         if (path.startsWith("/api/mirror/")) return refuse(403, "The demo has no phone behind it. On your own server, the phone's live screen opens here.");
+        if (is("GET", "/api/robot")) {
+            const at = Math.floor(now / 1000);
+            const battery = Array.from({length: 288}, (_, i) => [at - (287 - i) * 300, Math.round(i < 110 ? 96 - i * 0.55 : Math.min(100, 36 + (i - 110) * 1.1)), Number(i >= 110)]);
+            return {paired: true, paired_at: at - 9 * 86400, seen_at: at, online: true, status: null, battery, now: at};
+        }
+        if (path.startsWith("/api/robot/")) return refuse(409, "The demo has no robot behind it. On your own server, its key is made here.");
         if (is("GET", "/api/watchers")) return {watchers: state.watchers};
         if (is("POST", "/api/watchers")) {
             const watcher = {last_status: "never", last_checked_at: null, next_check_at: new Date().toISOString(), last_changed_at: null, last_error: null, consecutive_failures: 0, ...body, id: newId()};
@@ -734,6 +740,62 @@
                 console.error("Demo:", problem);
             }
             return new Response(JSON.stringify({error: problem.message}), {status: problem.status || 500, headers: {"Content-Type": "application/json"}});
+        }
+    };
+
+    /** The invented robot: it answers with its state and draws what it would see. */
+    window.WebSocket = class extends EventTarget {
+        static OPEN = 1;
+        readyState = 1;
+        speed = 0;
+        turn = 0;
+        angle = 0;
+        way = 0;
+
+        constructor() {
+            super();
+            this.timer = setInterval(() => {
+                this.angle += this.turn / 5000;
+                this.way += this.speed / 5;
+                this.say(JSON.stringify({t: Math.round(performance.now()), s: 1, r: 0, k: 0, b: 100, mv: 4150, c: 0, d: 0, x: 0, a: 1, v: 0, vm: 15, tc: 231, h: 44, l: 180}));
+            }, 200);
+        }
+
+        say(data) {
+            this.dispatchEvent(new MessageEvent("message", {data}));
+        }
+
+        send(text) {
+            const [name, speed, turn] = text.split(" ");
+            if (name === "M") [this.speed, this.turn] = [Number(speed), Number(turn)];
+            if (name === "S") this.speed = this.turn = 0;
+            if (name === "cadru") setTimeout(() => this.draw(), 90);
+        }
+
+        draw() {
+            const canvas = Object.assign(document.createElement("canvas"), {width: 640, height: 480});
+            const pen = canvas.getContext("2d");
+            pen.fillStyle = "#0a0618";
+            pen.fillRect(0, 0, 640, 480);
+            pen.strokeStyle = "#1d6b7a";
+            for (let i = -12; i <= 12; i += 1) {
+                const x = 320 + (i * 60 + (this.angle * 400) % 60);
+                pen.beginPath();
+                pen.moveTo(320 + (x - 320) * 0.3, 240);
+                pen.lineTo(320 + (x - 320) * 3, 480);
+                pen.stroke();
+            }
+            for (let i = 0; i < 7; i += 1) {
+                const depth = (i + (((this.way / 40) % 1) + 1) % 1) / 7;
+                pen.beginPath();
+                pen.moveTo(0, 240 + 240 * depth ** 2);
+                pen.lineTo(640, 240 + 240 * depth ** 2);
+                pen.stroke();
+            }
+            pen.fillStyle = "#8fa8c8";
+            pen.font = "20px monospace";
+            pen.fillText("Invented view", 24, 40);
+            canvas.toBlob(async (blob) => this.say(await blob.arrayBuffer()), "image/jpeg", 0.8);
         }
     };
 

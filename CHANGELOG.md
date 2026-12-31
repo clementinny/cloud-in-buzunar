@@ -2,6 +2,13 @@
 
 All notable changes to CloudInBuzunar are documented here.
 
+## [Unreleased]
+
+### Added
+
+- A Robot page for the small rover: its camera, driving, gestures, state and battery. The robot connects
+  to the server by itself and trusts only this server's certificate. It has not run on real hardware yet
+
 ## [1.0.25] - 2026-12-30
 
 ### Added
